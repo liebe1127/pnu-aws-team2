@@ -35,6 +35,8 @@ export interface AskResponse {
   intent?: string;
   suggestions?: string[];
   pin_suggestion?: { question: string } | null;
+  /** 배포 때 미리 계산한 답이면 true. trace의 ms는 그때 실행 시간 */
+  precomputed?: boolean;
   error?: string;
 }
 

@@ -36,18 +36,31 @@ def ask_key(question: str) -> str:
     return "/ask?question=" + " ".join(str(question).split())
 
 
+def _history_is_precomputed_only(history: list) -> bool:
+    """이력의 사용자 질문이 모두 미리 계산된 질문(브리핑 후보·추천 질문)이면 True. 이력이 없어도 True.
+    이때는 사용자가 따로 정한 기간·미터가 없으므로, 이력 없이 계산한 미리 답을 그대로 써도 된다."""
+    for m in history or []:
+        if isinstance(m, dict) and m.get("role") == "user" and ask_key(m.get("content") or "") not in _index():
+            return False
+    return True
+
+
 def _precomputed(p: str, query: dict):
     return _precomputed_file(_precomputed_key(p, query))
 
 
-def _precomputed_file(key: str | None):
+def _index() -> dict:
     global _pre_index
-    if key is None:
-        return None
     if _pre_index is None:
         f = PRECOMPUTED_DIR / "index.json"
         _pre_index = json.loads(f.read_text()) if f.exists() else {}
-    name = _pre_index.get(key)
+    return _pre_index
+
+
+def _precomputed_file(key: str | None):
+    if key is None:
+        return None
+    name = _index().get(key)
     return json.loads((PRECOMPUTED_DIR / name).read_text()) if name else None
 
 
@@ -64,6 +77,7 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
         if hit is not None:
             if isinstance(hit, dict) and path.rstrip("/") == "/briefing":
                 hit["pin_suggestion"] = None
+                hit["precomputed"] = True  # trace의 ms는 배포 때 실행 시간
             return 200, hit
     body = body or {}
     user = str(body.get("userId") or query.get("userId") or "u1")[:40]
@@ -73,8 +87,12 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
         if not q:
             raise HTTPError(400, "question이 비어 있습니다")
         hist = body.get("history") if isinstance(body.get("history"), list) else []
-        # 브리핑 후보·추천 질문은 배포 때 미리 답해 둠(건물 이름이 들어 있어 대화 이력과 무관). 없으면 실시간 LLM
-        res = _precomputed_file(ask_key(q)) if use_precomputed and not body.get("site") else None
+        # 브리핑 후보·추천 질문은 배포 때 미리 답해 둠(대화 이력 없이 계산한 답). 사용자가 직접 쓴 질문이 이력에 있으면
+        # 그 맥락(기간·미터)을 이어받아야 하므로 실시간 LLM으로 답한다
+        res = (_precomputed_file(ask_key(q))
+               if use_precomputed and not body.get("site") and _history_is_precomputed_only(hist) else None)
+        if res is not None:
+            res["precomputed"] = True  # trace의 ms는 배포 때 실행 시간
         from . import store
 
         if res is None:
