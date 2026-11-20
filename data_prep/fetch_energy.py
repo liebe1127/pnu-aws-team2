@@ -65,12 +65,15 @@ def main() -> None:
     ap.add_argument("--months", type=int, default=24)
     ap.add_argument("--end", default="2026-08")
     ap.add_argument("--probe", action="store_true", help="지번 3개 × 2개월만 호출해 응답 형식 확인")
+    ap.add_argument("--kinds", default="electricity,gas", help="수집할 종류(쉼표)")
     a = ap.parse_args()
     key = api_key()
     lots = pd.read_parquet(ROOT / "data" / "bs_lots.parquet").sort_values("stores", ascending=False)
     lots = lots.head(3 if a.probe else a.lots)
     yms = months(2 if a.probe else a.months, a.end)
     for kind, op in OPS.items():
+        if kind not in a.kinds.split(","):
+            continue
         out = RAW / f"energy_{kind}.csv"
         done = set()
         if out.exists():

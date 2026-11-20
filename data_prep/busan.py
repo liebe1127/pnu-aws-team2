@@ -80,7 +80,7 @@ def energy(lots: pd.DataFrame) -> pd.DataFrame | None:
     if not files:
         return None
     e = pd.concat([pd.read_csv(f, dtype={"lot": str, "ym": str}) for f in files], ignore_index=True)
-    e = e[["lot", "ym", "kind", "usage"]]
+    e = e[["lot", "ym", "kind", "usage"]].drop_duplicates(["lot", "ym", "kind"])
     e = e[e.lot.isin(set(lots.lot))]
     return e  # lot, ym(YYYYMM), kind(electricity|gas), usage
 

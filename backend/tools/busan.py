@@ -126,20 +126,27 @@ FROM e JOIN bs_lots l ON l.lot = e.lot GROUP BY e.lot, l.address, l.stores, l.ma
         return ToolResult({"status": "empty", "message": "수집된 에너지 데이터에 학기·방학이 모두 있는 지번이 없습니다"}, [], [sql])
     df["break_ratio_pct"] = ((df.break_kwh - df.term_kwh) / df.term_kwh * 100).round(1)
     ff = footfall().facts["break_vs_term_pct"] or 0
-    df["gap_vs_footfall"] = (df.break_ratio_pct - ff).round(1)  # 양수 = 유동인구만큼 안 줄어듦
-    sus = df.sort_values("gap_vs_footfall", ascending=False).head(int(top))
+    # 방학은 냉난방 성수기와 겹친다 → 날씨 영향은 이웃 건물도 똑같이 받으므로, 같은 업종(5곳 미만이면 전체) 중앙값과의 차이로 본다
+    med_all = df.break_ratio_pct.median()
+    grp = df.groupby("main_category").break_ratio_pct
+    df["peer_median"] = grp.transform("median").where(grp.transform("size") >= 5, med_all)
+    df["excess_vs_peers"] = (df.break_ratio_pct - df.peer_median).round(1)  # 양수 = 이웃보다 방학에 더 씀
+    sus = df[df.excess_vs_peers > 0].sort_values("excess_vs_peers", ascending=False).head(int(top))
     rows = [{"address": r.address.replace("부산광역시 금정구 ", ""), "stores": int(r.stores), "main": r.main_category,
              "term_kwh": _r(r.term_kwh, 0), "break_kwh": _r(r.break_kwh, 0), "break_change_pct": r.break_ratio_pct,
-             "gap_vs_footfall": r.gap_vs_footfall} for _, r in sus.iterrows()]
-    w = [{"type": "kpi", "title": "방학 민감도", "size": "sm", "data": [
-            {"label": "부산대역 유동인구", "value": ff, "unit": "%", "sub": "방학/학기"},
-            {"label": "상권 건물 전기(중앙값)", "value": _r(df.break_ratio_pct.median()), "unit": "%", "sub": "방학/학기"}]},
-         {"type": "bar", "title": "유동인구보다 덜 줄어든 건물 (방학 중 대기전력·공실 의심)", "size": "md", "x": "address",
-          "y": "gap_vs_footfall", "unit": "%p", "data": rows},
-         {"type": "table", "title": "의심 건물 상세", "size": "lg", "x": "address",
-          "y": ["address", "stores", "main", "term_kwh", "break_kwh", "break_change_pct", "gap_vs_footfall"], "data": rows}]
-    return ToolResult({"lots": int(len(df)), "footfall_break_vs_term_pct": ff, "median_energy_break_vs_term_pct": _r(df.break_ratio_pct.median()),
-                       "suspects": rows[:5], "caveat": "방학(1·2·7·8월)은 냉난방 성수기와 겹쳐 기온 영향이 섞여 있음 — 같은 업종끼리 비교 권장"},
+             "peer_median_pct": _r(r.peer_median), "excess_vs_peers": r.excess_vs_peers} for _, r in sus.iterrows()]
+    w = [{"type": "kpi", "title": "학기 → 방학 변화", "size": "lg", "data": [
+            {"label": "부산대역 유동인구", "value": ff, "unit": "%", "sub": "평일 하루 승하차"},
+            {"label": "상권 건물 전기(중앙값)", "value": _r(med_all), "unit": "%", "sub": "방학이 냉난방 성수기라 오히려 증가"},
+            {"label": "분석 건물", "value": int(len(df)), "unit": "곳", "sub": "월별 전기 6개월 이상"}]},
+         {"type": "bar", "title": "같은 업종 이웃보다 방학에 유난히 더 쓴 건물 (대기전력·비효율 의심)", "size": "md", "x": "address",
+          "y": "excess_vs_peers", "unit": "%p", "data": rows},
+         {"type": "table", "title": "의심 건물 상세 (월평균 kWh)", "size": "lg", "x": "address",
+          "y": ["address", "stores", "main", "term_kwh", "break_kwh", "break_change_pct", "peer_median_pct", "excess_vs_peers"], "data": rows}]
+    return ToolResult({"lots": int(len(df)), "footfall_break_vs_term_pct": ff, "median_energy_break_vs_term_pct": _r(med_all),
+                       "suspects": rows[:5],
+                       "insight": "유동인구는 방학에 줄지만 전기는 냉난방 때문에 오히려 늘어, 날씨 영향을 같은 업종 이웃 건물 중앙값으로 빼고 비교함",
+                       "caveat": "월 단위·지번 단위 데이터라 원인은 후보(대기전력, 공실 냉난방 유지, 설비 노후 등)"},
                       w, [sql])
 
 

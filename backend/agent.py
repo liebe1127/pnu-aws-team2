@@ -410,7 +410,12 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
             parts.append(f"{f['station']}역 평일 하루 승하차는 학기 중 {f['weekday_avg_term']:,}명, 방학 {f['weekday_avg_break']:,}명으로 방학에 {f['break_vs_term_pct']}% 달라져요.")
             sug += ["방학 중 대기전력 의심 건물 있어?", "장전동 음식점 분포 보여줘"]
         elif tool == "district_energy":
-            parts.append(f.get("message") or f"상권 건물 {f['lots']}곳 중 유동인구보다 전기가 덜 줄어든 건물을 대기전력·공실 의심으로 골랐어요.")
+            if f.get("message"):
+                parts.append(f["message"])
+            else:
+                top = f["suspects"][0] if f["suspects"] else None
+                parts.append(f"방학에 부산대역 유동인구는 {abs(f['footfall_break_vs_term_pct'])}% 줄지만 상권 건물 전기는 냉난방 때문에 오히려 {f['median_energy_break_vs_term_pct']}% 늘어요."
+                             + (f" 날씨 영향을 빼려고 같은 업종 이웃과 비교하면 {top['address']}({top['main']})가 이웃보다 {top['excess_vs_peers']}%p 더 써서 가장 의심돼요." if top else ""))
         elif tool == "sql":
             parts.append(f"조회 결과 {f.get('row_count', 0)}행이에요.")
     if plan.get("assumption"):
