@@ -25,7 +25,8 @@ def test_serves_saved_responses(tmp_path, monkeypatch):
         "/twin?start=2026-08-24&days=7": {"hours": 168},
     })
     assert H.route("GET", "/meta", {}, None, {}) == (200, {"today": "saved"})
-    assert H.route("GET", "/briefing", {"userId": "x"}, None, {})[1] == {"answer": "saved", "pin_suggestion": None}
+    assert H.route("GET", "/briefing", {"userId": "x"}, None, {})[1] == {"answer": "saved", "pin_suggestion": None,
+                                                                          "precomputed": True}
     assert H.route("GET", "/twin/anomalies", {}, None, {})[1] == [{"room_id": "310"}]
     assert H.route("GET", "/twin/", {"start": "2026-08-24", "days": "7"}, None, {})[1] == {"hours": 168}
 
@@ -53,9 +54,24 @@ def test_briefing_candidate_question_served_without_llm(tmp_path, monkeypatch):
     from backend import store
 
     monkeypatch.setattr(store, "pin_suggestion", lambda user, q, intent: {"question": q} if user == "u7" else None)
-    s, b = H.route("POST", "/ask", {}, {"question": f"  {q} ", "userId": "u7", "history": [{"role": "user", "content": "x"}]}, {})
+    prev = [{"role": "user", "content": q}, {"role": "assistant", "content": "saved"}]  # 브리핑 질문만 오간 대화
+    s, b = H.route("POST", "/ask", {}, {"question": f"  {q} ", "userId": "u7", "history": prev}, {})
     assert s == 200 and b["answer"] == "saved" and b["pin_suggestion"] == {"question": q}
+    assert b["precomputed"] is True
     assert H._precomputed_file(H.ask_key("다른 질문")) is None
+
+
+def test_own_question_in_history_goes_live(tmp_path, monkeypatch):
+    """사용자가 직접 쓴 질문이 이력에 있으면 그 맥락을 이어받아야 하므로 미리 답을 쓰지 않는다."""
+    q = "수학관·공동연구소동 왜 많이 썼어?"
+    _setup(tmp_path, monkeypatch, {H.ask_key(q): {"answer": "saved", "intent": "explain", "widgets": []}})
+    from backend import agent, store
+
+    monkeypatch.setattr(store, "pin_suggestion", lambda *a: None)
+    monkeypatch.setattr(agent, "ask", lambda q, hist, site: {"answer": "live", "intent": "explain", "widgets": [], "trace": []})
+    hist = [{"role": "user", "content": "5월 전기 사용량 Top 5"}]
+    b = H.route("POST", "/ask", {}, {"question": q, "userId": "u7", "history": hist}, {})[1]
+    assert b["answer"] == "live" and "precomputed" not in b
 
 
 def test_briefing_questions_match_screen():

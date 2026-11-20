@@ -36,7 +36,8 @@ export function TraceTimeline({ res, label }: { res: AskResponse | null; label?:
     <div className="trace">
       <p className="muted small">
         {label ? `${label} · ` : ''}
-        {trace.length}단계 · {total ? `${(total / 1000).toFixed(1)}초` : '—'}
+        {res.precomputed ? '미리 계산된 답 · ' : ''}
+        {trace.length}단계 · {total ? `${res.precomputed ? '배포 때 ' : ''}${(total / 1000).toFixed(1)}초` : '—'}
       </p>
       <ol className="timeline">
         {trace.map((t, i) => {
