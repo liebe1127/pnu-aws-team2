@@ -12,12 +12,13 @@
     "2026-10-31"
   ],
   "meters": [
-    "electricity"
+    "electricity",
+    "gas"
   ],
-  "has_weather": false,
-  "unit_note": "가상 데이터 (전남대 실측 월 사용량 + 부산대 2026 학사일정·기온·연면적 기반) · 단위 kWh(시간 합계)",
+  "has_weather": true,
+  "unit_note": "가상 데이터 (부산대 장전캠 실측 월 총량·모양 + 전남대 건물 비율 + BDG2 하루 기록 기반) · 단위 kWh(시간 합계)",
   "data_quality": {
-    "rows": 466944,
+    "rows": 933888,
     "buildings": 64,
     "missing_raw": 0,
     "missing_filled": 0,
@@ -26,9 +27,9 @@
     "dropped_bad_unit": {}
   },
   "clusters": {
-    "주말 사용형": 32,
-    "평일 중심형": 28,
-    "24시간 가동형": 2,
-    "주간 강의형": 2
+    "24시간 가동형": 32,
+    "냉방 민감형": 20,
+    "주말 사용형": 7,
+    "주간 강의형": 5
   }
 }
