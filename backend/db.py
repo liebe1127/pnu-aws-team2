@@ -50,9 +50,9 @@ def guard_sql(sql: str, limit: int = config.SQL_ROW_LIMIT) -> str:
         raise QueryError("허용되지 않은 키워드가 있습니다")
     if re.search(r"read_(csv|parquet|json)|'\s*/|http", s, re.I):
         raise QueryError("파일·외부 접근은 허용되지 않습니다")
-    if not re.search(r"\blimit\s+\d+\s*$", s, re.I):
-        s = f"SELECT * FROM ({s}) AS q LIMIT {limit}"
-    return s
+    if "--" in s or "/*" in s:
+        raise QueryError("SQL 주석은 허용되지 않습니다")
+    return f"SELECT * FROM ({s}) AS q LIMIT {limit}"  # 안쪽 LIMIT과 무관하게 항상 바깥에서 제한
 
 
 class DuckDBEngine:

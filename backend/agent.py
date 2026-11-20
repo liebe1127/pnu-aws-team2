@@ -104,7 +104,7 @@ def understand(state: State) -> State:
             _t(state, "understand", "llm", q, f"LLM 실패 → 규칙 기반으로 대체: {e}"[:200], t0)
             t0 = time.time()
     if not plan:
-        plan = rule_understand(q, state.get("history"))
+        plan = rule_understand(q, state.get("history"), state.get("site"))
         src = "rule"
     plan = normalize_plan(plan, q, state.get("history"), state.get("site"))
     state["plan"] = plan
@@ -122,16 +122,16 @@ def normalize_plan(plan: dict, q: str, history: list | None, site: str | None = 
     for c in calls:
         a = c.setdefault("args", {}) or {}
         c["args"] = a
-        ids = A.resolve_buildings(a.get("building_ids")) if a.get("building_ids") else []
+        named = [x for x in A.buildings().site.unique() if re.search(rf"(?<![A-Za-z]){x}(?![a-z])", q, re.I)]
+        cur_site = A.site_of(a.get("site") or (named[0] if named else site))
+        ids = A.resolve_buildings(a.get("building_ids"), cur_site) if a.get("building_ids") else []
         if not ids and c["tool"] in ("explain", "similar", "trend", "compare_period", "saving"):
-            ids = A.resolve_buildings(q) or (prev if c["tool"] in ("explain", "similar") else [])
+            ids = A.resolve_buildings(q, cur_site) or (prev if c["tool"] in ("explain", "similar") else [])
         if ids:
             a["building_ids"] = ids
         else:
             a.pop("building_ids", None)
-        # 캠퍼스: 질문에 다른 site 이름이 있으면 그것, 아니면 화면에서 고른 site
-        named = [x for x in A.buildings().site.unique() if re.search(rf"(?<![A-Za-z]){x}(?![a-z])", q, re.I)]
-        a["site"] = A.site_of(a.get("site") or (named[0] if named else site))
+        a["site"] = cur_site  # 질문에 다른 캠퍼스 이름이 있으면 그것, 아니면 화면에서 고른 캠퍼스
     return {"intent": intent, "calls": calls, "assumption": plan.get("assumption")}
 
 
@@ -143,7 +143,7 @@ def _prev_buildings(history: list | None) -> list[str]:
     return []
 
 
-def rule_understand(q: str, history: list | None = None) -> dict:
+def rule_understand(q: str, history: list | None = None, site: str | None = None) -> dict:
     """LLM 없이 키워드로 계획을 만든다(장애 대비·오프라인 시험)."""
     s = q.lower()
     meter = ("hotwater" if re.search(r"온수|hot ?water", s) else "gas" if re.search(r"가스|gas", s)
@@ -163,7 +163,8 @@ def rule_understand(q: str, history: list | None = None) -> dict:
         start = f"2017-{mo:02d}-01"
         import calendar as _c
         end = f"2017-{mo:02d}-{_c.monthrange(2017, mo)[1]}"
-    ids = A.resolve_buildings(q)
+    named = [x for x in A.buildings().site.unique() if re.search(rf"(?<![A-Za-z]){x}(?![a-z])", q, re.I)]
+    ids = A.resolve_buildings(q, A.site_of(named[0] if named else site))
     base = {k: v for k, v in {"meter": meter, "period_name": pname, "start": start, "end": end}.items() if v}
     calls = []
     if re.search(r"데이터.*(통합|현황|품질|몇)|결측", s):
@@ -239,7 +240,8 @@ SQL_SYS = """너는 SQL 작성기다(Athena/Trino와 DuckDB 양쪽에서 도는 
 기준일(오늘) = {today}. '지난주'는 오늘이 속한 주(월~일) 바로 앞 주.
 {schema}
 JSON: {{"sql": "...", "chart": {{"type": "bar|line|table", "x": "<열 이름>", "y": "<열 이름 또는 배열>", "title": "<한국어 제목>"}}}}
-결과는 200행 이하가 되게 집계하라. 건물은 buildings.name으로 표시."""
+결과는 200행 이하가 되게 집계하라. 건물은 buildings.name으로 표시.
+지금 보고 있는 캠퍼스 = {site}. 질문이 다른 캠퍼스나 '전체 캠퍼스'를 말하지 않으면 반드시 buildings.site_id = '{site}' 조건으로 범위를 한정하라."""
 
 
 def run_sql(state: State) -> State:
@@ -256,7 +258,8 @@ def run_sql(state: State) -> State:
             user = f"이전 대화:\n{_history_text(state.get('history'))}\n질문: {q}"
             if err:
                 user += f"\n\n이전 SQL 오류: {err}\n고쳐서 다시 작성."
-            out = complete_json(SQL_SYS.format(today=config.TODAY, schema=db.schema_doc()), user, name="write_sql")
+            out = complete_json(SQL_SYS.format(today=config.TODAY, schema=db.schema_doc(), site=state.get("site") or A.default_site()),
+                                user, name="write_sql")
             df, safe = db.run_user_sql(out["sql"])
             _t(state, "sql", "run_query", safe, f"{len(df)}행", t0)
             ch = out.get("chart") or {}

@@ -216,21 +216,22 @@ export default function Home() {
   const onOpen = async (d: Dashboard) => {
     if (busyRef.current) return;
     setOpenDash(d.name);
-    // 저장된 질문은 서로 독립이므로 동시에 보내고, 도착하는 대로 저장 순서에 맞춰 보여 준다 (A: 7dff8cf)
+    // "왜 많이 썼어?"처럼 앞 질문에 기대는 후속 질문이 있어 저장 순서대로 대화 이력을 이어 보낸다
+    // (동시 실행(7dff8cf)은 빠르지만 후속 질문의 맥락을 잃는다 — 검수 지적)
     await run(`대시보드 「${d.name}」 다시 조회 중`, async () => {
       const slots: (Entry | null)[] = d.questions.map(() => null);
       const base = `${Date.now()}`;
-      await Promise.all(
-        d.questions.map(async (q, i) => {
-          try {
-            const res = await api.ask(q, userId, [], site || undefined);
-            slots[i] = { id: `${base}-${i}`, question: q, res };
-            setEntries(slots.filter((x): x is Entry => x !== null));
-          } catch (e) {
-            showError(e);
-          }
-        }),
-      );
+      const hist: HistoryItem[] = [];
+      for (const [i, q] of d.questions.entries()) {
+        try {
+          const res = await api.ask(q, userId, hist.slice(-6), site || undefined);
+          slots[i] = { id: `${base}-${i}`, question: q, res };
+          hist.push({ role: 'user', content: q }, { role: 'assistant', content: res.answer });
+          setEntries(slots.filter((x): x is Entry => x !== null));
+        } catch (e) {
+          showError(e);
+        }
+      }
       const first = slots.find((x): x is Entry => x !== null);
       if (first) setSelectedId(first.id);
     }).catch(() => {});

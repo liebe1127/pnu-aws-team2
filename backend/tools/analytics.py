@@ -72,13 +72,19 @@ def name_of(bid: str) -> str:
     return r.name.iloc[0] if len(r) else bid
 
 
-def resolve_buildings(text: str | list | None) -> list[str]:
-    """질문/파라미터 속 건물 이름·ID → building_id 목록 (등장 순서)."""
+def resolve_buildings(text: str | list | None, site: str | None = None) -> list[str]:
+    """질문/파라미터 속 건물 이름·ID → building_id 목록 (등장 순서).
+    'Robin 캠퍼스'처럼 캠퍼스 이름으로 쓰인 단어는 건물로 보지 않고, 같은 이름이면 지금 캠퍼스 건물을 우선한다."""
     if not text:
         return []
     if isinstance(text, list):
         text = " ".join(map(str, text))
     b = buildings()
+    sites = set(b.site) if "site" in b.columns else set()
+    for x in sites:  # 캠퍼스 이름 + (캠퍼스|site) 표현은 건물 해석에서 지운다
+        text = re.sub(rf"(?<![A-Za-z]){x}\s*(캠퍼스|site|사이트)", " ", text, flags=re.I)
+    if site and "site" in b.columns:
+        b = pd.concat([b[b.site == site], b[b.site != site]])
     found = []
     low = text.lower()
     for _, r in b.iterrows():
@@ -87,7 +93,13 @@ def resolve_buildings(text: str | list | None) -> list[str]:
             if m:
                 found.append((m.start(), r.building_id))
                 break
-    return [bid for _, bid in sorted(found)]
+    out, seen = [], set()
+    for _, bid in sorted(found, key=lambda x: x[0]):
+        nm = bid.split("_")[-1].lower()
+        if nm not in seen:
+            seen.add(nm)
+            out.append(bid)
+    return out
 
 
 def _d(s) -> date:
@@ -402,7 +414,9 @@ WHERE building_id = '{bid}' AND meter = '{meter}' AND date BETWEEN DATE '{b0}' A
     sqls.append(sql_d)
     cur = d[d.date >= pd.Timestamp(s)]
     base = d[d.date < pd.Timestamp(s)]
-    actual, expected = cur.kwh.sum(), cur.expected_kwh.sum()
+    measured = cur[cur.kwh.notna()]  # 실측이 있는 날만 예상과 비교(결측일의 예상을 더하지 않는다)
+    actual, expected = measured.kwh.sum(), measured.expected_kwh.sum()
+    missing_days = int(len(cur) - len(measured))
     # (c) 시간대 프로필: 기간 vs 직전 4주 (평일)
     sql_h = f"""SELECT CASE WHEN ts >= TIMESTAMP '{s} 00:00:00' THEN 'now' ELSE 'base' END AS p, HOUR(ts) AS h, AVG(value) AS v
 FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_outlier AND EXTRACT(DOW FROM ts) BETWEEN 1 AND 5
@@ -463,6 +477,7 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
                   "data": [{"meter": r["meter"], "excess_pct": r["excess_pct"]} for r in by_meter]})
     facts = {"building": nm, "period": _fmt_period(s, e), "meter": METER_KO[meter],
              "actual_kwh": _r(actual, 0), "expected_kwh": _r(expected, 0), "excess_pct": excess_pct,
+             "measured_days": int(len(measured)), "missing_days": missing_days,
              "anomaly_ranges": ranges, "by_meter": by_meter, "night_change_pct": night_chg, "day_change_pct": day_chg,
              "hot_hours": hot_range, "avg_temp": _r(temp_now), "avg_temp_prev4w": _r(temp_base),
              "prev4w_daily_avg_kwh": _r(base.kwh.mean(), 0) if len(base) else None,
@@ -525,7 +540,8 @@ def clusters(site=None) -> ToolResult:
 FROM buildings {sf} GROUP BY cluster ORDER BY n DESC"""
     df = db.q(sql)
     hcols = ", ".join(f"s.h{h:02d}" for h in range(24))
-    shape_sql = f"SELECT b.cluster, {hcols} FROM load_shape s JOIN buildings b ON b.building_id = s.building_id"
+    shape_sql = f"SELECT b.cluster, {hcols} FROM load_shape s JOIN buildings b ON b.building_id = s.building_id" + (
+        f" WHERE b.site_id = '{site_of(site)}'" if site else "")
     sh = db.q(shape_sql).groupby("cluster").mean(numeric_only=True)
     data = [{"hour": f"{h}시", **{c: _r(sh.loc[c, f"h{h:02d}"], 2) for c in sh.index}} for h in range(24)]
     rows = [{"cluster": r.cluster, "n": int(r.n), "night_ratio": r.night_ratio, "weekend_ratio": r.weekend_ratio,
@@ -598,21 +614,22 @@ def campus(start=None, end=None, period_name=None, meter=None, site=None) -> Too
     label = METER_KO[meter] if meter in METERS else "전체 미터"
     sql = f"""WITH m AS (
   SELECT d.building_id, d.meter, MAX(d.residual_z) AS max_z,
-    (SUM(d.kwh) - SUM(d.expected_kwh)) / NULLIF(SUM(d.expected_kwh), 0) * 100 AS excess_pct
-  FROM energy_daily d WHERE d.date BETWEEN DATE '{s}' AND DATE '{e}' {mfilt} GROUP BY d.building_id, d.meter)
-SELECT b.building_id, b.name, b.x_pct, b.y_pct, b.cluster, ROUND(MAX(m.max_z), 1) AS max_z,
-  ROUND(MAX_BY(m.excess_pct, m.max_z), 1) AS excess_pct, MAX_BY(m.meter, m.max_z) AS worst_meter
-FROM buildings b LEFT JOIN m ON m.building_id = b.building_id
-WHERE b.site_id = '{site}'
-GROUP BY b.building_id, b.name, b.x_pct, b.y_pct, b.cluster"""
+    SUM(d.kwh) FILTER (WHERE d.kwh IS NOT NULL) AS act,
+    SUM(d.expected_kwh) FILTER (WHERE d.kwh IS NOT NULL) AS exp
+  FROM energy_daily d WHERE d.date BETWEEN DATE '{s}' AND DATE '{e}' {mfilt} GROUP BY d.building_id, d.meter),
+r AS (SELECT m.*, ROW_NUMBER() OVER (PARTITION BY building_id ORDER BY max_z DESC NULLS LAST) AS rn FROM m)
+SELECT b.building_id, b.name, b.x_pct, b.y_pct, b.cluster, ROUND(r.max_z, 1) AS max_z, r.act, r.exp, r.meter AS worst_meter
+FROM buildings b LEFT JOIN r ON r.building_id = b.building_id AND r.rn = 1
+WHERE b.site_id = '{site}'"""
     df = db.q(sql)
     data = []
     for _, r in df.iterrows():
         z = r.max_z if r.max_z is not None and not pd.isna(r.max_z) else 0
-        ex = r.excess_pct if r.excess_pct is not None and not pd.isna(r.excess_pct) else 0
+        pct = _pct_vs_expected(r.act, r.exp)
+        ex = pct if pct is not None else 0
         lvl = "alert" if z > 3 and ex >= 15 else "warn" if z > 2 and ex >= 5 else "normal"
         data.append({"building_id": r.building_id, "name": r["name"], "x_pct": r.x_pct, "y_pct": r.y_pct,
-                     "value": _r(r.excess_pct), "level": lvl, "cluster": r.cluster,
+                     "value": _r(pct), "level": lvl if not pd.isna(r.max_z) else "normal", "cluster": r.cluster,
                      "meter": METER_KO.get(r.worst_meter, "") if isinstance(r.worst_meter, str) else ""})
     cnt = {k: sum(1 for d in data if d["level"] == k) for k in ("alert", "warn", "normal")}
     w = [{"type": "campus_map", "title": f"{site} 캠퍼스 {label} 상태 ({_fmt_period(s, e)}) · 핀 위치는 가상 배치", "size": "lg",

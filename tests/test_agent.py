@@ -50,7 +50,7 @@ def test_sql_guard_blocks(sql):
 
 
 def test_sql_guard_adds_limit():
-    assert db.guard_sql("select * from buildings").endswith("LIMIT 200")
+    assert db.guard_sql("select * from buildings limit 5000").endswith("LIMIT 200")
 
 
 def test_site_from_question_and_param():
@@ -67,3 +67,21 @@ def test_briefing_site_map_only_that_site():
     b = agent.briefing("Fox")
     m = next(w for w in b["widgets"] if w["type"] == "campus_map")
     assert len(m["data"]) == len(A.buildings().query("site == 'Fox'"))
+
+
+def test_site_name_not_building():
+    # 'Robin'은 캠퍼스 이름이자 Lamb 캠퍼스의 건물 이름 → 'Robin 캠퍼스'는 캠퍼스로 해석
+    r = agent.ask("Robin 캠퍼스 지난주 전기 Top 3", site="Bull")
+    names = {row["building"] for w in r["widgets"] if w["type"] == "table" for row in w["data"]}
+    assert names and names <= set(A.buildings().query("site == 'Robin'").name)
+
+
+@pytest.mark.parametrize("sql", ["SELECT * FROM buildings -- LIMIT 1", "SELECT 1 /* x */"])
+def test_sql_guard_blocks_comments(sql):
+    with pytest.raises(db.QueryError):
+        db.run_user_sql(sql)
+
+
+def test_explain_compares_measured_days_only():
+    f = A.explain(["Bull_education_Stewart"], period_name="last_week").facts
+    assert f["measured_days"] + f["missing_days"] == 7
