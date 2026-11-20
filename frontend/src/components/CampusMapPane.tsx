@@ -109,7 +109,7 @@ function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefO
   return <CameraControls ref={ref} makeDefault smoothTime={0.6} minPolarAngle={0.05} maxPolarAngle={Math.PI / 2.3} minDistance={4} maxDistance={400} />;
 }
 
-export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false, onDetail }: {
+export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false, onDetail, focus }: {
   rows: MapRow[]; dataCodes: Set<string>; selected: string | null;
   /** 건물 클릭(사용량 데이터가 없는 건물·번호 없는 건물도). code = 지도 번호, 없으면 '' */
   onPick: (name: string, code: string) => void;
@@ -117,6 +117,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   bare?: boolean;
   /** 주면 방 데이터가 있는 건물(IT관)을 골랐을 때 "3D 자세히 보기" 버튼이 생긴다. 열고 닫을 때 알림 */
   onDetail?: (on: boolean) => void;
+  /** 바깥(알림 목록 등)에서 고른 건물로 지도를 옮긴다. seq가 바뀔 때마다 한 번 */
+  focus?: { code: string; seq: number } | null;
 }) {
   const pal = useScene();
   const TM = useProfile().terms;
@@ -233,6 +235,13 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   // 버튼 축소·확대: 정해진 비율만큼 dollyTo — 한계 밖이면 Rig의 러버밴드가 되돌린다
   const dolly = (k: number) => { const c = ctl.current; if (c) { c.dispatchEvent({ type: 'control' }); void c.dollyTo(c.distance * k, true); } };
   const rotate = (deg: number) => { void ctl.current?.rotate((deg * Math.PI) / 180, 0, true); };
+  // 바깥에서 고른 건물로 이동(지도에서 누른 것처럼 확대). 자세히 보기 중이면 먼저 닫는다
+  useEffect(() => {
+    const b = focus && campus?.buildings.find((x) => x.code === focus.code);
+    if (!b) return;
+    if (detail) exitDetail(false);
+    flyTo(b);
+  }, [focus?.seq, campus]); // eslint-disable-line react-hooks/exhaustive-deps
   const reset = () => {
     const c = ctl.current as (CameraControls & { _home?: { pos: THREE.Vector3; tgt: THREE.Vector3 } }) | null;
     const v = c?._home;

@@ -49,7 +49,6 @@ export default function V2Page() {
   const [detail, setDetail] = useState(false); // 지도 안 IT관 3D 자세히 보기(왼쪽 패널을 숨긴다)
   const [busy, setBusy] = useState<string | null>(null);
   const [input, setInput] = useState('');
-  const [filter, setFilter] = useState<'priority' | 'warn'>('priority');
   const [toast, setToast] = useState<{ text: string; ok?: boolean } | null>(null);
   const hist = useRef<HistoryItem[]>([]);
   const busyRef = useRef(false);
@@ -110,14 +109,34 @@ export default function V2Page() {
   }, [brief]);
   const warn = useMemo(() => rows.filter((r) => r.level === 'warn' || r.level === 'alert').sort((a, b) => (num(b.value) ?? 0) - (num(a.value) ?? 0)), [rows]);
   const dataCodes = useMemo(() => new Set(buildings.map(codeOf).filter(Boolean)), [buildings]);
-  const chipList = useMemo(() => {
-    const list = filter === 'priority' ? [...candidates.map((c) => ({ name: c.name, code: c.code })), ...warn.map((w) => ({ name: String(w.name), code: String(w.building_code) }))]
-      : warn.map((w) => ({ name: String(w.name), code: String(w.building_code) }));
-    return list.filter((v, i, a) => a.findIndex((x) => x.code === v.code) === i).slice(0, 9);
-  }, [filter, candidates, warn]);
+  // 알림 = 우선 조사 후보 + 주의 건물(번호 중복 없이). 지운 알림은 이 화면에만 저장
+  const alerts = useMemo(() => {
+    const mo = (m: string) => (m ? `${Number(m.slice(5))}월 ` : '');
+    const list = [
+      ...candidates.map((c) => ({ code: c.code, name: c.name, kind: '우선 조사', text: `${mo(c.month)}예상보다 ${c.excess != null ? `${fmt(c.excess)} kWh ` : ''}더 씀` })),
+      ...warn.map((w) => ({ code: String(w.building_code), name: String(w.name), kind: '주의', text: `예상 대비 ${pct(num(w.value))}` })),
+    ];
+    return list.filter((v, i, a) => v.code && a.findIndex((x) => x.code === v.code) === i);
+  }, [candidates, warn]);
+  const [dismissed, setDismissed] = useState<string[]>([]);
+  useEffect(() => { try { setDismissed(JSON.parse(localStorage.getItem('v2.dismissed') || '[]')); } catch { /* 저장 불가 */ } }, []);
+  const saveDismissed = (d: string[]) => { setDismissed(d); try { localStorage.setItem('v2.dismissed', JSON.stringify(d)); } catch { /* 저장 불가 */ } };
+  const live = alerts.filter((a) => !dismissed.includes(a.code));
+  const [bellOpen, setBellOpen] = useState(false);
+  const bellRef = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    if (!bellOpen) return;
+    const out = (e: PointerEvent) => { if (!bellRef.current?.contains(e.target as Node)) setBellOpen(false); };
+    const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setBellOpen(false); };
+    addEventListener('pointerdown', out); addEventListener('keydown', esc);
+    return () => { removeEventListener('pointerdown', out); removeEventListener('keydown', esc); };
+  }, [bellOpen]);
 
   // 건물 고르기 = 왼쪽 건물 분석만 바뀐다(LLM 호출 없음). 원인은 대화창에서 묻는다
   const pick = useCallback((name: string) => setPicked(name), []);
+  // 지도 밖(알림·화살표)에서 고르면 지도도 그 건물로 옮긴다
+  const [focusReq, setFocusReq] = useState<{ code: string; seq: number } | null>(null);
+  const goTo = (name: string, code: string) => { pick(name); setFocusReq({ code, seq: Date.now() }); };
   // 처음엔 1순위 후보 건물을 골라 둔다
   useEffect(() => { if (!picked && candidates[0]) setPicked(candidates[0].name); }, [candidates, picked]);
 
@@ -130,8 +149,9 @@ export default function V2Page() {
   const normal = rows.filter((r) => r.level === 'normal').length;
   const monthly = meta?.campus_monthly ?? [];
   const leadMonth = candidates[0]?.month;
-  const ci = chipList.findIndex((c) => c.name === picked);
-  const step = (k: number) => { if (chipList.length) pick(chipList[(Math.max(0, ci) + k + chipList.length) % chipList.length].name); };
+  // 화살표 = 남은 알림 건물을 차례로
+  const ci = live.findIndex((c) => c.name === picked);
+  const step = (k: number) => { if (live.length) { const a = live[(Math.max(0, ci) + k + live.length) % live.length]; goTo(a.name, a.code); } };
   const whyQ = (name: string) => candidates.find((c) => c.name === name)?.q || `${name}${leadMonth ? ` ${Number(leadMonth.slice(5))}월` : ''} 왜 많이 썼어?`;
 
   // 예상 대비 % 분포(10%p 구간)
@@ -160,7 +180,7 @@ export default function V2Page() {
   return (
     <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
       <div className="v2-map">
-        <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }} bare onDetail={setDetail} />
+        <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }} bare onDetail={setDetail} focus={focusReq} />
       </div>
       <div className="v2-shade" aria-hidden="true" />
 
@@ -168,10 +188,27 @@ export default function V2Page() {
       <header className="v2-nav">
         <a className="v2-brand" href={`${BASE_PATH}/v2/`}><i aria-hidden="true">⚡</i>캠퍼스 에너지</a>
         <span className="v2-spacer" />
-        <span className="v2-bell" title={`주의 건물 ${warn.length}곳`} aria-label={`주의 건물 ${warn.length}곳`}>
-          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11a6 6 0 0 0-5-5.9V4a1 1 0 0 0-2 0v1.1A6 6 0 0 0 6 11v5l-2 2v1h16v-1z" fill="currentColor" /></svg>
-          {warn.length > 0 && <b>{warn.length}</b>}
-        </span>
+        {/* 알림: 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
+        <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
+          {bellOpen && (
+            <ul className="v2-alert-list" aria-label="알림 건물">
+              {live.map((a, i) => (
+                <li key={a.code} style={{ '--i': live.length - 1 - i } as React.CSSProperties} className={`${a.kind === '우선 조사' ? 'hot' : ''}${a.name === picked ? ' on' : ''}`}>
+                  <button className="go" onClick={() => goTo(a.name, a.code)} aria-describedby={`al-${a.code}`}>{a.code}</button>
+                  <button className="x" onClick={() => saveDismissed([...dismissed, a.code])} aria-label={`${a.name} 알림 지우기`} title="알림 지우기">×</button>
+                  <span className="tip" role="tooltip" id={`al-${a.code}`}><b>{a.name}</b><em>{a.kind}</em>{a.text}</span>
+                </li>
+              ))}
+              {!live.length && (
+                <li className="empty">새 알림이 없어요{dismissed.length > 0 && <button onClick={() => saveDismissed([])}>지운 알림 다시 보기</button>}</li>
+              )}
+            </ul>
+          )}
+          <button className="v2-bell" onClick={() => setBellOpen((o) => !o)} aria-expanded={bellOpen} title={`알림 ${live.length}건`} aria-label={`알림 ${live.length}건`}>
+            <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11a6 6 0 0 0-5-5.9V4a1 1 0 0 0-2 0v1.1A6 6 0 0 0 6 11v5l-2 2v1h16v-1z" fill="currentColor" /></svg>
+            {live.length > 0 && <b>{live.length}</b>}
+          </button>
+        </div>
         <button className={`v2-switch ${mode}`} role="switch" aria-checked={mode === 'light'} aria-label={mode === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
           onClick={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}>
           <span className="ico moon" aria-hidden="true">☾</span><span className="ico sun" aria-hidden="true">☀</span><i aria-hidden="true" />
@@ -187,13 +224,6 @@ export default function V2Page() {
       {/* 제목 + 건물 번호 */}
       <section className="v2-title" aria-live="polite">
         <h1>{picked ?? '부산대 장전캠퍼스'}<small>{selMeta ? `${selCode}동 · ${selMeta.use ?? ''}${selMeta.sqm ? ` · ${fmt(selMeta.sqm)} m²` : ''}` : `건물 ${total}개 · 전기`}</small></h1>
-        <div className="v2-chips">
-          <button className={filter === 'priority' ? 'pill on' : 'pill'} onClick={() => setFilter('priority')}>우선 조사</button>
-          <button className={filter === 'warn' ? 'pill on' : 'pill'} onClick={() => setFilter('warn')}>주의</button>
-          {chipList.map((c) => (
-            <button key={c.code} className={`num${c.name === picked ? ' on' : ''}`} onClick={() => pick(c.name)} title={c.name}>{c.code}</button>
-          ))}
-        </div>
       </section>
       <div className="v2-arrows">
         <button onClick={() => step(-1)} aria-label="이전 건물">‹</button>
@@ -250,7 +280,7 @@ export default function V2Page() {
         </Card>
       </aside>
 
-      {/* 오른쪽: 지도 조작(맨 위, 지도의 버튼 막대가 이 자리에 놓인다) + AI 분석 대화창 */}
+      {/* 오른쪽: AI 분석 대화창(지도의 조작 버튼 막대는 이 창 바로 아래에 놓인다) */}
       <aside className="v2-chat" aria-label="AI 분석">
         <header><b>AI 분석</b><small>질문하면 데이터로 답해요</small></header>
         <div className="v2-chat-log" ref={log} aria-live="polite">
