@@ -34,8 +34,12 @@ class HTTPError(Exception):
 
 def _precomputed_key(p: str, query: dict) -> str | None:
     """데이터가 배포 사이에 바뀌지 않는 GET 요청 → 미리 계산 파일 키. 해당 없으면 None."""
-    if p in ("/meta", "/briefing"):  # userId는 응답에 영향 없음(pin_suggestion = None)
+    if p == "/meta":
         return p if not query.get("site") else None
+    if p == "/briefing":  # userId는 응답에 영향 없음(pin_suggestion = None). 미터를 고르면 키에 붙는다(기본 = 기준 미터)
+        if query.get("site"):
+            return None
+        return p + _meter_suffix(query.get("meter"))
     if p == "/twin/anomalies":
         return f"/twin/anomalies?top={query.get('top') or 8}"
     if p == "/twin" and query.get("start"):
@@ -43,9 +47,16 @@ def _precomputed_key(p: str, query: dict) -> str | None:
     return None
 
 
-def ask_key(question: str) -> str:
+def _meter_suffix(meter) -> str:
+    """선택 미터 → 미리 계산 키 꼬리. 기준 미터 하나(기본)면 빈 문자열(기존 키와 같게)."""
+    from .tools import analytics as A
+    ms = A.parse_meters(meter)
+    return "" if ms == [A._primary()] else "?meter=" + ",".join(ms)
+
+
+def ask_key(question: str, meter=None) -> str:
     """브리핑에서 바로 누르는 질문(우선 조사 후보·추천 질문)의 미리 계산 키. 질문 문장이 정확히 같아야 한다."""
-    return "/ask?question=" + " ".join(str(question).split())
+    return "/ask?question=" + " ".join(str(question).split()) + _meter_suffix(meter).replace("?", "&")
 
 
 def _history_is_precomputed_only(history: list) -> bool:
@@ -121,7 +132,7 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
         hist = clean_history(body.get("history"))  # user/assistant만, 최근 6개, 각 300자 (agent 프롬프트와 같은 제한)
         # 브리핑 후보·추천 질문은 배포 때 미리 답해 둠(대화 이력 없이 계산한 답). 사용자가 직접 쓴 질문이 이력에 있으면
         # 그 맥락(기간·미터)을 이어받아야 하므로 실시간 LLM으로 답한다
-        res = (_precomputed_file(ask_key(q))
+        res = (_precomputed_file(ask_key(q, body.get("meter")))
                if use_precomputed and not body.get("site") and _history_is_precomputed_only(hist) else None)
         if res is not None:
             res["precomputed"] = True  # trace의 ms는 배포 때 실행 시간
@@ -130,7 +141,7 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
         if res is None:
             from . import agent
 
-            res = agent.ask(q, hist, body.get("site"))
+            res = agent.ask(q, hist, body.get("site"), **({"meters": body["meter"]} if body.get("meter") else {}))
         try:  # 고정 제안은 부가 기능 — 저장소 문제로 답변이 막히면 안 된다
             res["pin_suggestion"] = store.pin_suggestion(user, q, res.get("intent"))
         except Exception:  # noqa: BLE001
@@ -163,7 +174,7 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
     if p == "/briefing" and method == "GET":
         from . import agent
 
-        res = agent.briefing(query.get("site"))
+        res = agent.briefing(query.get("site"), **({"meters": query["meter"]} if query.get("meter") else {}))
         res["pin_suggestion"] = None
         return 200, res
     if p == "/meta" and method == "GET":
@@ -200,6 +211,7 @@ def _meta_cached(site: str, today: str, dataset: str = profile.DEFAULT) -> dict:
     return {"name": config.DATASET_NAME, "campus": config.DATASET_NAME, "today": today, "site": site, "default_site": A.default_site(),
                  "sites": [{"site": k, "buildings": int(v)} for k, v in A.buildings().site.value_counts().sort_index().items()], "period": config.META["period"],
                  "meters": config.META["meters"], "has_weather": config.HAS_WEATHER, "expected_basis": config.ADJ,
+                 "meters_info": A.meters_info(),
                  "campus_monthly": A.campus_monthly(site),
                  "data_quality": config.META.get("data_quality", {}),
                  "dataset": dataset, "profile": profile.public(profile.prof()),
