@@ -137,6 +137,7 @@ def _meta_cached(site: str, today: str) -> dict:
     return {"name": config.DATASET_NAME, "campus": config.DATASET_NAME, "today": today, "site": site, "default_site": A.default_site(),
                  "sites": [{"site": k, "buildings": int(v)} for k, v in A.buildings().site.value_counts().sort_index().items()], "period": config.META["period"],
                  "meters": config.META["meters"], "has_weather": config.HAS_WEATHER, "expected_basis": config.ADJ,
+                 "campus_monthly": A.campus_monthly(site),
                  "data_quality": config.META["data_quality"],
                  "buildings": [{"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "use": r.use, "sqm": float(r.sqm),
                                 "cluster": r.cluster, "x_pct": float(r.x_pct), "y_pct": float(r.y_pct)} for _, r in b.iterrows()]}

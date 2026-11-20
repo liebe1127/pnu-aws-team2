@@ -393,6 +393,7 @@ ORDER BY excess_kwh DESC LIMIT {limit}"""
         w.append({"type": "table", "title": "이상 목록", "size": "lg", "x": "building",
                   "y": ["building", "meter", "anomaly_days", "max_z", "excess_kwh", "excess_pct"], "data": rows})
     facts = {"site": site, "period": _fmt_period(s, e), "threshold_z": z, "count": len(rows), "rows": rows,
+             **({} if config.HAS_WEATHER else {"caveat": "기온 데이터가 없어 여름·겨울 계절 변화도 이상으로 잡힐 수 있음(특히 7월). 급증 여부는 원인 조사로 확인"}),
              "method": f"{config.ADJ}{'(난방도·냉방도 포함)' if config.HAS_WEATHER else ''}으로 보정한 예상 사용량 대비 잔차 z>3"}
     return ToolResult(facts, w, [sql])
 
@@ -562,8 +563,9 @@ GROUP BY b.name, b.building_id, b.use, b.sqm HAVING SUM(d.kwh) > 0 ORDER BY kwh_
             {"label": "면적당 사용량", "value": _r(mine.kwh_per_sqm, 3), "unit": "kWh/m²", "delta_pct": _pct(mine.kwh_per_sqm, median), "sub": "묶음 중앙값 대비"},
             {"label": "묶음 내 순위", "value": int(mine["rank"]), "unit": f"/ {len(df)}위", "sub": "1위 = 가장 많이 씀"}]},
          {"type": "bar", "title": f"같은 묶음({me.cluster}) 건물 면적당 {_mk(meter)} ({_fmt_period(s, e)})", "size": "md",
-          "x": "building", "y": "kwh_per_sqm", "unit": "kWh/m²", "data": rows}]
-    facts = {"building": me["name"], "site": me.site, "peer_scope": f"{me.site} 캠퍼스" if same_site else "전체 15개 캠퍼스",
+          "x": "building", "y": "면적당 kWh", "unit": "kWh/m²",
+          "data": [{"building": r["building"], "면적당 kWh": r["kwh_per_sqm"], "is_target": r["is_target"]} for r in rows]}]
+    facts = {"building": me["name"], "site": me.site, "peer_scope": f"{me.site} 캠퍼스" if same_site else "전체 캠퍼스",
              "cluster": me.cluster, "cluster_size": len(df), "meter": _mk(meter),
              "period": _fmt_period(s, e), "kwh_per_sqm": _r(mine.kwh_per_sqm, 3), "cluster_median": _r(median, 3),
              "vs_median_pct": _pct(mine.kwh_per_sqm, median), "rank": int(mine["rank"]), "percentile_high": pct_rank,
@@ -775,9 +777,21 @@ ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
     # 후속 질문에 붙일 기간 말(지난주가 아니면 그 기간을 그대로 조사하게)
     hint = "" if win.get("period_name") == "last_week" else ("최근 30일" if win.get("period_name") == "last_30d"
                                                              else f"{int(win['start'][5:7])}월")
+    for x in w:  # 화면이 후보를 누르면 그대로 물을 질문(기간 포함) — 화면마다 질문을 만들다 기간을 빠뜨리지 않게
+        if x.get("y") == "excess_kwh":
+            x["data"] = [{**d, "q": f"{d['label']}{' ' + hint if hint else ''} 왜 많이 썼어?"} for d in x["data"]]
     return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "count": len(details), "top3": details,
                        "rule": f"예상 대비 5% 이상 + 직전 4주 대비 {SUDDEN_PCT}% 이상 급증", "campus_counts": c.facts["counts"]},
                       w, a.sql + c.sql)
+
+
+def campus_monthly(site=None) -> list[dict]:
+    """첫 화면 꺾은선용: 캠퍼스 전기 월 합계(가상)."""
+    site = site_of(site)
+    df = _q(f"""SELECT SUBSTR(CAST(d.date AS VARCHAR), 1, 7) AS month, ROUND(SUM(d.kwh), 0) AS kwh
+FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
+WHERE b.site_id = '{site}' AND d.meter = '{_meter(None)}' GROUP BY 1 ORDER BY 1""")
+    return [{"month": r.month, "kwh": float(r.kwh)} for _, r in df.iterrows()]
 
 
 TOOLS = {
