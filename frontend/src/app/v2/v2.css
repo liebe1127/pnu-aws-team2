@@ -289,7 +289,7 @@
 .v2-topics button { flex: none; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--tile); font-size: 11px; cursor: pointer; color: var(--dim) !important; }
 .v2-topics button:hover { color: var(--ink) !important; }
 .v2-topics button.on { background: var(--lime); color: var(--lime-ink) !important; font-weight: 600; }
-.v2-sugg { max-height: 62px; overflow-y: auto; scrollbar-width: thin; }
+.v2-sugg { max-height: 98px; overflow-y: auto; scrollbar-width: thin; } /* 발표 칩 5개(3줄)가 스크롤 없이 보이게 */
 .v2-mic { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--tile); color: var(--ink); cursor: pointer; }
 .v2-mic:hover { border-color: var(--lime); color: var(--lime); }
 .v2-mic.on { background: #ef4444; border-color: #ef4444; color: #fff; animation: v2-mic 1.2s ease-out infinite; }
