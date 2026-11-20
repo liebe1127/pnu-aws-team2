@@ -239,57 +239,14 @@ JOIN it_rooms r ON r.room_id = m.room_id""")
 
 
 def anomalies(top: int = 8) -> list[dict]:
-    """GET /twin/anomalies — 마지막 주 새벽 사용이 직전 4주보다 급증한 방 묶음(최근 이상, 맨 앞)
-    + 방학 달인데 학기 최고 달보다 많이 쓴 방(수업 0시간) + 같은 용도 대비 과다(점수순)."""
+    """GET /twin/anomalies — 방학 달인데 학기 최고 달보다 많이 쓴 방(수업 0시간) + 같은 용도 대비 과다. 점수순."""
     try:
         top = max(1, min(int(top), 50))
     except (TypeError, ValueError) as e:
         raise TwinError("top은 1~50 정수입니다") from e
     if unit_level():
         return [dict(a) for a in _unit_anomalies()[:top]]
-    return [dict(a) for a in (_night_anomalies() + _all_anomalies())[:top]]
-
-
-NIGHT_RATIO = 1.3  # 새벽(0~5시) 평균 kW가 직전 4주의 이 배 이상이면 급증
-
-
-@profile.ds_cache(maxsize=1)
-def _night_anomalies() -> tuple:
-    """데이터 마지막 온전한 주(월~일)의 새벽(0~5시) 방 평균 kW ÷ 직전 4주. NIGHT_RATIO 이상인 방이 여럿이면
-    한 항목(rooms = 그 방들)으로 묶는다: 층 공조처럼 여러 방이 함께 켜진 이상. 대표 방 = 늘어난 kW가 가장 큰 방."""
-    first, last = period()
-    we = last - timedelta(days=(last.weekday() + 1) % 7)  # 마지막 일요일
-    ws = we - timedelta(days=6)
-    b0 = ws - timedelta(days=28)
-    if b0 < first:
-        return ()
-    h = _q(f"""SELECT room_id, ts, kwh FROM it_room_hourly
-               WHERE ts >= TIMESTAMP '{b0} 00:00:00' AND ts < TIMESTAMP '{we + timedelta(days=1)} 00:00:00'
-               AND EXTRACT(HOUR FROM ts) < 6""")
-    if h.empty:
-        return ()
-    h["room_id"], h["ts"] = h.room_id.astype(str), pd.to_datetime(h.ts)
-    now = h[h.ts >= pd.Timestamp(ws)].groupby("room_id").kwh.mean()
-    base = h[h.ts < pd.Timestamp(ws)].groupby("room_id").kwh.mean()
-    d = pd.DataFrame({"now": now, "base": base}).dropna()
-    hit = d[(d.base > 0) & (d.now >= NIGHT_RATIO * d.base)]
-    if hit.empty:
-        return ()
-    rooms = _q("SELECT room_id, name, use, floor FROM it_rooms")
-    rooms["room_id"] = rooms.room_id.astype(str)
-    rooms = rooms.set_index("room_id").loc[hit.index]
-    top = (hit.now - hit.base).idxmax()
-    fl = sorted(int(x) for x in rooms.floor.unique())
-    pct = _pct(hit.now.sum(), hit.base.sum())
-    where = f"{fl[0]}~{fl[-1]}층" if len(fl) > 1 else f"{fl[0]}층"
-    inj = {a.get("id") for a in meta().get("injected", []) if a.get("level") == "floors"}
-    return ({"room_id": top, "floor": int(rooms.floor[top]), "name": str(rooms.name[top]), "use": str(rooms.use[top]),
-             "month": ws.isoformat()[:7], "title": f"{top} {rooms.name[top]} 등 {where} {len(hit)}개 방(새벽 +{pct:.0f}%)",
-             "story": f"{ws.month}/{ws.day}~{we.month}/{we.day} 새벽(0~5시) 사용이 직전 4주보다 {pct:.0f}% 많음 — "
-                      f"{where} {len(hit)}개 방이 함께 늘어 층 단위 설비(냉난방)가 밤에도 켜져 있을 가능성",
-             "metric": "새벽 평균 kW vs 직전 4주", "value": _r(hit.now.sum(), 1), "baseline": _r(hit.base.sum(), 1),
-             "pct": pct, "injected": bool(inj), "rooms": sorted(hit.index), "hour": 2,
-             "start": ws.isoformat(), "end": we.isoformat()},)
+    return [dict(a) for a in _all_anomalies()[:top]]
 
 
 def _plan_floor() -> dict:

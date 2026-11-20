@@ -21,10 +21,6 @@ export function loadRange(): Promise<void> {
 export interface TwinAnomaly {
   room_id: string; floor: number; name: string; use: string; month: string; title: string; story: string;
   metric: string; value: number; baseline: number; pct: number; injected?: boolean; start: string; end: string;
-  /** 여러 방이 함께 이상인 묶음(예: 층 공조 새벽 가동)이면 그 방들. room_id = 대표 방 */
-  rooms?: string[];
-  /** 3D를 열 때 볼 시각(예: 새벽 묶음 = 2시). 없으면 14시 */
-  hour?: number;
 }
 export interface TwinRoomDetail {
   room_id: string; name: string; use: string; floor: number; virtual: boolean; label?: string; date: string;

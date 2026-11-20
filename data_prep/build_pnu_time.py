@@ -7,12 +7,11 @@
    가장 가까운 날 (계절이 너무 멀면 감점). 공휴일 = 일요일 기록. 부산 기온 = <src>/csv/부산대_장전_2026_시간별기온.csv
 4) 그 달 합계가 월 값과 같도록 배율만 맞춘다
 IT관 방: 상시 몫은 IT관 짝 건물의 실제 시간 모양, 수업 몫은 실제 시간표 30분 슬롯, 서버실 고정 몫은 균등.
-심은 이상: A1은 8월 내내 24시간 켜짐, A3은 10/5~10/31 수업 없는 시간(평일 23~8시, 주말·공휴일)에만 균등.
+심은 이상: A1은 8월 내내 24시간 켜짐, A2는 5월 중 12일 동안 24시간 추가 가동.
 가스: 같은 방법, 짝 후보는 난방 신호가 뚜렷한(겨울 ÷ 여름 ≥ GAS_HEATING_RATIO) BDG2 교육 건물 가스 계량기. 종류 구분 없이 면적으로 짝.
 """
 from __future__ import annotations
 
-import os
 from pathlib import Path
 
 import holidays
@@ -20,7 +19,7 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-BDG2 = Path(os.environ.get("BDG2_DIR") or ROOT / "data")  # BDG2 build.py 출력(energy_hourly 등). data/ 가 부산대 표로 바뀐 뒤에는 따로 만든 폴더
+BDG2 = ROOT / "data"
 CLIMATE_RMSE_MAX = 5.0  # ℃
 # BDG2 용도 → 종류. K-12·기타 용도는 쓰지 않는다
 KIND_USES = {"lab": ["College Laboratory", "Research"],
@@ -32,7 +31,7 @@ MIN_OK_DAYS = 0.9  # 짝 후보: 2016~2017 중 24시간 다 있고 이상값 없
 REUSE_PENALTY = 0.5  # 같은 BDG2 건물을 또 쓰면 점수에 더함 (되도록 다른 건물)
 # 날 고르기 점수 (℃ 단위): |기온 차| + 날짜 차/15일 + 학기·방학 다르면 4 + 다른 해면 0.2. 요일 종류는 반드시 같게
 DOY_PER_C, BREAK_MISMATCH_C, OTHER_YEAR_C = 15.0, 4.0, 0.2
-EXTRA_WINDOW = (None, None)  # 일반 건물 심은 추가분(kwh_extra)을 나눌 기간. 없으면 그 달 전체 (예전 A2는 05-11~22)
+A2_WINDOW = ("2026-05-11", "2026-05-22")  # 제2공학관 추가 가동 기간 — 가정
 # 가스 짝 후보: BDG2 교육 건물 가스는 기후 비슷한 곳에 거의 없어(Bobcat 1개) 범위를 넓히고, 난방에 쓰는 계량기만
 GAS_CLIMATE_RMSE_MAX = 9.0  # ℃
 GAS_HEATING_RATIO = 1.5  # 12~2월 일평균 ÷ 6~8월 일평균
@@ -214,8 +213,7 @@ def class_slots(src: Path, terms, thesis_weight: float, days: pd.DataFrame) -> p
 
 
 def split_time(src: Path, b: pd.DataFrame, bm: pd.DataFrame, gm: pd.DataFrame, rm: pd.DataFrame, terms,
-               thesis_weight: float, it_code: str, after: pd.DatetimeIndex | None = None):
-    """after = 방 kwh_after(A3)를 나눌 시각들(수업 없는 시간). 방마다 그 시각에 똑같이."""
+               thesis_weight: float, it_code: str):
     days = calendar_days(terms)
     wx = busan_weather(src)
     days["temp"] = wx.groupby(wx.index.normalize()).mean().reindex(days.date).to_numpy()
@@ -229,18 +227,13 @@ def split_time(src: Path, b: pd.DataFrame, bm: pd.DataFrame, gm: pd.DataFrame, r
     h = _spread(norm, bm.assign(kwh=bm.kwh - bm.kwh_extra), hours)
     ex = bm[(bm.kwh_extra > 0) & (bm.building_code != it_code)]
     if len(ex):
-        h = pd.concat([h, _flat(ex, "building_code", "kwh_extra", *EXTRA_WINDOW)])
+        h = pd.concat([h, _flat(ex, "building_code", "kwh_extra", *A2_WINDOW)])
 
     # 2) IT관 방: 상시 몫 = IT관 짝 건물 시간 모양, 수업 몫 = 시간표 슬롯, 고정·A1 = 균등
     p = norm[it_code].rename("p").rename_axis("ts").reset_index().assign(month=month)
     base = rm[["room_id", "month", "kwh_base"]].merge(p, on="month")
     rh = [base.assign(kwh=base.kwh_base * base.p)[["room_id", "ts", "kwh"]],
           _flat(rm, "room_id", "kwh_fixed"), _flat(rm, "room_id", "kwh_extra")]
-    if after is not None and "kwh_after" in rm and (rm.kwh_after > 0).any():
-        ar = rm[rm.kwh_after > 0]
-        sl_ = class_slots(src, terms, thesis_weight, days)
-        assert not (sl_.ts.isin(after) & sl_.room_id.isin(ar.room_id)).any(), "A3 대상 방이 수업 없는 시간에 시간표 수업이 있다"
-        rh.append(pd.DataFrame([{"room_id": r.room_id, "ts": t, "kwh": r.kwh_after / len(after)} for r in ar.itertuples() for t in after]))
     sl = class_slots(src, terms, thesis_weight, days).merge(rm[["room_id", "month", "kwh_class"]])
     sl["kwh"] = sl.kwh_class * sl.w / sl.groupby(["room_id", "month"]).w.transform("sum")
     rh.append(sl[["room_id", "ts", "kwh"]])
