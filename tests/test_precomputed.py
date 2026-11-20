@@ -45,3 +45,22 @@ def test_week_keys_match_screen_weekspan():
     w = twin_weeks(date(2026, 1, 1), date(2026, 10, 31))
     assert w[0] == ("2026-01-01", 4) and w[1] == ("2026-01-05", 7) and w[-1] == ("2026-10-26", 6)
     assert ("2026-08-24", 7) in w
+
+
+def test_briefing_candidate_question_served_without_llm(tmp_path, monkeypatch):
+    q = "수학관·공동연구소동 왜 많이 썼어?"
+    _setup(tmp_path, monkeypatch, {H.ask_key(q): {"answer": "saved", "intent": "explain", "widgets": []}})
+    from backend import store
+
+    monkeypatch.setattr(store, "pin_suggestion", lambda user, q, intent: {"question": q} if user == "u7" else None)
+    s, b = H.route("POST", "/ask", {}, {"question": f"  {q} ", "userId": "u7", "history": [{"role": "user", "content": "x"}]}, {})
+    assert s == 200 and b["answer"] == "saved" and b["pin_suggestion"] == {"question": q}
+    assert H._precomputed_file(H.ask_key("다른 질문")) is None
+
+
+def test_briefing_questions_match_screen():
+    from infra.precompute import briefing_questions
+
+    b = {"suggestions": ["A 원인을 자세히 알려줘", "B 5월 왜 많이 썼어?"],
+         "widgets": [{"type": "bar", "y": "excess_kwh", "data": [{"label": "A"}, {"label": "B"}]}]}
+    assert briefing_questions(b) == ["A 왜 많이 썼어?", "B 5월 왜 많이 썼어?", "A 원인을 자세히 알려줘"]

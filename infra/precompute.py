@@ -1,8 +1,9 @@
 """배포 시점에 '항상 같은 답'인 GET 응답을 미리 계산해 Lambda 패키지에 넣는다 (B).
 
-데이터는 배포 사이에 바뀌지 않으므로 첫 화면 요청(/meta, /briefing, /twin/anomalies, /twin 주별)은
-매번 Athena·LLM을 부를 필요가 없다. 여기서 로컬 data/(Athena에 올린 것과 같은 Parquet)로 한 번 계산하고,
-handler.py 가 같은 요청이 오면 이 파일을 바로 돌려준다. 질문(/ask)·방 상세(/twin/room)는 그대로 실시간.
+데이터는 배포 사이에 바뀌지 않으므로 첫 화면 요청(/meta, /briefing, /twin/anomalies, /twin 주별)과
+브리핑에서 바로 누르는 질문(우선 조사 후보 '<건물> 왜 많이 썼어?', 브리핑 추천 질문)은 매번 Athena·LLM을 부를 필요가 없다.
+여기서 로컬 data/(Athena에 올린 것과 같은 Parquet)로 한 번 계산하고, handler.py 가 같은 요청이 오면 이 파일을 바로 돌려준다.
+그 밖의 질문(/ask)·방 상세(/twin/room)는 그대로 실시간.
 
 사용: python infra/precompute.py <출력 폴더>   (deploy_backend.sh 가 부름)
   - 브리핑 문장은 Lambda와 같은 Bedrock 모델(infra/.model_id)로 쓴다. 실패하면 agent가 템플릿 문장으로 대신한다.
@@ -21,6 +22,7 @@ sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QUERY_ENGINE", "duckdb")
 os.environ.setdefault("TEAM2_STORE", "file")
 os.environ.setdefault("LLM_PROVIDER", "bedrock")
+os.environ.setdefault("TEAM2_STORE_DIR", "/tmp/team2-precompute-store")  # 미리 답하기의 질문 이력이 로컬 저장소에 섞이지 않게
 if not os.environ.get("MODEL_ID") and (ROOT / "infra" / ".model_id").exists():
     os.environ["MODEL_ID"] = (ROOT / "infra" / ".model_id").read_text().strip()
 
@@ -36,6 +38,17 @@ def twin_weeks(first: date, last: date) -> list[tuple[str, int]]:
     return out
 
 
+def briefing_questions(briefing: dict) -> list[str]:
+    """화면(page.tsx pick())이 보내는 문장 그대로: 후보마다 추천 질문 중 '<이름> …왜 많이 썼어?', 없으면 '<이름> 왜 많이 썼어?'."""
+    sug = [str(s).strip() for s in briefing.get("suggestions") or [] if str(s).strip()]
+    bar = next((w for w in briefing.get("widgets") or [] if w.get("type") == "bar" and w.get("y") == "excess_kwh"), None)
+    qs = []
+    for row in (bar or {}).get("data", [])[:3]:
+        name = str(row.get("label"))
+        qs.append(next((s for s in sug if s.startswith(f"{name} ") and s.endswith("왜 많이 썼어?")), f"{name} 왜 많이 썼어?"))
+    return list(dict.fromkeys(qs + sug))
+
+
 def main() -> None:
     out = Path(sys.argv[1])
     out.mkdir(parents=True, exist_ok=True)
@@ -45,8 +58,15 @@ def main() -> None:
     keys = ["/meta", "/briefing", "/twin/anomalies?top=8"]
     if (Path(handler.config.DATA_DIR) / "it_room_hourly.parquet").exists():
         keys += [f"/twin?start={s}&days={n}" for s, n in twin_weeks(*twin.PERIOD)]
-    index = {}
-    for i, key in enumerate(keys):
+    index: dict[str, str] = {}
+
+    def save(key: str, body) -> None:
+        name = f"{len(index):03d}.json"
+        (out / name).write_text(json.dumps(body, ensure_ascii=False, default=str))
+        index[key] = name
+
+    briefing = None
+    for key in keys:
         path, _, qs = key.partition("?")
         query = dict(kv.split("=", 1) for kv in qs.split("&") if kv)
         t0 = time.time()
@@ -54,10 +74,20 @@ def main() -> None:
         if status != 200:
             print(f"건너뜀 {key}: {status}")
             continue
-        name = f"{i:03d}.json"
-        (out / name).write_text(json.dumps(body, ensure_ascii=False, default=str))
-        index[key] = name
+        save(key, body)
+        briefing = body if path == "/briefing" else briefing
         print(f"{key}  {time.time() - t0:.1f}s")
+
+    # 브리핑에서 바로 누르는 질문(우선 조사 후보 = 화면이 접속하자마자 1순위를 자동 조사, 추천 질문)도 미리 답해 둔다
+    for q in briefing_questions(briefing or {}):
+        t0 = time.time()
+        status, body = handler.route("POST", "/ask", {}, {"question": q, "userId": "precompute"}, {}, use_precomputed=False)
+        if status != 200 or not body.get("answer"):
+            print(f"건너뜀 /ask {q}: {status}")
+            continue
+        body.pop("pin_suggestion", None)  # 사용자별 값 → 요청 때 계산
+        save(handler.ask_key(q), body)
+        print(f"/ask {q}  {time.time() - t0:.1f}s")
     (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1))
     print(f"OK: 미리 계산 {len(index)}개 → {out}")
 

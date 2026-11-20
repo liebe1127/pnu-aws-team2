@@ -31,9 +31,17 @@ def _precomputed_key(p: str, query: dict) -> str | None:
     return None
 
 
+def ask_key(question: str) -> str:
+    """브리핑에서 바로 누르는 질문(우선 조사 후보·추천 질문)의 미리 계산 키. 질문 문장이 정확히 같아야 한다."""
+    return "/ask?question=" + " ".join(str(question).split())
+
+
 def _precomputed(p: str, query: dict):
+    return _precomputed_file(_precomputed_key(p, query))
+
+
+def _precomputed_file(key: str | None):
     global _pre_index
-    key = _precomputed_key(p, query)
     if key is None:
         return None
     if _pre_index is None:
@@ -65,9 +73,14 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
         if not q:
             raise HTTPError(400, "question이 비어 있습니다")
         hist = body.get("history") if isinstance(body.get("history"), list) else []
-        from . import agent, store
+        # 브리핑 후보·추천 질문은 배포 때 미리 답해 둠(건물 이름이 들어 있어 대화 이력과 무관). 없으면 실시간 LLM
+        res = _precomputed_file(ask_key(q)) if use_precomputed and not body.get("site") else None
+        from . import store
 
-        res = agent.ask(q, hist, body.get("site"))
+        if res is None:
+            from . import agent
+
+            res = agent.ask(q, hist, body.get("site"))
         try:  # 고정 제안은 부가 기능 — 저장소 문제로 답변이 막히면 안 된다
             res["pin_suggestion"] = store.pin_suggestion(user, q, res.get("intent"))
         except Exception:  # noqa: BLE001
