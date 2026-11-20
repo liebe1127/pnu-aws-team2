@@ -10,12 +10,20 @@ import traceback
 from copy import deepcopy
 from functools import lru_cache
 
-from . import config
+from . import config, profile
 from .limits import MAX_BODY_BYTES, clean_history
 
 # 무거운 모듈(agent·pandas·boto3)은 실제로 계산할 때만 import → 미리 계산된 응답은 콜드 스타트에도 바로 나간다
-PRECOMPUTED_DIR = config.DATA_DIR / "precomputed"  # infra/precompute.py 가 배포 때 만든다 (로컬엔 보통 없음)
-_pre_index: dict | None = None
+# infra/precompute.py 가 배포 때 만든다 (로컬엔 보통 없음). 현장마다 <현장 데이터 폴더>/precomputed
+_pre_index: dict[str, dict] | None = {}
+
+
+def _pre_dir():
+    # 기본 현장 = PRECOMPUTED_DIR(시험이 바꿔 끼움), 다른 현장 = 그 현장 폴더의 precomputed
+    return PRECOMPUTED_DIR if profile.cur_id() == profile.DEFAULT else config.DATA_DIR / "precomputed"
+
+
+PRECOMPUTED_DIR = config.BASE_DATA_DIR / "precomputed"  # 기본 현장(옛 코드·시험 호환)
 
 
 class HTTPError(Exception):
@@ -63,17 +71,20 @@ def _precomputed(p: str, query: dict):
 
 def _index() -> dict:
     global _pre_index
-    if _pre_index is None:
-        f = PRECOMPUTED_DIR / "index.json"
-        _pre_index = json.loads(f.read_text()) if f.exists() else {}
-    return _pre_index
+    if _pre_index is None:  # 시험이 None으로 비운다
+        _pre_index = {}
+    ds = profile.cur_id()
+    if ds not in _pre_index:
+        f = _pre_dir() / "index.json"
+        _pre_index[ds] = json.loads(f.read_text()) if f.exists() else {}
+    return _pre_index[ds]
 
 
 def _precomputed_file(key: str | None):
     if key is None:
         return None
     name = _index().get(key)
-    return json.loads((PRECOMPUTED_DIR / name).read_text()) if name else None
+    return json.loads((_pre_dir() / name).read_text()) if name else None
 
 
 def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
@@ -84,6 +95,23 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
         return 200, {"ok": True}  # 설정(모델·조회 엔진)은 알리지 않는다. 로컬 서버는 시작할 때 콘솔에 찍는다
     if config.API_KEY and headers.get("x-api-key") != config.API_KEY:
         raise HTTPError(401, "API 키가 올바르지 않습니다")
+    if path.rstrip("/") == "/datasets" and method == "GET":
+        return 200, profile.list_datasets()
+    # 현장 선택: ?dataset=<id> 또는 본문 "dataset" (없으면 기본 현장). 이 요청 동안 config·도구·캐시가 그 현장을 쓴다
+    ds = (body or {}).get("dataset") if isinstance(body, dict) else None
+    try:
+        ctx = profile.use(str(ds or query.get("dataset") or profile.DEFAULT))
+        ctx.__enter__()
+    except KeyError as e:
+        raise HTTPError(404, str(e).strip("'\"")) from e
+    try:
+        return _route(method, path, query, body, headers, use_precomputed)
+    finally:
+        ctx.__exit__(None, None, None)
+
+
+def _route(method: str, path: str, query: dict, body: dict | None, headers: dict,
+           use_precomputed: bool = True) -> tuple[int, dict | list]:
     if use_precomputed and method == "GET":
         hit = _precomputed(path.rstrip("/"), query)
         if hit is not None:
@@ -118,8 +146,18 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
             traceback.print_exc()
             res["pin_suggestion"] = None
         return 200, res
+    if p == "/floorplan" and method == "GET":  # 현장 도면(onboard가 사진에서 뽑은 방 JSON). 없으면 404
+        f = config.DATA_DIR / "floorplan.json"
+        if not f.is_file():
+            raise HTTPError(404, "이 현장에는 도면 데이터가 없습니다")
+        return 200, json.loads(f.read_text())
     if p.startswith("/twin") and method == "GET":  # IT관 가상 트윈 (대시보드의 IT관 3D 보기), LLM 없음
         from .tools import twin
+        has_rooms = (config.DATA_DIR / "it_rooms.parquet").is_file()
+        # 호실 표가 없어도 도면 구역 = 동(온실 칸 등)이면 /twin·/twin/anomalies 는 동 단위로 답한다(호실 상세 /twin/room 은 없음)
+        unit_ok = (config.DATA_DIR / "floorplan.json").is_file() and p in ("/twin", "/twin/anomalies")
+        if not (has_rooms or unit_ok):
+            raise HTTPError(404, f"이 현장에는 {profile.terms()['subunit']} 단위 사용량 데이터가 없습니다")
         try:
             if p == "/twin":
                 return 200, twin.week(query.get("start"), query.get("days"))
@@ -141,7 +179,7 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
         from .tools import analytics as A
 
         site = A.site_of(query.get("site"))
-        return 200, deepcopy(_meta_cached(site, config.TODAY))
+        return 200, deepcopy(_meta_cached(site, config.TODAY, profile.cur_id()))
     if p == "/dashboard":
         from . import store
 
@@ -163,7 +201,7 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
 
 
 @lru_cache(maxsize=32)
-def _meta_cached(site: str, today: str) -> dict:
+def _meta_cached(site: str, today: str, dataset: str = profile.DEFAULT) -> dict:
     from .tools import analytics as A
 
     b = A.buildings()
@@ -172,9 +210,17 @@ def _meta_cached(site: str, today: str) -> dict:
                  "sites": [{"site": k, "buildings": int(v)} for k, v in A.buildings().site.value_counts().sort_index().items()], "period": config.META["period"],
                  "meters": config.META["meters"], "has_weather": config.HAS_WEATHER, "expected_basis": config.ADJ,
                  "campus_monthly": A.campus_monthly(site),
-                 "data_quality": config.META["data_quality"],
+                 "data_quality": config.META.get("data_quality", {}),
+                 "dataset": dataset, "profile": profile.public(profile.prof()),
                  "buildings": [{"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "use": r.use, "sqm": float(r.sqm),
-                                "cluster": r.cluster, "x_pct": float(r.x_pct), "y_pct": float(r.y_pct)} for _, r in b.iterrows()]}
+                                "cluster": r.get("cluster"), "x_pct": _f(r.get("x_pct")), "y_pct": _f(r.get("y_pct"))} for _, r in b.iterrows()]}
+
+
+def _f(v):
+    try:
+        return None if v is None or v != v else float(v)
+    except (TypeError, ValueError):
+        return None
 
 
 SERVER_ERROR = "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요."
@@ -195,7 +241,20 @@ def handle(method, path, query, raw_body, headers) -> tuple[int, str]:
     except Exception:  # noqa: BLE001  상세(예외 원문·스택)는 CloudWatch 로그에만 남기고 응답에는 일반 문구만
         traceback.print_exc()
         status, payload = 500, {"error": SERVER_ERROR}
-    return status, json.dumps(payload, ensure_ascii=False, default=str)
+    return status, json.dumps(_finite(payload), ensure_ascii=False, default=str, allow_nan=False)
+
+
+def _finite(o):
+    """NaN·Infinity → null. 파이썬 json은 NaN을 쓰지만 브라우저 JSON.parse는 못 읽어 화면 전체가 실패한다
+    (빈 값이 있는 현장 데이터에서 /meta·/briefing 이 깨지던 문제)."""
+    import math
+    if isinstance(o, float) or type(o).__name__ in ("float64", "float32"):
+        return None if not math.isfinite(float(o)) else float(o)
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    return o
 
 
 # CloudFront /api/* 경로(infra/09_api_origin.sh)가 origin custom header로 넣는 비밀값. 04_lambda_create.sh가 SSM에서 읽어

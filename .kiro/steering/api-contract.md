@@ -117,3 +117,11 @@ LLM을 부르지 않는 조회 API. 데이터는 모두 가상(`"virtual": true`
 - `400` 형식 오류, `401` 키·비밀 헤더 불일치, `404` 없는 경로·없는 방, `413` 본문 32KB 초과,
   `429` 동시 실행 상한 초과(Lambda가 직접 응답, 본문 형식 다름), `500` 서버 오류(문구는 항상 "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요.", 상세는 로그에만)
 - 배포 CloudFront는 `/api/*`의 오류를 그대로 전달한다(예전의 403/404 → index.html 200 변환 설정은 `infra/09_api_origin.sh`가 제거)
+
+## 현장(데이터셋) · 프로필 (2026-11-21, PR #61)
+- 모든 API에 `dataset=<id>` (쿼리, POST 본문도 가능). 없으면 `pnu`. 현장 폴더 = `data/sites/<id>/` (`python -m onboard sites/<id>`가 만든다)
+- `GET /datasets` → `[{"id", "name", "domain"}]`
+- `GET /meta` 에 `"dataset"`, `"profile": {"id","name","domain","terms":{"site","unit","subunit","schedule","occupied",…},"meters":{key:{"label","unit"}},"checks":[…],"data_label","primary_meter"}`
+  - `primary_meter` = 브리핑·기본 이상 목록·3D 색의 기준 미터(화면 단위 표시용)
+- 모든 미터 단위가 같고 kWh가 아닌 현장(예: 온실 Wh/m²)은 응답의 `kWh`·`kW` 표기가 그 단위(`Wh/m²`, `Wh/m²/h`)로 바뀐다. `kWh/m²`(면적당)는 그대로
+- 호실 표가 없고 도면만 있는 현장(구역 = 동): `/twin`(동 단위 시간 사용량), `/twin/anomalies`(브리핑 우선 조사 동, `metric`="예상 대비", `story`) 지원, `/twin/room`은 404

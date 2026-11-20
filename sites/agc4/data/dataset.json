@@ -1,0 +1,10 @@
+{
+  "name": "스마트팜 데모 · 네덜란드 연구온실 6동 (공개 데이터)",
+  "country": "NL",
+  "timezone": "Europe/Amsterdam",
+  "default_site": "Bleiswijk 연구온실",
+  "breaks": [],
+  "closures": [],
+  "today": "2024-11-20",
+  "unit_note": "4th Autonomous Greenhouse Challenge(2024, CC BY 4.0) · 값은 m²당 Wh(조명 전기·온수 난방)"
+}

@@ -64,7 +64,13 @@ export interface BuildingMeta {
   floors_below?: number | null; // 지하 층수
 }
 
+import type { Profile } from './terms';
+
+/** GET /datasets 한 줄 */
+export interface DatasetInfo { id: string; name: string; domain: string }
+
 export interface MetaResponse {
+  profile?: Partial<Profile>; // 현장 프로필(용어·미터·확인 항목). 없으면 화면이 부산대 기본값
   name?: string;
   today: string;
   campus?: string;
