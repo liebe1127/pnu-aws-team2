@@ -32,12 +32,16 @@ export function campusFrame(c: CampusFile) {
   return { center: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()) };
 }
 
-export default function Campus({ campus, status, visible, overlay, onPick, mode = 'dark' }: {
+export default function Campus({ campus, status, visible, overlay, onPick, mode = 'dark', withSelf = false, colorOf }: {
   campus: CampusFile; status: CampusStatus; visible: React.MutableRefObject<number>; // 0~1 불투명도
   overlay: React.RefObject<HTMLDivElement | null>; onPick: (b: CampusBuilding) => void; mode?: Mode;
+  /** true면 IT관(102)도 다른 건물처럼 윤곽으로 그린다(IT관 3D 모델이 없는 단독 지도) */
+  withSelf?: boolean;
+  /** 건물별 색(초록→노랑→빨강 등). 주면 그 색을 건물 자체에 칠한다. null이면 기본 색 */
+  colorOf?: (b: CampusBuilding) => string | null;
 }) {
   const PM = SCENE[mode].map;
-  const others = useMemo(() => campus.buildings.filter((b) => b.code !== '102' && b.poly.length >= 4), [campus]);
+  const others = useMemo(() => campus.buildings.filter((b) => (withSelf || b.code !== '102') && b.poly.length >= 4), [campus, withSelf]);
   // 건물: 세 묶음(일반·데이터 있음·이상)으로 병합. 삼각형 → 건물 찾기는 꼭짓점 오프셋 표로
   const groups = useMemo(() => {
     const out: { geo: THREE.BufferGeometry; edges: THREE.EdgesGeometry; owners: { end: number; b: CampusBuilding }[]; color: Kind }[] = [];
@@ -67,16 +71,23 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       // 지도처럼 평평한 음영: 지붕 = 기본색, 벽 = 방향에 따라 조금 어둡게(조명·하늘색 영향 없이 지도 톤 유지)
       const nrm = geo.attributes.normal;
       const col = new Float32Array(nrm.count * 3);
+      const base = new THREE.Color(color === 'data' ? PM.buildingData : PM.building);
+      const tint = new THREE.Color();
+      let oi = 0;
       for (let i = 0; i < nrm.count; i++) {
         const ny = nrm.getY(i);
         const k = ny > 0.5 ? 1 : 0.8 + 0.08 * (nrm.getX(i) * 0.6 - nrm.getZ(i) * 0.8);
-        col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k;
+        if (!colorOf) { col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k; continue; }
+        while (oi < owners.length - 1 && i >= owners[oi].end) oi++;
+        const c = colorOf(owners[oi].b);
+        tint.set(c ?? base);
+        col[i * 3] = tint.r * k; col[i * 3 + 1] = tint.g * k; col[i * 3 + 2] = tint.b * k;
       }
       geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
       out.push({ geo, owners, color, edges: new THREE.EdgesGeometry(geo, 25) });
     }
     return out;
-  }, [others, status]);
+  }, [others, status, colorOf, PM]); // eslint-disable-line react-hooks/exhaustive-deps
   // 도로: 폴리라인 → 평평한 띠(삼각형 2개씩) 하나의 지오메트리
   const ribbons = (list: { w: number; pts: number[][] }[], extra: number) => {
     const pos: number[] = [];
@@ -101,9 +112,10 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
   const casing = useMemo(() => ribbons(campus.roads.filter((r) => !FOOT.has(r.kind)), 2.4), [campus]); // eslint-disable-line react-hooks/exhaustive-deps
   const mats = useMemo(() => ({
     // HUD: 건물 = 거의 투명한 가산 혼합 덩어리 + 시안 윤곽선(이상 건물은 마젠타)
-    b: groups.map((x) => new THREE.MeshBasicMaterial({ color: x.color === 'alert' ? C.alert : x.color === 'data' ? PM.buildingData : PM.building, vertexColors: true, transparent: true,
-      blending: mode === 'dark' ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false })),
-    e: groups.map((x) => new THREE.LineBasicMaterial({ color: x.color === 'alert' ? C.alert : PM.edge, transparent: true, depthWrite: false })),
+    // colorOf가 있으면 색은 꼭짓점 색(건물별)이 정하므로 재질은 흰색, 일반 혼합(가산 혼합이면 색이 날아간다)
+    b: groups.map((x) => new THREE.MeshBasicMaterial({ color: colorOf ? '#ffffff' : x.color === 'alert' ? C.alert : x.color === 'data' ? PM.buildingData : PM.building, vertexColors: true, transparent: true,
+      blending: mode === 'dark' && !colorOf ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false })),
+    e: groups.map((x) => new THREE.LineBasicMaterial({ color: x.color === 'alert' && !colorOf ? C.alert : PM.edge, transparent: true, depthWrite: false })),
     road: new THREE.MeshBasicMaterial({ color: PM.road, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     casing: new THREE.MeshBasicMaterial({ color: PM.roadEdge, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
     ground: new THREE.MeshBasicMaterial({ color: PM.ground, transparent: true }),
@@ -149,7 +161,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
   useFrame(({ clock }) => {
     const o = visible.current;
     if (grp.current) grp.current.visible = o > 0.01;
-    mats.b.forEach((m, i) => { m.opacity = o * (groups[i].color === 'alert' ? 0.9 : mode === 'light' ? 0.85 : 0.4); });
+    mats.b.forEach((m, i) => { m.opacity = o * (groups[i].color === 'alert' || (colorOf && groups[i].color === 'data') ? 0.9 : mode === 'light' ? 0.85 : 0.4); });
     mats.e.forEach((m, i) => { m.opacity = o * (groups[i].color === 'plain' ? (mode === 'light' ? 0.5 : 0.35) : 0.75); });
     mats.road.opacity = o; mats.casing.opacity = o; mats.ground.opacity = o;
     const t = clock.elapsedTime;
@@ -190,7 +202,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     head.textContent = `${b.code ? b.code + ' ' : ''}${b.name || '이름 없는 건물'}`;
     el.appendChild(head);
     const sub = document.createElement('span');
-    sub.textContent = b.code === '102' ? '클릭하면 IT관으로 줌인'
+    sub.textContent = b.code === '102' && !withSelf ? '클릭하면 IT관으로 줌인'
       : (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 대시보드에서 원인 조사' : '사용량 데이터 없음');
     el.appendChild(sub);
     el.style.display = 'block';
@@ -218,7 +230,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       ))}
       {groups.map((g, i) => <lineSegments key={`e${i}`} geometry={g.edges} material={mats.e[i]} raycast={() => null} />)}
       {/* IT관(102) 강조 펄스 */}
-      <mesh ref={ring} rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} material={mats.ring}>
+      <mesh ref={ring} visible={!withSelf} rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} material={mats.ring}>
         <ringGeometry args={[6.2, 6.6, 64]} />
       </mesh>
     </group>

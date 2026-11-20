@@ -1,6 +1,7 @@
 'use client';
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import dynamic from 'next/dynamic';
 import AnswerCard, { periodWord, type Entry } from '@/components/AnswerCard';
 import { notSavable, scopedQuestion } from '@/lib/humanize';
 import { IconBookmark, IconBrief, IconSearch, IconTrash } from '@/components/Icons';
@@ -11,6 +12,12 @@ import * as api from '@/lib/api';
 import { CAMPUS_NAME } from '@/lib/campus';
 import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from '@/lib/types';
 
+// 캠퍼스 3D 지도 창(three.js) — 브라우저에서만
+const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
+  ssr: false,
+  loading: () => <section className="campus-pane"><div className="campus-pane-msg" role="status">캠퍼스 지도를 불러오는 중…</div></section>,
+});
+const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 const USERS = ['u1', 'u2', 'u3'];
 const FALLBACK_BASIS = '학사일정(주말·휴일·방학)';
 
@@ -154,6 +161,8 @@ export default function DashboardPage() {
     }));
   }, [brief]);
   const campusRows = useMemo(() => brief?.widgets.find((w) => w.type === 'campus_map')?.data ?? [], [brief]);
+  // 사용량 데이터가 있는 건물 번호(지도에서 누를 수 있는 건물)
+  const dataCodes = useMemo(() => new Set((meta?.buildings ?? []).map((b) => String((b as { building_code?: string; building_id?: string }).building_code ?? (b as { building_id?: string }).building_id ?? '')).filter(Boolean)), [meta]);
   /** 브리핑이 본 기간: KPI sub 의 "YYYY-MM-DD ~ YYYY-MM-DD" */
   const briefPeriod = useMemo(() => {
     const k = brief?.widgets.find((w) => w.type === 'kpi');
@@ -297,10 +306,10 @@ export default function DashboardPage() {
   const pending = !focus && (busy || (!brief && !briefError));
 
   return (
-    <div className="app hud-app">
+    <div className="app hud-app with-map">
       <header className="topbar">
         <div className="brand">캠퍼스 에너지</div>
-        <a className="brand-link" href="../" title="부산대 캠퍼스 지도 → IT관(102동) 3D">← 캠퍼스·IT관 3D</a>
+        <a className="brand-link" href={`${BASE_PATH}/itgwan/`} title="IT관(102동) 호실별 3D">IT관 내부 3D →</a>
         {today && <span className="hud-badge">기준일 {today} · 사후 분석</span>}
         <span className="hud-badge mark" title={campus}>{api.MOCK ? '시연 데이터' : '가상 데이터 · 팀 생성'}</span>
         <span className="spacer" />
@@ -347,6 +356,10 @@ export default function DashboardPage() {
           </dl>
         )}
       </aside>
+
+      <div className="map-col">
+        <CampusMapPane rows={campusRows} dataCodes={dataCodes} selected={picked} onPick={(name) => pick(name)} />
+      </div>
 
       <main className="main" ref={mainRef}>
         {reopen && (
