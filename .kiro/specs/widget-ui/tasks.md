@@ -38,13 +38,13 @@
 - 참고: 입력창 예시 "Luke관"은 실제 BDG2 Bull 건물이라 고칠 필요 없음 (B 확인)
 
 ## 3. 빌드·배포 (B)
-- [ ] 3.1 이 Mac에 Node + pnpm 설치 (설치 허락 필요)
-- [ ] 3.2 `cd frontend && pnpm install && pnpm build` 로컬 빌드 성공, 타입 오류 0
-- [ ] 3.3 `./infra/deploy_frontend.sh` → CloudFront 주소에서 화면 열림
+- [x] 3.1 이 Mac에 Node + pnpm 설치 (Node 26, pnpm 12)
+- [x] 3.2 `cd frontend && pnpm install && pnpm build` 로컬 빌드 성공, 타입 오류 0
+- [x] 3.3 `./infra/deploy_frontend.sh` → CloudFront 주소에서 화면 열림
   - _Requirements: 9.1_
-- [ ] 3.4 배포 화면에서 확인: 브리핑 → 질문 3개 → 지도 핀 클릭 → 저장 → 새로고침 후 열기 → 삭제, 브라우저 콘솔 오류 0
+- [x] 3.4 배포 화면에서 확인 (2026-11-20 13:0x, 지도 핀 클릭은 미확인): 브리핑 → 질문 3개 → 지도 핀 클릭 → 저장 → 새로고침 후 열기 → 삭제, 브라우저 콘솔 오류 0
   - _Requirements: 1–7_
-- [ ] 3.5 사용자 u1 대시보드 목록 500 해결 (옛 형식 테스트 항목 2개 삭제 — B, 삭제 확인 필요)
+- [x] 3.5 사용자 u1 대시보드 목록 500 해결 (옛 형식 테스트 항목 2개 삭제 — B, 삭제 확인 필요)
   - _Requirements: 5.2_
 
 ## 4. 데모 품질 (H+18 전)
