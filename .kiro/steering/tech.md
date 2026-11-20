@@ -20,6 +20,16 @@ inclusion: always
 - Access Key·비밀값은 코드에 넣지 않는다. `.env` 사용, `.gitignore`에 포함
 - 만들지 않는 것: Knowledge Bases(OpenSearch Serverless), EC2, RDS, NAT Gateway
 
+## 응답 속도 (나중에 최적화하기 쉽게 지금부터 지킨다)
+- 단계별 소요 시간을 `trace`에 계속 남긴다. 최적화 전에 먼저 실제 질문으로 측정한다.
+- LLM 호출은 understand → compose 순서로 순차 실행된다. 호출 수를 늘리는 변경(새 LLM 단계 추가 등)은 팀에 먼저 공유한다.
+- 데모 핵심 질문(예: "IT관 전력 이상 강의실 보여줘")은 `rule_understand`로 먼저 매칭되게 만든다. LLM은 매칭 실패 시에만 쓴다.
+- 3D 카메라 이동용 `focus`는 도구 결과에서 만들고, LLM 답변 생성과 분리한다. 응답 형식은 `focus`를 먼저 보낼 수 있게 유지한다.
+- 브리핑처럼 기준일이 고정된 반복 질문은 캐시하거나 미리 계산할 수 있게 입력을 결정적으로 유지한다.
+- understand용 모델과 compose용 모델을 환경변수로 따로 지정할 수 있게 한다. 분류는 작은 모델, 최종 답변만 큰 모델.
+- compose 입력(도구 결과)은 집계된 값만 짧게. 사람이 읽기 쉬운 답변을 요구하더라도 출력 길이는 `MAX_POINTS` 안에서 유지한다.
+- 응답 스트리밍은 B가 Lambda Function URL 설정으로 검토한다. 지금은 비스트리밍 형식(`api-contract.md`)을 유지한다.
+
 ## 배포
 - AWS 리소스 생성과 AWS CLI 실행, Lambda 배포는 B만 한다.
 - 다른 사람은 배포 스크립트를 실행하지 않는다. 배포가 필요하면 B에게 요청한다.
