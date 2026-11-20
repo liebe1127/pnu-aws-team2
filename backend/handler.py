@@ -9,6 +9,10 @@ from functools import lru_cache
 
 from . import config
 
+# 무거운 모듈(agent·pandas·boto3)은 실제로 계산할 때만 import → 미리 계산된 응답은 콜드 스타트에도 바로 나간다
+PRECOMPUTED_DIR = config.DATA_DIR / "precomputed"  # infra/precompute.py 가 배포 때 만든다 (로컬엔 보통 없음)
+_pre_index: dict | None = None
+
 
 class HTTPError(Exception):
     def __init__(self, status: int, msg: str):
@@ -16,13 +20,43 @@ class HTTPError(Exception):
         self.status = status
 
 
-def route(method: str, path: str, query: dict, body: dict | None, headers: dict) -> tuple[int, dict | list]:
+def _precomputed_key(p: str, query: dict) -> str | None:
+    """데이터가 배포 사이에 바뀌지 않는 GET 요청 → 미리 계산 파일 키. 해당 없으면 None."""
+    if p in ("/meta", "/briefing"):  # userId는 응답에 영향 없음(pin_suggestion = None)
+        return p if not query.get("site") else None
+    if p == "/twin/anomalies":
+        return f"/twin/anomalies?top={query.get('top') or 8}"
+    if p == "/twin" and query.get("start"):
+        return f"/twin?start={query.get('start')}&days={query.get('days') or 7}"
+    return None
+
+
+def _precomputed(p: str, query: dict):
+    global _pre_index
+    key = _precomputed_key(p, query)
+    if key is None:
+        return None
+    if _pre_index is None:
+        f = PRECOMPUTED_DIR / "index.json"
+        _pre_index = json.loads(f.read_text()) if f.exists() else {}
+    name = _pre_index.get(key)
+    return json.loads((PRECOMPUTED_DIR / name).read_text()) if name else None
+
+
+def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
+          use_precomputed: bool = True) -> tuple[int, dict | list]:
     if method == "OPTIONS":
         return 204, {}
     if path.rstrip("/") in ("", "/health"):
         return 200, {"ok": True, "llm": config.LLM_PROVIDER, "engine": config.QUERY_ENGINE}
     if config.API_KEY and headers.get("x-api-key") != config.API_KEY:
         raise HTTPError(401, "API 키가 올바르지 않습니다")
+    if use_precomputed and method == "GET":
+        hit = _precomputed(path.rstrip("/"), query)
+        if hit is not None:
+            if isinstance(hit, dict) and path.rstrip("/") == "/briefing":
+                hit["pin_suggestion"] = None
+            return 200, hit
     body = body or {}
     user = str(body.get("userId") or query.get("userId") or "u1")[:40]
     p = path.rstrip("/")

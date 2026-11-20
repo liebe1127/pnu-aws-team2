@@ -13,6 +13,9 @@ if [ -f "$ROOT_DIR/backend/requirements.txt" ]; then
   python3 -m pip install -r "$ROOT_DIR/backend/requirements.txt" -t "$BUILD" \
     --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --implementation cp --python-version 3.12 \
     --only-binary=:all: --upgrade --quiet
+  # 라이브러리 자체 테스트 폴더(pandas 약 43MB, numpy 약 26MB)는 실행에 쓰지 않는다 → 250MiB 제한 여유 확보
+  rm -rf "$BUILD/pandas/tests"
+  find "$BUILD/numpy" -type d -name tests -prune -exec rm -rf {} +
 fi
 
 # backend/ 는 패키지로 넣고(상대 import), 최상위 handler.py 가 Lambda 진입점(handler.handler)을 넘겨준다
@@ -31,6 +34,12 @@ for table in buildings energy_daily energy_hourly load_shape model_coefs it_room
   fi
   cp "$ROOT_DIR/data/$table.parquet" "$BUILD/backend/meta/"
 done
+# 첫 화면 응답(/meta, /briefing, /twin/anomalies, /twin 주별)을 미리 계산 → 새 Lambda 인스턴스(콜드 스타트)도 계산·LLM 없이 바로 응답
+# 위에서 넣은 것과 같은 data/*.parquet 로 계산한다 (06_data_tables.sh 로 같은 data/athena 를 올린 뒤 배포)
+if [ "${SKIP_PRECOMPUTE:-}" != "1" ]; then
+  echo "첫 화면 응답 미리 계산 중..."
+  "${PYTHON:-python3}" "$ROOT_DIR/infra/precompute.py" "$BUILD/backend/meta/precomputed"
+fi
 
 if [ -d "$ROOT_DIR/prompts" ]; then
   rsync -a --exclude '.gitkeep' "$ROOT_DIR/prompts/" "$BUILD/prompts/"
