@@ -16,7 +16,8 @@ import pandas as pd
 
 from .. import config, db
 
-METER_KO = {"electricity": "전기", "steam": "증기(난방)", "chilledwater": "냉수(냉방)"}
+METER_KO = {"electricity": "전기", "steam": "증기(난방)", "chilledwater": "냉수(냉방)",
+            "hotwater": "온수(난방)", "gas": "가스"}
 METERS = list(METER_KO)
 
 
