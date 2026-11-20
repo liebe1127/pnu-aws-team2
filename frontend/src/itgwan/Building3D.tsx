@@ -492,6 +492,54 @@ function GroundRing({ color }: { color: string }) {
   );
 }
 
+/** 캠퍼스 지도 안 IT관 내부(층·방·라벨)만. 조명·배경·카메라는 지도 장면 것을 쓴다(/v2 자세히 보기). fade = 외관 불투명도(0이면 내부가 보임) */
+export function Interior(props: SceneProps & { fade: React.MutableRefObject<number> }) {
+  const explode = useExplode(props.exploded);
+  const pal = props.pal ?? { ...SCENE.dark, mode: 'dark' as Mode };
+  // 바닥 판 = 층 외곽들을 감싸는 사각형 + 여백 1.5
+  const pad = useMemo(() => {
+    const pts = props.floors.flatMap((f) => [...f.outline, ...(f.outline2 ?? [])]).map(([x, y]) => [x * S - CX, y * S - CZ]);
+    const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+    const [x0, x1, z0, z1] = [Math.min(...xs) - 1.5, Math.max(...xs) + 1.5, Math.min(...zs) - 1.5, Math.max(...zs) + 1.5];
+    const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
+    return { geo, edges: new THREE.EdgesGeometry(geo), x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
+  }, [props.floors]);
+  // 카메라: 지도의 CameraControls(makeDefault)를 그대로 움직인다. 건물 전체 → 층 → 방 (북동쪽에서)
+  const controls = useThree((s) => s.controls) as CameraControls | null;
+  useEffect(() => {
+    const c = controls;
+    if (!c) return;
+    const ex = props.exploded ? WORLD.explode : 1;
+    const r = props.selectedRoom ? props.floors.flatMap((f) => f.rooms.map((x) => ({ x, f }))).find((v) => v.x.id === props.selectedRoom) : null;
+    if (r) {
+      const y = floorY(r.f.level, ex);
+      const x = (r.x.x + r.x.w / 2) * S - CX, z = (r.x.y + r.x.h / 2) * S - CZ;
+      void c.setLookAt(x + 4.6, y + 5.2, z - 6, x, y, z, true);
+    } else if (props.selectedFloor !== null) {
+      const y = floorY(props.selectedFloor, ex);
+      void c.setLookAt(11, y + 10, -13, 0, y, 0, true); // 지도 화면은 넓어서 /itgwan 층 구도보다 조금 멀리
+    } else {
+      const top = floorY(10, ex), mid = top * 0.45, far = props.exploded ? 1.45 : 1;
+      void c.setLookAt(12.5 * far, mid + (6.2 + top * 0.2) * far, -13.5 * far, 0, mid, 0, true);
+    }
+  }, [controls, props.selectedRoom, props.selectedFloor, props.exploded, props.floors]);
+  return (
+    <>
+      <group>
+        {props.floors.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={props.fade} />)}
+      </group>
+      {/* 바닥: 건물 둘레만 작은 사각 판 + 테두리. 캠퍼스 지면은 다른 건물과 함께 사라진다 */}
+      <mesh rotation-x={-Math.PI / 2} position={[pad.x, -0.02, pad.z]} geometry={pad.geo}>
+        <meshBasicMaterial color={pal.mode === 'dark' ? '#0c1116' : '#e8ecef'} />
+      </mesh>
+      <lineSegments position={[pad.x, -0.01, pad.z]} rotation-x={-Math.PI / 2} geometry={pad.edges}>
+        <lineBasicMaterial color={pal.edge} transparent opacity={0.35} />
+      </lineSegments>
+      <Labels props={props} explode={explode} />
+    </>
+  );
+}
+
 export default function Building3D(props: SceneProps) {
   const pal = useScene();
   return (
