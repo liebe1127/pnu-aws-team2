@@ -119,12 +119,13 @@ def normalize(prof: dict, ds: str, meta: dict | None = None) -> dict:
     }
 
 
-PUBLIC_KEYS = ("id", "name", "domain", "terms", "meters", "checks", "data_label")
+PUBLIC_KEYS = ("id", "name", "domain", "terms", "meters", "checks", "data_label", "primary_meter")
 
 
 def public(p: dict) -> dict:
-    """화면(/meta.profile)에 내보내는 부분 — api 계약 키만."""
-    return {k: p[k] for k in PUBLIC_KEYS}
+    """화면(/meta.profile)에 내보내는 부분 — api 계약 키만. primary_meter = 브리핑·3D 색의 기준 미터(단위 표시용)."""
+    pm = (p.get("anomaly") or {}).get("primary_meter") or next(iter(p.get("meters") or {}), "electricity")
+    return {**{k: p[k] for k in PUBLIC_KEYS if k in p}, "primary_meter": pm}
 
 
 @functools.lru_cache(maxsize=16)
@@ -210,7 +211,16 @@ def localize(text):
     if not prof()["anomaly"].get("weekend", True):  # 주말 구분을 끈 현장(온실·축사): '평일' 비교라는 말은 틀린 말
         for a, b in _NO_WEEKEND:
             text = text.replace(a, b)
+    u = _one_unit()
+    if u:  # 모든 미터가 같은 단위(예: 온실 Wh/m²)면 'kWh'·'kW' 표기를 그 단위로. 'kWh/m²'(면적당)는 값이 실제로 kWh/m²라 그대로
+        text = re.sub(r"(?<![A-Za-z])kWh(?!/m)", u, text)
+        text = re.sub(r"(?<![A-Za-z])kW(?![A-Za-z/])", f"{u}/h", text)
     return text
+
+
+def _one_unit() -> str | None:
+    units = {str(m.get("unit") or "kWh") for m in (prof().get("meters") or {}).values()}
+    return next(iter(units)) if len(units) == 1 and "kWh" not in units else None
 
 
 _NO_WEEKEND = (("직전 4주 평일보다", "직전 4주보다"), ("직전 4주 평일 대비", "직전 4주 대비"), ("직전 4주 평일", "직전 4주"),

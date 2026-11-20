@@ -1,7 +1,7 @@
 'use client';
 // 첫 화면 왼쪽 창: 부산대 캠퍼스 3D 지도(IT관 포함). 건물 = 예상 대비 사용량 색(초록→노랑→빨강), 클릭 = 오른쪽에 그 건물 분석.
 // 조작: 드래그 회전 · 휠 확대/축소 · 오른쪽 드래그 이동 + 버튼(전체 화면, 확대, 축소, 왼쪽/오른쪽 회전, 처음 위치).
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { CameraControls } from '@react-three/drei';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
@@ -40,9 +40,21 @@ function homeView(campus: CampusFile, aspect: number, bare = false) {
   return { pos, tgt };
 }
 
+/** 러버밴드(애플식): 한계 밖으로 나가면 넘친 만큼 저항이 커지고, 손을 떼면 스프링으로 한계 안으로 돌아온다.
+ *  - 줌 한계(최대 축소) = 처음 화면 거리 × 1.15 → 바탕(지도 바깥) 가장자리가 보이기 전에 멈춘다
+ *  - 이동 한계 = 지도 범위(가운데 기준 ±반폭) → 지도 밖 빈 곳으로 끌려가지 않는다
+ *  - 모션 줄이기 설정이면 되돌아옴 애니메이션 없이 즉시 고정 */
+export const RUBBER = { zoomOut: 1.15, give: 0.35, k: 2.2, settleMs: 140, springTime: 0.32 };
+/** 넘친 비율 x(0~) → 실제로 더 움직이는 비율(0~give): 1 - 1/(1 + x·k) 꼴의 감쇠 */
+export const rubberGain = (x: number) => 1 / (1 + Math.max(0, x) * RUBBER.k);
+
 function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefObject<CameraControls | null>; bare: boolean }) {
   const { size } = useThree();
   const ref = useRef<CameraControls>(null);
+  const lim = useRef<{ maxD: number; half: THREE.Vector3; center: THREE.Vector3 } | null>(null);
+  const last = useRef(0); // 마지막 입력 시각(ms)
+  const springing = useRef(false);
+  const base = useRef({ dolly: 1, truck: 1 });
   useEffect(() => {
     api.current = ref.current;
     const c = ref.current;
@@ -50,7 +62,39 @@ function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefO
     const v = homeView(campus, size.width / Math.max(1, size.height), bare);
     c.setLookAt(v.pos.x, v.pos.y, v.pos.z, v.tgt.x, v.tgt.y, v.tgt.z, false);
     (c as CameraControls & { _home?: typeof v })._home = v;
+    const f = campusFrame(campus);
+    lim.current = { maxD: v.pos.distanceTo(v.tgt) * RUBBER.zoomOut, half: f.size.clone().multiplyScalar(0.5), center: f.center.clone() };
+    // 하드 한계는 러버밴드가 늘어날 수 있는 끝(한계 × (1+give)) — 그 안에서는 저항만 준다
+    c.maxDistance = lim.current.maxD * (1 + RUBBER.give);
+    base.current = { dolly: c.dollySpeed, truck: c.truckSpeed };
+    const mark = () => { last.current = performance.now(); springing.current = false; };
+    c.addEventListener('control', mark);
+    c.addEventListener('controlstart', mark);
+    return () => { c.removeEventListener('control', mark); c.removeEventListener('controlstart', mark); };
   }, [campus, size.width, size.height, api, bare]);
+  useFrame(() => {
+    const c = ref.current, L = lim.current;
+    if (!c || !L) return;
+    // 1) 저항: 한계를 넘은 만큼 줌·이동 속도를 줄인다(넘을수록 끈적하게)
+    const overZ = Math.max(0, c.distance / L.maxD - 1);
+    const tgt = c.getTarget(new THREE.Vector3());
+    const dx = Math.max(0, Math.abs(tgt.x - L.center.x) - L.half.x) / Math.max(1, L.half.x);
+    const dz = Math.max(0, Math.abs(tgt.z - L.center.z) - L.half.z) / Math.max(1, L.half.z);
+    c.dollySpeed = base.current.dolly * (overZ > 0 ? rubberGain(overZ / RUBBER.give) : 1);
+    c.truckSpeed = base.current.truck * rubberGain(Math.max(dx, dz) / RUBBER.give);
+    // 2) 손을 뗀 뒤(settleMs 동안 입력 없음): 스프링으로 한계 안으로 되돌림
+    if (springing.current || performance.now() - last.current < RUBBER.settleMs) return;
+    if (overZ <= 1e-3 && dx <= 1e-3 && dz <= 1e-3) return;
+    springing.current = true;
+    const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const prev = c.smoothTime;
+    c.smoothTime = RUBBER.springTime;
+    const cx = Math.min(L.center.x + L.half.x, Math.max(L.center.x - L.half.x, tgt.x));
+    const cz = Math.min(L.center.z + L.half.z, Math.max(L.center.z - L.half.z, tgt.z));
+    if (dx > 1e-3 || dz > 1e-3) void c.moveTo(cx, tgt.y, cz, !reduce);
+    if (overZ > 1e-3) void c.dollyTo(L.maxD, !reduce);
+    window.setTimeout(() => { if (ref.current) ref.current.smoothTime = prev; }, RUBBER.springTime * 2500);
+  });
   return <CameraControls ref={ref} makeDefault smoothTime={0.6} minPolarAngle={0.05} maxPolarAngle={Math.PI / 2.3} minDistance={4} maxDistance={400} />;
 }
 
@@ -148,7 +192,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     onPick(String(byCode.get(b.code)?.name ?? b.name), b.code);
   };
 
-  const dolly = (k: number) => { const c = ctl.current; if (c) void c.dolly(c.distance * k, true); };
+  // 버튼 축소·확대: 정해진 비율만큼 dollyTo — 한계 밖이면 Rig의 러버밴드가 되돌린다
+  const dolly = (k: number) => { const c = ctl.current; if (c) { c.dispatchEvent({ type: 'control' }); void c.dollyTo(c.distance * k, true); } };
   const rotate = (deg: number) => { void ctl.current?.rotate((deg * Math.PI) / 180, 0, true); };
   const reset = () => {
     const c = ctl.current as (CameraControls & { _home?: { pos: THREE.Vector3; tgt: THREE.Vector3 } }) | null;

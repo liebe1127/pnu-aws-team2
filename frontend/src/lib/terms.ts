@@ -12,6 +12,8 @@ export interface ProfileTerms {
 }
 export interface MeterDef { label: string; unit: string }
 export interface Profile {
+  /** 브리핑·3D 색의 기준 미터(백엔드 /meta.profile.primary_meter) */
+  primary_meter?: string;
   id: string;
   name: string;
   domain: string; // campus | smartfarm | livestock | factory
@@ -58,6 +60,21 @@ export const getProfile = (): Profile => current;
 /** 용어 바로 쓰기: T().unit */
 export const T = (): ProfileTerms => current.terms;
 
+/** 3D·계측 블록의 에너지 단위: 부산대 = kWh, 다른 현장 = 기준 미터 단위(예: 온실 Wh/m²) */
+export const EU = (): string => (current.id === DEFAULT_DATASET ? 'kWh' : (current.meters[current.primary_meter ?? '']?.unit || 'kWh'));
+/** 시간 값 단위: 부산대 = kW(1시간 kWh = 평균 kW), 다른 현장 = '<단위>/h' */
+export const PU = (): string => (current.id === DEFAULT_DATASET ? 'kW' : `${EU()}/h`);
+/** 시간 값 이름: 부산대 = 평균 전력, 다른 현장 = 시간당 사용량 */
+export const PU_NAME = (): string => (current.id === DEFAULT_DATASET ? '평균 전력' : `시간당 ${current.meters[current.primary_meter ?? '']?.label ?? '사용량'}`);
+/** 데이터 종류 짧은 배지(긴 출처는 title로): 부산대 = '가상 데이터 · 팀 생성', 다른 현장 = data_label 첫 마디(예: '공개 데이터') */
+export function dataKind(): string {
+  if (current.id === DEFAULT_DATASET) return '가상 데이터 · 팀 생성';
+  const l = (current.data_label || '').trim();
+  const head = l.split(/[(·,]/)[0].trim();
+  return (head && head.length <= 14 ? head : head.slice(0, 14) + '…') || '현장 데이터';
+}
+/** 배지 title용 전체 출처 */
+export const dataLabel = (): string => current.data_label || dataKind();
 export const meterDef = (key: string): MeterDef => current.meters[key] ?? { label: key, unit: 'kWh' };
 
 /** 3D 트윈 대상 이름: 부산대는 'IT관', 다른 현장은 단위(동·온실) */

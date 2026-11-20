@@ -215,7 +215,10 @@ function Investigation({ entry, onAsk, onSave, saved, basisLabel = '학사일정
         </div>
       )}
       <div className="next-row">
-        <p className="next"><b>다음 확인</b> {sp.checks.length ? sp.checks[0] : getProfile().id === 'pnu' ? '해당 기간 설비·운영 기록 (원인은 후보)' : `${getProfile().checks[0] ?? '해당 기간 설비·운영 기록'} (원인은 후보)`}</p>
+        <p className="next"><b>다음 확인</b> {getProfile().id === 'pnu'
+          ? (sp.checks.length ? sp.checks[0] : '해당 기간 설비·운영 기록 (원인은 후보)')
+          // 다른 현장: 캠퍼스 설비 문구 대신 현장 프로필의 확인 항목(예: 온실 = 난방 설정온도·파이프 온도 기록)
+          : `${getProfile().checks[0] ?? '해당 기간 설비·운영 기록'} (원인은 후보)`}</p>
         <div className="actions">
           <button className="btn small" onClick={copyMemo}>{copied ?? '현장 확인 메모'}</button>
           <button className="btn outline small" disabled={busy} onClick={(e) => { e.stopPropagation(); onAsk(`${title}${pw && /월$/.test(pw) ? ` ${pw}` : ''} 비슷한 ${T().unit}이랑 비교해 줘`); }}>유사 {T().unit} 비교</button>

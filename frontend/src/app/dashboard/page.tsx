@@ -10,7 +10,7 @@ import { fmt } from '@/components/Widget';
 import { HEAT_GRADIENT, pctColor, PCT_RANGE } from '@/lib/campus-status';
 import * as api from '@/lib/api';
 import { DEFAULT_DATASET, useDatasetId, withDatasetHref } from '@/lib/dataset';
-import { T, useProfile } from '@/lib/terms';
+import { dataKind, dataLabel, T, useProfile } from '@/lib/terms';
 import type { DatasetInfo } from '@/lib/types';
 import { CAMPUS_NAME } from '@/lib/campus';
 import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from '@/lib/types';
@@ -318,7 +318,6 @@ export default function DashboardPage() {
   const pending = !focus && (busy || (!brief && !briefError));
 
   const isPnu = datasetId === DEFAULT_DATASET;
-  const twinLink = isPnu ? 'IT관 내부 3D →' : `${TM.unit} 내부 3D →`;
   return (
     <div className="app hud-app with-map">
       <header className="topbar">
@@ -333,7 +332,7 @@ export default function DashboardPage() {
           </label>
         )}
         {today && <span className="hud-badge">기준일 {today} · 사후 분석</span>}
-        <span className="hud-badge mark" title={campus}>{api.MOCK ? '시연 데이터' : '가상 데이터 · 팀 생성'}</span>
+        <span className="hud-badge mark" title={isPnu ? campus : dataLabel()}>{api.MOCK ? '시연 데이터' : dataKind()}</span>
         <span className="spacer" />
         <label className="user-pick">
           <span className="sr">사용자</span>

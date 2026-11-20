@@ -6,7 +6,7 @@ import { Bloom, EffectComposer } from '@react-three/postprocessing';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { Floor, Room, Usage } from './data';
-import { NON_METERED } from './data';
+import { NON_METERED, levelBase } from './data';
 import { C, SCENE, WORLD, heatColor, hudShell, type Mode, type ScenePalette } from './tokens';
 import { useScene } from './sceneTheme';
 import Campus, { campusFrame, type CampusBuilding, type CampusFile, type CampusStatus } from './Campus';
@@ -61,7 +61,7 @@ function shapeOf(poly: number[][]) {
 
 /** 층 index → 높이. B1(level 0)은 지면 아래. */
 function floorY(level: number, exploded: number) {
-  const idx = level === 0 ? -1 : level - 1;
+  const idx = level === 0 && levelBase() === 1 ? -1 : level - levelBase();
   return idx * WORLD.floorH * exploded;
 }
 
@@ -244,6 +244,29 @@ function FloatingLabel({ room, level, text, explode, alert, dim, left }: { room:
   );
 }
 
+/** 다른 현장 외관 첫 구도: 도면 상자(가로·깊이·높이)가 화면에 꽉 차도록 북동쪽 위에서 비스듬히 */
+function genericFrame(floors: Floor[]) {
+  const pts = floors.flatMap((f) => f.outline);
+  if (!pts.length) return { pos: new THREE.Vector3(8, 6, -10), tgt: new THREE.Vector3(0, 0.5, 0) };
+  const xs = pts.map((p) => p[0] * S - CX), zs = pts.map((p) => p[1] * S - CZ);
+  const cx = (Math.min(...xs) + Math.max(...xs)) / 2, cz = (Math.min(...zs) + Math.max(...zs)) / 2;
+  const w = Math.max(...xs) - Math.min(...xs), d = Math.max(...zs) - Math.min(...zs);
+  const span = Math.max(w, d * 1.6); // 가로 화면이라 깊이는 덜 차지한다
+  const dist = span * 1.55 + 3; // fov 40 기준: 패널(좌·우)을 피해 6칸 전체가 가운데에 들어오게
+  const h = genericHeight(floors);
+  const tgt = new THREE.Vector3(cx, h * 0.5, cz);
+  return { pos: tgt.clone().add(new THREE.Vector3(0.45, 0.62, -0.65).normalize().multiplyScalar(dist)), tgt };
+}
+
+/** 다른 현장 칸 상자의 높이: 도면 짧은 변의 약 20% (0.6~3 단위) — 납작한 판으로 보이지 않게 */
+export function genericHeight(floors: Floor[]) {
+  const pts = floors.flatMap((f) => f.outline);
+  if (!pts.length) return 1;
+  const w = (Math.max(...pts.map((p) => p[0])) - Math.min(...pts.map((p) => p[0]))) * S;
+  const d = (Math.max(...pts.map((p) => p[1])) - Math.min(...pts.map((p) => p[1]))) * S;
+  return Math.min(3, Math.max(0.6, Math.min(w, d) * 0.2));
+}
+
 function CameraRig({ props, explode }: { props: SceneProps; explode: React.MutableRefObject<number> }) {
   const cc = useRef<CameraControls>(null);
   const key = JSON.stringify(props.focus) + props.exploded;
@@ -255,6 +278,12 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
     // 북동쪽에서 본다(903 등 북쪽 줄과 동쪽 끝 강의실이 한 화면에). 왼쪽 패널에 가리지 않게 화면 오른쪽으로 비킨다.
     // 북동 시점의 화면 오른쪽 방향 = (-0.75, 0, -0.66) → 대상점을 반대(+x, +z)로 옮기면 건물이 오른쪽에 놓인다.
     const sh = (k: number) => [0.75 * k, 0.66 * k] as const;
+    if (props.focus.kind === 'ext' && currentDataset() !== DEFAULT_DATASET) {
+      const g = genericFrame(props.floors);
+      c.setLookAt(g.pos.x, g.pos.y, g.pos.z, g.tgt.x, g.tgt.y, g.tgt.z, true);
+      void explode;
+      return;
+    }
     if (props.focus.kind === 'ext') {
       // 외관 프리셋(사진 구도): 정면 = 북쪽에서 약간 올려다봄, 뒤 = 남동쪽 필로티, 모서리 = 북동 높게
       if (props.focus.view === 'front') {
@@ -311,7 +340,9 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
   // 스크롤 단계: 진행도로 정한 카메라 길(캠퍼스 위 → IT관 북동쪽 하강 → 3/4 외관)을 부드럽게 따라간다
   const frame = useMemo(() => (props.campus ? campusFrame(props.campus) : null), [props.campus]);
   const keys = useMemo(() => {
-    const front = { pos: new THREE.Vector3(10.5, 0.45, -13.2), tgt: new THREE.Vector3(1.4, 3.5, -0.6) };
+    const front = currentDataset() === DEFAULT_DATASET
+      ? { pos: new THREE.Vector3(10.5, 0.45, -13.2), tgt: new THREE.Vector3(1.4, 3.5, -0.6) }
+      : genericFrame(props.floors);
     if (!frame) return [front];
     // 넓은 화면: 오른쪽 사이드 패널(캠퍼스 전기·먼저 확인) 자리를 비우고 지도를 남은 영역 가운데에 둔다(조금 멀리, 오른쪽을 겨냥 = 지도는 왼쪽으로)
     const side = typeof window !== 'undefined' && window.innerWidth > 900;

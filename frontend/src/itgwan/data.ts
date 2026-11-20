@@ -38,6 +38,10 @@ interface RawFile { building: string; source: string; coords: string; notes: str
 /** 부산대 IT관만의 모양 가정(타워 폭·지하 기계실 추정)을 쓰는가. 다른 현장은 도면 그대로 */
 const isPnu = () => currentDataset() === DEFAULT_DATASET;
 
+/** 3D 높이의 기준 층: 부산대 = 1층(지하 B1 = 0), 다른 현장 = 도면의 최저층(도면이 '3층'만 있어도 땅에 붙는다) */
+let LEVEL_BASE = 1;
+export const levelBase = (): number => LEVEL_BASE;
+
 export async function loadFloors(): Promise<FloorsFile> {
   // 데이터셋별 도면: pnu = /itgwan/floorplan.json, 다른 현장 = /sites/<id>/floorplan.json (온보딩이 도면 사진에서 만든 같은 형식)
   const r = await fetch(siteAsset('floorplan.json'));
@@ -68,6 +72,7 @@ export async function loadFloors(): Promise<FloorsFile> {
     floors.unshift({ level: 0, label: 'B1', source: '추정', outline: f1.outline, corridors: [], rooms: [
       { id: 'B1-MECH', label: 'B1', name: '기계실(도면 없음·추정)', type: '기계·설비', use: '설비', timetable: false, x: 0, y: y0, w: 100, h: y1 - y0 }] });
   }
+  LEVEL_BASE = isPnu() ? 1 : Math.min(...floors.map((f) => f.level), 1e9) || 1;
   return { meta: { building: raw.building, source: raw.source, coords: raw.coords, notes: raw.notes, scale: isPnu() ? '건물 길이 70 m 가정' : '도면 비율 그대로' }, floors };
 }
 

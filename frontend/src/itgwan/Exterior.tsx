@@ -9,7 +9,7 @@ import { useFrame } from '@react-three/fiber';
 import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Floor, Room, Usage } from './data';
-import { NON_METERED, TOWER_FROM } from './data';
+import { NON_METERED, TOWER_FROM, levelBase } from './data';
 import { C, SCENE, WORLD, heatColor, hudShell, type Mode } from './tokens';
 import type { SkyState } from './sky';
 
@@ -24,7 +24,7 @@ function boxOf(f: Floor): Box {
   const ys = f.outline.map((p) => p[1]);
   return { x0: Math.min(...xs) * S - CX, x1: Math.max(...xs) * S - CX, z0: Math.min(...ys) * S - CZ, z1: Math.max(...ys) * S - CZ };
 }
-const yOf = (level: number) => (level - 1) * H; // 층 바닥 높이(지상)
+const yOf = (level: number) => (level - levelBase()) * H; // 층 바닥 높이(지상, 기준층 = 0)
 
 type Face = 'N' | 'S' | 'E' | 'W';
 interface Win { pos: THREE.Vector3; w: number; h: number; face: Face; room: string | null; dark: boolean }
@@ -352,48 +352,65 @@ export default function Exterior(p: ExteriorProps) {
   );
 }
 
-/** 다른 현장(축사·온실 등) 외관: IT관 전용 형태 대신 층 외곽 상자 + 외곽선 + 층마다 사용량 띠.
- *  도면(floorplan.json)만 있으면 어느 건물이든 같은 모양으로 그린다. 창 클릭 대신 층 띠 색 = 그 층 시간 사용량 합 */
+/** 다른 현장(축사·온실 등) 외관: IT관 전용 형태 대신 도면의 구역(칸)마다 상자를 세운다.
+ *  상자 색 = 그 시각 그 칸 사용량(초록→빨강), 이상 칸 = 이상색, 상자를 누르면 그 칸 선택.
+ *  높이 = 도면 짧은 변의 약 20% → 납작한 판으로 보이지 않는다. 여러 층이면 층마다 쌓는다 */
 export function GenericExterior(p: ExteriorProps) {
   const mode: Mode = p.mode ?? 'dark';
   const pal = SCENE[mode];
-  const levels = p.floors.filter((f) => f.level >= 1);
-  const mats = useMemo(() => {
-    const shell = hudShell(THREE, 0.15, mode);
-    const edge = new THREE.LineBasicMaterial({ color: pal.edge, transparent: true, opacity: pal.edgeOpacity, depthWrite: false });
-    shell.userData.op = shell.opacity; edge.userData.op = edge.opacity;
-    return { shell, edge };
-  }, [mode, pal.edge, pal.edgeOpacity]);
-  useEffect(() => () => { mats.shell.dispose(); mats.edge.dispose(); }, [mats]);
-  // 층 띠 색: 그 층 계량 방들의 그 시각 kW 합 ÷ (방 수 × 색 상한)
-  const bands = useMemo(() => levels.map((f) => {
-    const ids = f.rooms.filter((r) => !NON_METERED.includes(r.type)).map((r) => r.id);
-    const kw = ids.reduce((s, id) => s + (p.usage.rooms[id]?.[p.hour] ?? 0), 0);
-    const t = ids.length ? Math.min(1, kw / (p.norm * Math.max(1, ids.length * 0.5))) : 0;
-    const alert = ids.some((id) => p.alertRooms.has(id));
-    return { f, color: alert ? C.alert : heatColor(t, mode) };
-  }), [levels, p.usage, p.hour, p.norm, p.alertRooms, mode]);
+  const levels = useMemo(() => [...p.floors].sort((a, b) => a.level - b.level), [p.floors]);
+  const hBox = useMemo(() => {
+    const pts = p.floors.flatMap((f) => f.outline);
+    if (!pts.length) return 1;
+    const w = (Math.max(...pts.map((q) => q[0])) - Math.min(...pts.map((q) => q[0]))) * S;
+    const d = (Math.max(...pts.map((q) => q[1])) - Math.min(...pts.map((q) => q[1]))) * S;
+    return Math.min(3, Math.max(0.6, Math.min(w, d) * 0.2));
+  }, [p.floors]);
+  const edgeMat = useMemo(() => {
+    const m = new THREE.LineBasicMaterial({ color: pal.edge, transparent: true, opacity: pal.edgeOpacity, depthWrite: false });
+    m.userData.op = m.opacity;
+    return m;
+  }, [pal.edge, pal.edgeOpacity]);
+  useEffect(() => () => edgeMat.dispose(), [edgeMat]);
+  const boxes = useMemo(() => levels.flatMap((f, li) => f.rooms.filter((r) => !NON_METERED.includes(r.type)).map((r) => {
+    const v = p.usage.rooms[r.id]?.[p.hour] ?? 0;
+    const t = Math.min(1, v / Math.max(1e-6, p.norm));
+    const alert = p.alertRooms.has(r.id);
+    const w = r.w * S, d = r.h * S;
+    return {
+      r, alert, color: alert ? C.alert : heatColor(t, mode),
+      pos: [(r.x + r.w / 2) * S - CX, li * hBox * 1.06 + hBox / 2, (r.y + r.h / 2) * S - CZ] as [number, number, number],
+      size: [w * 0.97, hBox * 0.96, d * 0.97] as [number, number, number],
+    };
+  })), [levels, p.usage, p.hour, p.norm, p.alertRooms, mode, hBox]);
   const grp = useRef<THREE.Group>(null);
-  useFrame(() => {
+  const mats = useRef<THREE.MeshStandardMaterial[]>([]);
+  useFrame(({ clock }) => {
     const f = p.fade.current;
     if (grp.current) grp.current.visible = f > 0.01;
-    for (const m of Object.values(mats)) m.opacity = ((m.userData.op as number | undefined) ?? 1) * f;
+    edgeMat.opacity = ((edgeMat.userData.op as number | undefined) ?? 1) * f;
+    const pulse = 0.55 + 0.45 * Math.sin(clock.elapsedTime * 3);
+    mats.current.forEach((m, i) => {
+      if (!m) return;
+      m.opacity = (mode === 'dark' ? 0.72 : 0.85) * f;
+      m.emissiveIntensity = boxes[i]?.alert ? 0.4 + 0.5 * pulse : mode === 'dark' ? 0.25 : 0;
+    });
   });
   return (
     <group ref={grp}>
-      {bands.map(({ f, color }) => {
-        const b = boxOf(f);
-        const w = b.x1 - b.x0, d = b.z1 - b.z0;
-        return (
-          <group key={f.level} position={[(b.x0 + b.x1) / 2, yOf(f.level) + H / 2, (b.z0 + b.z1) / 2]}>
-            <mesh material={mats.shell}><boxGeometry args={[w, H * 0.96, d]} /></mesh>
-            <lineSegments material={mats.edge}><edgesGeometry args={[new THREE.BoxGeometry(w, H * 0.96, d)]} /></lineSegments>
-            {/* 사용량 띠(앞·뒤 면) */}
-            <mesh position={[0, 0, -d / 2 - 0.01]} rotation={[0, Math.PI, 0]}><planeGeometry args={[w * 0.92, H * 0.3]} /><meshBasicMaterial color={color} transparent opacity={0.85} toneMapped={false} /></mesh>
-            <mesh position={[0, 0, d / 2 + 0.01]}><planeGeometry args={[w * 0.92, H * 0.3]} /><meshBasicMaterial color={color} transparent opacity={0.85} toneMapped={false} /></mesh>
-          </group>
-        );
-      })}
+      {boxes.map((b, i) => (
+        <group key={b.r.id} position={b.pos}>
+          <mesh
+            onClick={(e) => { if (p.canPick?.() ?? true) { e.stopPropagation(); p.onPickRoom(b.r.id); } }}
+            onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }}
+            onPointerOut={() => { document.body.style.cursor = ''; }}>
+            <boxGeometry args={b.size} />
+            <meshStandardMaterial ref={(m) => { if (m) mats.current[i] = m; }} color={b.color} emissive={b.color} transparent depthWrite={false}
+              roughness={0.6} metalness={0} toneMapped={false} />
+          </mesh>
+          <lineSegments material={edgeMat}><edgesGeometry args={[new THREE.BoxGeometry(...b.size)]} /></lineSegments>
+        </group>
+      ))}
     </group>
   );
 }

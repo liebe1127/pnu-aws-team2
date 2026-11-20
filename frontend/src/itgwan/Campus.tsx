@@ -252,7 +252,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
   return (
     <group ref={grp}>
       <mesh rotation-x={-Math.PI / 2} position={[frame.center.x, -0.08, frame.center.z]} material={mats.ground} renderOrder={-2}>
-        <planeGeometry args={[frame.size.x * 1.6, frame.size.z * 1.6]} />
+        <planeGeometry args={[frame.size.x * 8, frame.size.z * 8]} />{/* 비스듬히·멀리 봐도 바탕 가장자리가 안 보이게 넓게 */}
       </mesh>
       <mesh geometry={casing} material={mats.casing} position={[0, 0.02, 0]} renderOrder={-1} />
       <mesh geometry={roads} material={mats.road} position={[0, 0.03, 0]} renderOrder={-1} />
