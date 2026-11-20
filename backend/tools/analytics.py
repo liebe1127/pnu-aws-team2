@@ -158,7 +158,7 @@ def ranking(meter=None, start=None, end=None, period_name=None, metric="total", 
 FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}'{where}
 GROUP BY b.name, b.building_id, b.use, b.cluster HAVING SUM(d.kwh) > 0
-ORDER BY value {order} LIMIT {n}"""
+ORDER BY {val} {order} LIMIT {n}"""  # 반올림 전 값으로 정렬 (반올림 값은 0.00 동점이 생겨 순서가 흔들린다)
     df = db.q(sql)
     unit = "kWh/m²" if metric == "per_sqm" else "kWh"
     label = f"{METER_KO[meter]} {'면적당 ' if metric == 'per_sqm' else ''}사용량"
