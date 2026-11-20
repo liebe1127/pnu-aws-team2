@@ -95,16 +95,20 @@ def resolve_buildings(text: str | list | None, site: str | None = None) -> list[
         text = re.sub(rf"(?<![A-Za-z]){x}\s*(캠퍼스|site|사이트)", " ", text, flags=re.I)
     if site and "site" in b.columns:
         b = pd.concat([b[b.site == site], b[b.site != site]])
-    found = []
+    spans = []  # (시작, 끝, building_id): 이름·ID가 나온 모든 자리
     low = text.lower()
     for _, r in b.iterrows():
-        for key in (r.building_id.lower(), r["name"].lower()):
-            m = re.search(rf"(?<![a-z]){re.escape(key)}(?![a-z])", low)
-            if m:
-                found.append((m.start(), r.building_id))
-                break
+        for key in {r.building_id.lower(), r["name"].lower()}:
+            spans += [(m.start(), m.end(), r.building_id)
+                      for m in re.finditer(rf"(?<![a-z]){re.escape(key)}(?![a-z])", low)]
+    # 다른 건물 이름 안에 들어 있는 자리는 뺀다('제2법학관' 속 '법학관', '경암체육관 교수연구동' 속 '경암체육관')
+    kept = [s for s in spans if not any(o[2] != s[2] and o[0] <= s[0] and s[1] <= o[1] and o[1] - o[0] > s[1] - s[0]
+                                       for o in spans)]
+    found = {}
+    for st, _, bid in kept:
+        found[bid] = min(st, found.get(bid, st))
     out, seen = [], set()
-    for _, bid in sorted(found, key=lambda x: x[0]):
+    for bid, _ in sorted(found.items(), key=lambda x: x[1]):
         nm = bid.split("_")[-1].lower()
         if nm not in seen:
             seen.add(nm)

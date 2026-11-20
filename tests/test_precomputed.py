@@ -82,6 +82,18 @@ def test_briefing_questions_match_screen():
     assert briefing_questions(b) == ["A 왜 많이 썼어?", "B 5월 왜 많이 썼어?", "A 원인을 자세히 알려줘"]
 
 
+def test_briefing_questions_include_map_clicks():
+    from infra.precompute import MAP_QUESTIONS_MAX, briefing_questions
+
+    rows = [{"name": f"M{i}", "value": i, "q": f"M{i} 5월 왜 많이 썼어?"} for i in range(MAP_QUESTIONS_MAX + 2)]
+    b = {"widgets": [{"type": "bar", "y": "excess_kwh", "data": [{"label": "M1", "q": "M1 5월 왜 많이 썼어?"}]},
+                     {"type": "campus_map", "data": rows + [{"name": "N", "value": 99, "level": "normal"}]}]}
+    qs = briefing_questions(b)
+    assert qs[0] == "M1 5월 왜 많이 썼어?" and qs.count("M1 5월 왜 많이 썼어?") == 1  # 후보와 겹치면 한 번만
+    assert qs[1] == f"M{MAP_QUESTIONS_MAX + 1} 5월 왜 많이 썼어?"  # 증가율 큰 순
+    assert len(qs) == MAP_QUESTIONS_MAX + 1 and not any(q.startswith("N ") for q in qs)
+
+
 def test_failed_tool_answer_is_not_saved():
     from infra.precompute import tool_failed
 

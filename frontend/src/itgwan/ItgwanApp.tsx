@@ -171,7 +171,7 @@ export default function ItgwanApp() {
       const row = b.widgets?.find((w) => w.type === 'bar' && w.y === 'excess_kwh')?.data?.[0];
       if (!row?.q) return;
       const name = String(row.label);
-      const map = b.widgets?.find((w) => w.type === 'campus_map')?.data?.find((r) => String(r.name) === name);
+      const map = rows.find((r) => (row.code ? String(r.building_code) === String(row.code) : String(r.name) === name));
       setBriefLead({ name, q: String(row.q), month: String(row.month ?? ''), pct: typeof map?.value === 'number' ? (map.value as number) : null });
     }).catch(() => setBriefLead(null));
   }, [campusRetry]);

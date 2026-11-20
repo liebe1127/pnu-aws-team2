@@ -104,3 +104,11 @@ def test_fast_plan_building_why(q, bid, start):
 @pytest.mark.parametrize("q", ["공대 왜 많이 썼어?", "제2공학관(재료관) 5월이랑 6월 왜 많이 썼어?"])
 def test_fast_plan_building_why_leaves_rest_to_llm(q):
     assert agent.fast_plan(q, [], None) is None
+@pytest.mark.parametrize("q,ids", [
+    ("제2법학관 비교해 줘", ["608"]),  # 이름 속 '법학관'(609)은 따로 잡지 않는다
+    ("경암체육관 교수연구동 왜 많이 썼어?", ["705"]),
+    ("제2법학관이랑 법학관 비교", ["608", "609"]),  # 따로 쓴 '법학관'은 잡는다
+    ("효원산학협동관 산학협동관", ["506", "508"]),
+])
+def test_resolve_buildings_prefers_longer_name(q, ids):
+    assert A.resolve_buildings(q) == ids

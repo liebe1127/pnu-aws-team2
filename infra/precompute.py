@@ -18,6 +18,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+MAP_QUESTIONS_MAX = 8  # 지도 주의 건물 클릭 질문을 미리 답해 둘 최대 개수
 sys.path.insert(0, str(ROOT))
 os.environ.setdefault("QUERY_ENGINE", "duckdb")
 os.environ.setdefault("TEAM2_STORE", "file")
@@ -59,7 +60,11 @@ def briefing_questions(briefing: dict) -> list[str]:
             qs.append(str(row["q"]))
             continue
         qs.append(next((s for s in sug if s.startswith(f"{name} ") and s.endswith("왜 많이 썼어?")), f"{name} 왜 많이 썼어?"))
-    return list(dict.fromkeys(qs + sug))
+    # 캠퍼스 지도에서 주의·이상으로 칠한 건물을 누르면 보내는 질문(행의 q). 배포 시간·비용 때문에 증가율 큰 순 MAP_QUESTIONS_MAX개만
+    cmap = next((w for w in briefing.get("widgets") or [] if w.get("type") == "campus_map"), None)
+    marked = sorted((r for r in (cmap or {}).get("data", []) if r.get("q")), key=lambda r: -(r.get("value") or 0))
+    mq = [str(r["q"]) for r in marked[:MAP_QUESTIONS_MAX]]
+    return list(dict.fromkeys(qs + sug + mq))
 
 
 def main() -> None:
