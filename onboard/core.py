@@ -226,6 +226,7 @@ def onboard(site_dir: Path, out_root: Path | None = None, plans_on: bool = True,
     plan, w = plans_fn(site_dir, out, provider) if plans_on else (None, [])
     warns += w
     prof = write_profile(site, meta, out)
+    publish(site["id"], out)
     summary = summarize(site["id"], out_root)
     rep = report(site, meta, prof, plan, summary, warns, out)
     return {"id": site["id"], "out": out, "report": rep, "warnings": warns, "meta": meta, "summary": summary,
@@ -233,3 +234,14 @@ def onboard(site_dir: Path, out_root: Path | None = None, plans_on: bool = True,
 
 
 plans_fn = plans  # onboard()의 인자 이름(plans)과 함수 이름이 겹쳐 별칭
+
+
+def publish(site_id: str, out: Path) -> list[str]:
+    """화면이 읽는 정적 파일(도면·캠퍼스 지도)을 frontend/public/sites/<id>/ 로 복사한다(배포 때 그대로 올라간다)."""
+    dst = ROOT / "frontend" / "public" / "sites" / site_id
+    files = [f for f in ("floorplan.json", "campus.json") if (out / f).is_file()]
+    if files:
+        dst.mkdir(parents=True, exist_ok=True)
+        for f in files:
+            shutil.copy(out / f, dst / f)
+    return files

@@ -144,7 +144,10 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
         return 200, json.loads(f.read_text())
     if p.startswith("/twin") and method == "GET":  # IT관 가상 트윈 (/itgwan 화면), LLM 없음
         from .tools import twin
-        if not (config.DATA_DIR / "it_rooms.parquet").is_file():
+        has_rooms = (config.DATA_DIR / "it_rooms.parquet").is_file()
+        # 호실 표가 없어도 도면 구역 = 동(온실 칸 등)이면 /twin·/twin/anomalies 는 동 단위로 답한다(호실 상세 /twin/room 은 없음)
+        unit_ok = (config.DATA_DIR / "floorplan.json").is_file() and p in ("/twin", "/twin/anomalies")
+        if not (has_rooms or unit_ok):
             raise HTTPError(404, f"이 현장에는 {profile.terms()['subunit']} 단위 사용량 데이터가 없습니다")
         try:
             if p == "/twin":
@@ -229,7 +232,20 @@ def handle(method, path, query, raw_body, headers) -> tuple[int, str]:
     except Exception:  # noqa: BLE001  상세(예외 원문·스택)는 CloudWatch 로그에만 남기고 응답에는 일반 문구만
         traceback.print_exc()
         status, payload = 500, {"error": SERVER_ERROR}
-    return status, json.dumps(payload, ensure_ascii=False, default=str)
+    return status, json.dumps(_finite(payload), ensure_ascii=False, default=str, allow_nan=False)
+
+
+def _finite(o):
+    """NaN·Infinity → null. 파이썬 json은 NaN을 쓰지만 브라우저 JSON.parse는 못 읽어 화면 전체가 실패한다
+    (빈 값이 있는 현장 데이터에서 /meta·/briefing 이 깨지던 문제)."""
+    import math
+    if isinstance(o, float) or type(o).__name__ in ("float64", "float32"):
+        return None if not math.isfinite(float(o)) else float(o)
+    if isinstance(o, dict):
+        return {k: _finite(v) for k, v in o.items()}
+    if isinstance(o, (list, tuple)):
+        return [_finite(v) for v in o]
+    return o
 
 
 # CloudFront /api/* 경로(infra/09_api_origin.sh)가 origin custom header로 넣는 비밀값. 04_lambda_create.sh가 SSM에서 읽어

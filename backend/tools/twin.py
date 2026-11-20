@@ -23,10 +23,21 @@ MAX_DAYS = 7
 
 
 @profile.ds_cache(maxsize=1)  # 데이터는 배포 사이에 바뀌지 않는다
+def unit_level() -> bool:
+    """호실 표(it_room_hourly)가 없는 현장 = 도면의 구역 하나가 동(building) 하나다(예: 온실 칸).
+    그때 3D 색칠·이상 목록은 동 단위 데이터(energy_hourly·브리핑)를 구역 id = building_id 로 쓴다."""
+    return not (config.DATA_DIR / db.TABLES["it_room_hourly"]).is_file()
+
+
+def _uq(sql: str):
+    return db.static_q(sql, db.ANALYTICS_TABLES)
+
+
 def period() -> tuple[date, date]:
     """트윈 데이터 기간 = it_room_hourly에 실제로 있는 첫날~마지막 날. 표를 못 읽으면 data/meta.json period."""
     try:
-        r = _q("SELECT MIN(ts) AS a, MAX(ts) AS b FROM it_room_hourly")
+        r = (_uq("SELECT MIN(ts) AS a, MAX(ts) AS b FROM energy_hourly") if unit_level()
+             else _q("SELECT MIN(ts) AS a, MAX(ts) AS b FROM it_room_hourly"))
         a, b = r.a.iloc[0], r.b.iloc[0]
         if pd.notna(a) and pd.notna(b):
             return pd.Timestamp(a).date(), pd.Timestamp(b).date()
@@ -67,10 +78,13 @@ def _week(d0: date, n: int) -> dict:
     hours = int((d1 - d0).days * 24)
 
     # 날짜는 위에서 date로 검증한 값만 SQL에 들어간다
-    df = _q(
-        "SELECT room_id, ts, kwh FROM it_room_hourly "
-        f"WHERE ts >= TIMESTAMP '{d0.isoformat()} 00:00:00' AND ts < TIMESTAMP '{d1.isoformat()} 00:00:00'"
-    )
+    rng = f"ts >= TIMESTAMP '{d0.isoformat()} 00:00:00' AND ts < TIMESTAMP '{d1.isoformat()} 00:00:00'"
+    if unit_level():  # 구역 = 동: 기준 미터의 동별 시간 사용량
+        from . import analytics as A
+        df = _uq(f"SELECT building_id AS room_id, ts, value AS kwh FROM energy_hourly "
+                 f"WHERE meter = '{A._primary()}' AND is_outlier = false AND {rng}")
+    else:
+        df = _q(f"SELECT room_id, ts, kwh FROM it_room_hourly WHERE {rng}")
     t0 = datetime.combine(d0, datetime.min.time())
     rooms: dict[str, list[float]] = {}
     offsets = ((df.ts - pd.Timestamp(t0)).dt.total_seconds() // 3600).astype(int)
@@ -80,8 +94,8 @@ def _week(d0: date, n: int) -> dict:
             if rid not in rooms:
                 rooms[rid] = [0.0] * hours
             rooms[rid][k] = round(float(kwh), 3)
-    return {"start": t0.strftime("%Y-%m-%dT%H:%M"), "hours": hours, "rooms": rooms, "virtual": True,
-            "source": "가상 데이터 (팀 생성: 부산대 학사일정·시간표·도면 기반)"}
+    src = (profile.prof().get("data_label") or "현장 데이터") if unit_level() else "가상 데이터 (팀 생성: 부산대 학사일정·시간표·도면 기반)"
+    return {"start": t0.strftime("%Y-%m-%dT%H:%M"), "hours": hours, "rooms": rooms, "virtual": True, "source": src}
 
 
 # ================= 호실 상세 · 이상 목록 · 에이전트 도구 (D) =================
@@ -230,7 +244,42 @@ def anomalies(top: int = 8) -> list[dict]:
         top = max(1, min(int(top), 50))
     except (TypeError, ValueError) as e:
         raise TwinError("top은 1~50 정수입니다") from e
+    if unit_level():
+        return [dict(a) for a in _unit_anomalies()[:top]]
     return [dict(a) for a in _all_anomalies()[:top]]
+
+
+def _plan_floor() -> dict:
+    """도면(floorplan.json)의 구역 id → 층. 없으면 빈 사전."""
+    f = config.DATA_DIR / "floorplan.json"
+    if not f.is_file():
+        return {}
+    d = json.loads(f.read_text())
+    return {str(r.get("room_id")): int(fl.get("floor", 1)) for fl in d.get("floors", []) for r in fl.get("rooms", [])}
+
+
+@profile.ds_cache(maxsize=4)
+def _unit_anomalies() -> tuple:
+    """구역 = 동인 현장: 첫 화면 브리핑(급증 기준)의 우선 조사 동을 3D 이상 목록 형식으로."""
+    from . import analytics as A
+    b = A.briefing()
+    floors = _plan_floor()
+    s, e = (x.strip() for x in str(b.facts.get("period", " ~ ")).split(" ~ ")) if " ~ " in str(b.facts.get("period")) else (None, None)
+    bl = A.buildings()
+    out = []
+    for t in b.facts.get("top3") or []:
+        hit = bl[bl.name == t["building"]]
+        if hit.empty:
+            continue
+        rid = str(hit.building_id.iloc[0])
+        pct = float(t.get("excess_pct") or 0)
+        ws = (date.fromisoformat(s) - timedelta(days=date.fromisoformat(s).weekday())).isoformat() if s else None
+        out.append({"room_id": rid, "floor": floors.get(rid, 1), "name": t["building"], "use": str(hit.use.iloc[0]),
+                    "month": (s or "")[:7], "title": f"{t['building']} · {t['meter']} 예상 대비 +{pct:.0f}%",
+                    "story": f"{b.facts.get('period')} {t['meter']} 사용이 {A.config.ADJ} 보정 예상보다 {pct:.0f}% 많고 직전 4주 대비로도 급증",
+                    "metric": "예상 대비", "value": pct, "baseline": 0, "pct": pct, "injected": False,
+                    "start": ws, "end": e})
+    return tuple(out)
 
 
 @profile.ds_cache(maxsize=1)  # 데이터가 바뀌지 않으므로 한 번만 계산
