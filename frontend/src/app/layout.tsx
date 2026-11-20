@@ -8,7 +8,7 @@ import './globals.css';
 import { THEME_BOOT } from '@/components/ThemeToggle';
 
 export const metadata: Metadata = {
-  title: '캠퍼스 에너지 AI 대시보드',
+  title: '건전지 · 건강한 전기 지키미',
   description: '부산대 장전캠퍼스 건물별 에너지 AI Agent 대시보드 (2팀)',
 };
 
