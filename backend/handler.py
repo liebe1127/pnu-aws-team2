@@ -37,30 +37,32 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
             traceback.print_exc()
             res["pin_suggestion"] = None
         return 200, res
-    if p == "/twin" and method == "GET":  # IT관 가상 트윈 (/itgwan 화면), LLM 없음
+    if p.startswith("/twin") and method == "GET":  # IT관 가상 트윈 (/itgwan 화면), LLM 없음
         from .tools import twin
         try:
-            return 200, twin.week(query.get("start"), query.get("days"))
+            if p == "/twin":
+                return 200, twin.week(query.get("start"), query.get("days"))
+            if p == "/twin/room":
+                return 200, twin.room_detail(query.get("room_id"), query.get("date"))
+            if p == "/twin/anomalies":
+                return 200, twin.anomalies(query.get("top") or 8)
         except twin.TwinError as e:
             raise HTTPError(400, str(e)) from e
+        except ValueError as e:
+            raise HTTPError(404, str(e)) from e
     if p == "/briefing" and method == "GET":
         res = agent.briefing(query.get("site"))
         res["pin_suggestion"] = None
         return 200, res
     if p == "/meta" and method == "GET":
-        # api-contract v3: 부산대 장전캠퍼스 데이터(pnu_buildings)가 있으면 그 형식, 없으면 범용 데이터셋 형식(PR #17)
-        from .tools import twin
-        pnu = twin.pnu_meta_or_none()
-        if pnu is not None:
-            return 200, pnu
         site = A.site_of(query.get("site"))
         b = A.buildings()
         b = b[b.site == site]
-        return 200, {"name": config.DATASET_NAME, "today": config.TODAY, "site": site, "default_site": A.default_site(),
+        return 200, {"name": config.DATASET_NAME, "campus": config.DATASET_NAME, "today": config.TODAY, "site": site, "default_site": A.default_site(),
                      "sites": [{"site": k, "buildings": int(v)} for k, v in A.buildings().site.value_counts().sort_index().items()], "period": config.META["period"],
                      "meters": config.META["meters"],
                      "data_quality": config.META["data_quality"],
-                     "buildings": [{"building_id": r.building_id, "name": r["name"], "use": r.use, "sqm": float(r.sqm),
+                     "buildings": [{"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "use": r.use, "sqm": float(r.sqm),
                                     "cluster": r.cluster, "x_pct": float(r.x_pct), "y_pct": float(r.y_pct)} for _, r in b.iterrows()]}
     if p == "/dashboard":
         s = store.store()

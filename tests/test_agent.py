@@ -6,6 +6,12 @@ os.environ.setdefault("TEAM2_STORE_DIR", "/tmp/team2-test-store")
 
 import pytest  # noqa: E402
 
+from backend import config as _cfg  # noqa: E402
+
+# 이 파일의 기대값(Stewart, Bull, Fox …)은 BDG2 데이터 기준 — 다른 데이터(부산대 가상)면 tests/test_pnu.py 가 대신 확인
+pytestmark = pytest.mark.skipif("BDG2" not in str(_cfg.META.get("name", "BDG2")) and _cfg.META.get("site") != "Bull",
+                                reason="BDG2 데이터 전용 시험")
+
 from backend import agent, db  # noqa: E402
 from backend.tools import analytics as A  # noqa: E402
 

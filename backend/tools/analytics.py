@@ -379,12 +379,18 @@ ORDER BY excess_kwh DESC LIMIT {limit}"""
             {"label": f"최대 초과 {rows[0]['building']}", "value": rows[0]["excess_kwh"], "unit": "kWh",
              "delta_pct": rows[0]["excess_pct"], "sub": f"{rows[0]['meter']} · 예상 대비"}]})
         w.append({"type": "bar", "title": "예상보다 더 쓴 양 (이상일 합계)", "size": "md", "x": "label", "y": "excess_kwh", "unit": "kWh",
-                  "data": [{"label": f"{r['building']}·{r['meter']}", "excess_kwh": r["excess_kwh"]} for r in rows]})
+                  "data": _bar_rows(rows, str(s))})
         w.append({"type": "table", "title": "이상 목록", "size": "lg", "x": "building",
                   "y": ["building", "meter", "anomaly_days", "max_z", "excess_kwh", "excess_pct"], "data": rows})
     facts = {"site": site, "period": _fmt_period(s, e), "threshold_z": z, "count": len(rows), "rows": rows,
              "method": "기온(난방도·냉방도)·주말·휴일·방학으로 보정한 예상 사용량 대비 잔차 z>3"}
     return ToolResult(facts, w, [sql])
+
+
+def _bar_rows(rows: list, period: str) -> list:
+    """막대 행(api-contract v3): label=건물 이름(전기 외 미터만 덧붙임), code=건물 번호, month=기간 시작 달."""
+    return [{"label": r["building"] if r.get("meter") in (None, "전기") else f"{r['building']}·{r['meter']}",
+             "code": r.get("building_id"), "month": str(period)[:7], "excess_kwh": r["excess_kwh"]} for r in rows]
 
 
 def _rewidget(a: ToolResult, rows: list) -> ToolResult:
@@ -394,7 +400,7 @@ def _rewidget(a: ToolResult, rows: list) -> ToolResult:
             {"label": f"최대 초과 {rows[0]['building']}", "value": rows[0]["excess_kwh"], "unit": "kWh",
              "sub": f"{rows[0]['meter']} · 이상일 합계"}]},
          {"type": "bar", "title": "예상보다 더 쓴 양 (이상일 합계)", "size": "md", "x": "label", "y": "excess_kwh", "unit": "kWh",
-          "data": [{"label": f"{r['building']}·{r['meter']}", "excess_kwh": r["excess_kwh"]} for r in rows]}]
+          "data": _bar_rows(rows, a.facts.get("period", ""))}]
     return ToolResult(a.facts, w, a.sql)
 
 
@@ -648,7 +654,7 @@ WHERE b.site_id = '{site}'"""
         pct = _pct_vs_expected(r.act, r.exp)
         ex = pct if pct is not None else 0
         lvl = "alert" if z > 3 and ex >= 15 else "warn" if z > 2 and ex >= 5 else "normal"
-        data.append({"building_id": r.building_id, "name": r["name"], "x_pct": r.x_pct, "y_pct": r.y_pct,
+        data.append({"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "x_pct": r.x_pct, "y_pct": r.y_pct,
                      "value": _r(pct), "level": lvl if not pd.isna(r.max_z) else "normal", "cluster": r.cluster,
                      "meter": METER_KO.get(r.worst_meter, "") if isinstance(r.worst_meter, str) else ""})
     cnt = {k: sum(1 for d in data if d["level"] == k) for k in ("alert", "warn", "normal")}
@@ -692,11 +698,24 @@ def briefing(site=None) -> ToolResult:
 
     # Athena는 쿼리마다 1~2초 고정 대기 → 서로 독립인 조회는 동시에 실행한다
     with ThreadPoolExecutor(max_workers=4) as ex_:
-        fa = ex_.submit(anomalies, period_name="last_week", top=6, site=site, reliable_only=True)
-        fc = ex_.submit(campus, period_name="last_week", site=site)
+        win = {"period_name": "last_week"}
+        if not anomalies(period_name="last_week", top=1, site=site, reliable_only=True).facts["rows"]:
+            # 지난주에 이상이 없으면: 최근 30일 → 없으면 올해 가장 큰 이상이 난 '그 달'로 (기간 전체로 넓히면 %가 희석된다)
+            if anomalies(period_name="last_30d", top=1, site=site, reliable_only=True).facts["rows"]:
+                win = {"period_name": "last_30d"}
+            else:
+                y = anomalies(period_name="this_year", top=1, site=site, reliable_only=True).facts["rows"]
+                if y:
+                    bid = y[0]["building_id"]
+                    peak = db.q(f"""SELECT date FROM energy_daily WHERE building_id = '{bid}' AND meter = '{y[0]['meter_key']}'
+ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
+                    first = pd.Timestamp(peak).replace(day=1)
+                    win = {"start": first.date().isoformat(), "end": (first + pd.offsets.MonthEnd(0)).date().isoformat()}
+        fa = ex_.submit(anomalies, top=6, site=site, reliable_only=True, **win)
+        fc = ex_.submit(campus, site=site, **win)
         a = fa.result()
         rows = a.facts["rows"]
-        fx = [ex_.submit(explain, [r["building_id"]], meter=r["meter_key"], period_name="last_week") for r in rows]
+        fx = [ex_.submit(explain, [r["building_id"]], meter=r["meter_key"], **win) for r in rows]
         c = fc.result()
         exs = [f.result() for f in fx]
     # 후보 = 이상일이 있으면서 '기간 전체'로도 예상보다 5% 이상 많은 것 (조사 카드와 같은 기준의 %를 쓴다)
@@ -708,7 +727,10 @@ def briefing(site=None) -> ToolResult:
                 "pct_basis": "분석 기간 전체, 기온·일정 보정 예상 대비",
                 "cause": [c_["type"] for c_ in ex.facts.get("cause_candidates", [])]} for r, ex in picked]
     w = [dict(x) for x in a.widgets[:1]] + c.widgets + [dict(x) for x in a.widgets[1:2]]
-    return ToolResult({"site": site, "period": a.facts["period"], "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
+    # 후속 질문에 붙일 기간 말(지난주가 아니면 그 기간을 그대로 조사하게)
+    hint = "" if win.get("period_name") == "last_week" else ("최근 30일" if win.get("period_name") == "last_30d"
+                                                             else f"{int(win['start'][5:7])}월")
+    return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
 
 
 TOOLS = {

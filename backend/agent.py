@@ -15,6 +15,7 @@ from langgraph.graph import END, StateGraph
 from . import config, db
 from .llm import LLMError, complete_json
 from .tools import analytics as A
+from .tools import twin as T
 
 INTENTS = {
     "ranking": "건물 순위(가장 많이/적게 쓴 건물, Top N). args: meter, period_name|start,end, metric(total|per_sqm), n, order(desc|asc), use, cluster",
@@ -27,13 +28,16 @@ INTENTS = {
     "saving": "절감 여지 추정(얼마 아낄 수 있나). args: building_ids(없으면 캠퍼스 전체)",
     "campus": "캠퍼스 지도/전체 상태. args: period_name|start,end, meter",
     "overview": "데이터 통합 현황(건물 수, 기간, 결측·이상값 처리). args 없음",
+    "room": "[IT관 디지털 트윈] IT관 호실 하나의 원인 설명(왜 많이 썼나·왜 켜져 있나). args: room_id('310'), date(YYYY-MM-DD, 선택), month('2026-08', 선택)",
+    "twin_overview": "[IT관 디지털 트윈] IT관 어느 방이 이상한가(호실 단위 이상 목록). args 없음",
 }
-TOOL_FN = dict(A.TOOLS)
+TOOL_FN = {**A.TOOLS, **T.TOOLS}
 PERIOD_TOOLS = {"ranking", "trend", "compare_period", "anomalies", "explain", "similar", "campus"}
 PERIODS = "yesterday, today, this_week, last_week, this_month, last_month, last_7d, last_30d, this_year (또는 start/end를 YYYY-MM-DD로)"
 
 
 class State(TypedDict, total=False):
+    focus: dict
     question: str
     site: str
     history: list
@@ -70,6 +74,7 @@ def _history_text(history: list) -> str:
 # ---------------- understand ----------------
 UNDERSTAND_SYS = """너는 캠퍼스 에너지 데이터 에이전트의 '질문 이해' 단계다. 사용자의 질문을 실행 계획 JSON으로 바꾼다.
 데이터: {dataset}(시간 단위, 기간 {period}, 기준일(오늘) = {today}). 캠퍼스(site)는 {sites}이고 지금 보고 있는 캠퍼스는 {site}다. 다른 캠퍼스를 말하면 args.site에 그 이름을 넣는다.
+IT관 호실(예: 310호, 903호)이나 'IT관 어느 방'을 물으면 room / twin_overview 도구를 쓴다(호실 데이터도 가상).
 캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 미터: electricity(전기), steam(증기=난방), chilledwater(냉수=냉방), hotwater(온수=난방), gas(가스).
 지금 캠퍼스({site}) 건물 이름: {buildings}
 
@@ -109,7 +114,9 @@ def understand(state: State) -> State:
     plan = normalize_plan(plan, q, state.get("history"), state.get("site"))
     state["plan"] = plan
     state["intent"] = plan["intent"]
-    _t(state, "understand", src, q, f"intent={plan['intent']} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
+    bids = sorted({b for c in plan["calls"] for b in (c.get("args") or {}).get("building_ids") or []})
+    tgt = "".join(f" building={b}" for b in bids)  # 근거 패널이 '대상'으로 읽는다
+    _t(state, "understand", src, q, f"intent={plan['intent']}{tgt} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
     return state
 
 
@@ -133,6 +140,28 @@ def normalize_plan(plan: dict, q: str, history: list | None, site: str | None = 
             a.pop("building_ids", None)
         a["site"] = cur_site  # 질문에 다른 캠퍼스 이름이 있으면 그것, 아니면 화면에서 고른 캠퍼스
     return {"intent": intent, "calls": calls, "assumption": plan.get("assumption")}
+
+
+def _more_less(pct) -> str:
+    """'예상보다 -7.9% 많았어요' 같은 문장을 막는다."""
+    if pct is None:
+        return "얼마나 많은지 계산할 수 없어요"
+    return f"{pct}% 많았어요" if pct > 0 else (f"{abs(pct)}% 적었어요(평소 수준)" if pct < 0 else "예상과 같았어요")
+
+
+def _room_in(q: str, s: str, history: list | None) -> str | None:
+    """IT관 호실 번호. 날짜·연도·'405호관'(건물 번호)은 빼고, 실제 있는 호실만.
+    접미사 '호'가 없으면 질문이나 직전 대화에 IT관이 나올 때만 호실로 본다."""
+    t = re.sub(r"\d{4}-\d{1,2}(-\d{1,2})?|\d{4}\s*년|\d+\s*호관", " ", q)
+    try:
+        valid = set(T.rooms().room_id)
+    except Exception:  # noqa: BLE001  (호실 표가 없는 데이터)
+        return None
+    ctx = "it관" in s or "호실" in s or any("it관" in str(h.get("content", "")).lower() for h in (history or [])[-2:])
+    for m in re.finditer(r"(?<!\d)(\d{3,4})(?!\d)\s*(호)?", t):
+        if m.group(1) in valid and (m.group(2) or ctx):
+            return m.group(1)
+    return None
 
 
 def _prev_buildings(history: list | None) -> list[str]:
@@ -169,7 +198,13 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
     ids = A.resolve_buildings(q, A.site_of(named[0] if named else site))
     base = {k: v for k, v in {"meter": meter, "period_name": pname, "start": start, "end": end}.items() if v}
     calls = []
-    if re.search(r"데이터.*(통합|현황|품질|몇)|결측", s):
+    room = _room_in(q, s, history)
+    if room:
+        dm = re.search(r"\d{4}-\d{2}-\d{2}", q)
+        calls.append({"tool": "room", "args": {"room_id": room, **({"date": dm.group(0)} if dm else {"month": start[:7]} if start else {})}})
+    elif re.search(r"it관", s) and re.search(r"이상|어느 방|어디", s):
+        calls.append({"tool": "twin_overview", "args": {}})
+    elif re.search(r"데이터.*(통합|현황|품질|몇)|결측", s):
         calls.append({"tool": "overview", "args": {}})
     elif re.search(r"패턴|분류|묶음|유형|클러스터", s) and not ids:
         calls.append({"tool": "clusters", "args": {}})
@@ -224,6 +259,8 @@ def run_tools(state: State) -> State:
             t0 = time.time()
         results.append({"tool": c["tool"], "facts": r.facts})
         widgets.extend(r.widgets)
+        if getattr(r, "focus", None):
+            state["focus"] = r.focus  # 3D 화면 카메라 이동용
     state["results"] = state.get("results", []) + results
     state["widgets"] = state.get("widgets", []) + widgets
     return state
@@ -287,7 +324,7 @@ def run_sql(state: State) -> State:
 
 
 # ---------------- layout ----------------
-TYPE_RANK = {"kpi": 0, "campus_map": 1, "line": 2, "bar": 3, "table": 4}
+TYPE_RANK = {"kpi": 0, "campus_map": 1, "floorplan": 1, "line": 2, "bar": 3, "table": 4}
 
 
 def layout(state: State) -> State:
@@ -407,12 +444,12 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
         elif tool == "anomalies":
             if f["rows"]:
                 a = f["rows"][0]
-                parts.append(f"{f['period']} 이상 징후 {f['count']}건. 가장 큰 건 {a['building']}의 {a['meter']}로 예상보다 {a['excess_pct']}% 많았어요.")
+                parts.append(f"{f['period']} 이상 징후 {f['count']}건. 가장 큰 건 {a['building']}의 {a['meter']}로 예상보다 {_more_less(a['excess_pct'])}.")
                 sug += [f"{a['building']} 왜 많이 썼어?"]
             else:
                 parts.append(f"{f['period']}에는 뚜렷한 이상 징후가 없어요.")
         elif tool == "explain":
-            parts.append(f"{f['building']} {f['meter']} 사용이 예상보다 {f['excess_pct']}% 많았어요")
+            parts.append(f"{f['building']} {f['meter']} 사용이 예상보다 {_more_less(f['excess_pct'])}")
             parts += [f"{c['type']}: {c['evidence']}" for c in f["cause_candidates"][:MAX_POINTS]]
             sug += [f"{f['building']} 비슷한 건물이랑 비교해 줘", f"{f['building']} 얼마나 아낄 수 있어?"]
         elif tool == "similar":
@@ -440,7 +477,19 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
         elif tool == "briefing":
             items = [f"{t['building']}({t['meter']}, 예상 대비 {t['excess_pct']}%)" for t in f["top3"]]
             parts.append(f"{f['period']} 살펴볼 이상 {len(items)}건: " + ", ".join(items) + ".")
-            sug += [f"{t['building']} 왜 많이 썼어?" for t in f["top3"][:2]]
+            ph = f" {f['period_hint']}" if f.get("period_hint") else ""
+            sug += [f"{t['building']}{ph} 왜 많이 썼어?" for t in f["top3"][:2]]
+        elif tool == "room" and "room" in f:
+            mo, an = f.get("month") or {}, f.get("anomaly")
+            if an:
+                parts.append(f"IT관 {f['room']}은 {an['story']}이에요 ({mo.get('month')} {mo.get('kwh'):,} kWh, 학기 최고 {mo.get('term_max_month')} {mo.get('term_max_kwh'):,} kWh).")
+            else:
+                parts.append(f"IT관 {f['room']}의 {f['date']} 사용량은 {f['day']['day_kwh']} kWh로 평소 대비 {f['day']['vs_usual_pct']}%예요.")
+            sug += [f"IT관 어느 방이 이상해?"]
+        elif tool == "twin_overview" and f.get("anomalies"):
+            a0 = f["anomalies"][0]
+            parts.append(f"IT관에서 가장 이상한 방은 {a0['title']}이에요. {a0['story']}.")
+            sug += [f"{a0['room_id']}호 왜 그래?"]
         elif tool == "sql":
             parts.append(f"조회 결과 {f.get('row_count', 0)}행이에요.")
     if not parts:
@@ -490,7 +539,7 @@ def ask(question: str, history: list | None = None, site: str | None = None) -> 
                          "site": A.site_of(site)}, config=cfg)
     flush()
     return {"answer": out.get("answer", ""), "widgets": out.get("widgets", []), "trace": out.get("trace", []),
-            "intent": out.get("intent"), "suggestions": out.get("suggestions", [])}
+            "intent": out.get("intent"), "suggestions": out.get("suggestions", []), "focus": out.get("focus")}
 
 
 def briefing(site: str | None = None) -> dict:
