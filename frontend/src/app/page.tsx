@@ -51,6 +51,7 @@ export default function Home() {
   const [elapsed, setElapsed] = useState(0);
   const [toast, setToast] = useState<string | null>(null);
   const [dqOpen, setDqOpen] = useState(false);
+  const [mapBig, setMapBig] = useState(false); // 지도 확대(기본은 조사 결과가 첫 화면에 보이게 작게)
   const mainRef = useRef<HTMLDivElement>(null);
   const histRef = useRef(history);
   histRef.current = history;
@@ -155,6 +156,12 @@ export default function Home() {
     const m = a && b ? `${a}~${b}`.match(/(\d{4})-(\d{2})-(\d{2})~(\d{4})-(\d{2})-(\d{2})/) : null;
     return m ? `${m[2]}.${m[3]}–${m[5]}.${m[6]}` : '';
   }, [meta]);
+  // 브리핑이 실제로 본 기간(백엔드 KPI 카드의 sub 에 "YYYY-MM-DD ~ YYYY-MM-DD"로 온다)
+  const briefPeriod = useMemo(() => {
+    const k = brief?.widgets.find((w) => w.type === 'kpi');
+    const m = String(k?.data?.[0]?.sub ?? '').match(/\d{4}-(\d{2})-(\d{2})\s*~\s*\d{4}-(\d{2})-(\d{2})/);
+    return m ? `${m[1]}.${m[2]}–${m[3]}.${m[4]}` : '';
+  }, [brief]);
 
   const pick = useCallback(
     (name: string) => {
@@ -253,7 +260,7 @@ export default function Home() {
     <div className="app">
       <header className="topbar">
         <div className="brand">캠퍼스 에너지</div>
-        <a className="brand-link" href="itgwan/" style={{ marginLeft: 12, fontSize: 13, color: "#007F7B", textDecoration: "none" }}>IT관 3D →</a>
+        <a className="brand-link" href="itgwan/" title="IT관(102동) 호실 단위 3D — 이 화면의 브리핑과는 별개 사례" style={{ marginLeft: 12, fontSize: 13, color: "#007F7B", textDecoration: "none" }}>별도 사례: IT관 호실 분석 →</a>
         {meta && (
           <span className="site-pick">
             <span>{campus}</span>
@@ -328,21 +335,29 @@ export default function Home() {
           </p>
         )}
         <>
-            <section className="map-hero card" aria-label="캠퍼스 3D 지도와 오늘 볼 이상">
+            <section className="map-hero card" aria-label="캠퍼스 3D 지도와 우선 조사 건물">
               <CampusMap3D
                 data={campusMap?.data ?? []}
                 buildings={meta?.buildings ?? []}
                 selected={picked || undefined}
                 onPick={(n) => pick(n)}
-                height={600}
+                height={mapBig ? 600 : 380}
+                toolbar={
+                  <button className="btn outline small" onClick={() => setMapBig((v) => !v)} aria-pressed={mapBig}>
+                    {mapBig ? '지도 줄이기' : '지도 크게'}
+                  </button>
+                }
                 fallback={campusMap ? <CampusMap w={campusMap} selected={picked || undefined} onAsk={(_q, row) => pick(String(row.name))} /> : undefined}
               />
               <div className="side">
                 <header>
-                  <h1>{brief && candidates.length === 0 ? '이상 없음' : `오늘 볼 이상 ${candidates.length || ''}건`}</h1>
-                  <span className="muted small">
+                  <h1>{brief && candidates.length === 0 ? '우선 조사 대상 없음' : `우선 조사 ${candidates.length || ''}곳`}</h1>
+                  <span className="muted small" style={{ display: 'block' }}>
+                    {briefPeriod ? `${briefPeriod} · ` : ''}기온·학사일정 보정 예상보다 많이 쓴 날(이상일)이 있는 건물
+                  </span>
+                  <span className="muted small" style={{ display: 'block' }}>
                     {campus} · 기준일 {meta?.today.replace(/-/g, '.')}
-                    {period && <> <span className="sep">|</span> 분석 기간 {period}</>}
+                    {period && <> <span className="sep">|</span> 데이터 {period}</>}
                   </span>
                 </header>
                 {brief ? (
@@ -352,11 +367,14 @@ export default function Home() {
                         <IconInfo size={22} />
                         <div>
                           <b>{candidates[0].name} {meterLabel(DEFAULT_METER)} 사용을 먼저 확인하세요.</b>
-                          <p>{brief.answer.split(/(?<=요\.|다\.)\s/)[0]}</p>
+                          {/* 브리핑 첫 줄(기간·건수)은 제목과 겹치므로 첫 근거 줄만 */}
+                          <p>{(brief.answer.split('\n').find((l) => /^[-·•]\s/.test(l.trim())) || brief.answer.split('\n')[0]).replace(/^\s*[-·•]\s*/, '')}</p>
                         </div>
                       </div>
                     )}
-                    <p className="muted">우선 확인 {candidates.length}건 · 전체 {meta?.buildings.length ?? '—'}개 건물 중</p>
+                    <p className="muted small" title="지도 '주의'는 약한 이상까지 포함한 더 넓은 기준이라 우선 조사 수와 다를 수 있습니다">
+                      전체 {meta?.buildings.length ?? '—'}개 건물 중 · 지도 &apos;주의&apos;는 더 넓은 기준
+                    </p>
                     <div className="cands" role="list">
                       {candidates.map((c, i) => (
                         <button
@@ -374,7 +392,7 @@ export default function Home() {
                       ))}
                       {candidates.length === 0 && <p className="muted">분석 기간에 뚜렷한 이상이 없습니다.</p>}
                     </div>
-                    <p className="muted small">수치 = 이상일에 기온·학사일정 보정 예상보다 더 쓴 양(kWh). 자세한 증감률은 조사 카드에서 봅니다.</p>
+                    <p className="muted small">수치 = 이상일에 보정 예상보다 더 쓴 양</p>
                   </>
                 ) : (
                   <div className="skeleton" aria-busy="true">브리핑을 준비하고 있습니다…</div>

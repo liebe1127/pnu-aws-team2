@@ -75,13 +75,76 @@ export function TraceTimeline({ res, label }: { res: AskResponse | null; label?:
   );
 }
 
-/** 오른쪽 근거 패널: AI가 한 일(실행 기록). 캠퍼스 상태 지도는 본문 상단의 3D 지도가 맡는다. */
+const PERIOD_KO: Record<string, string> = {
+  yesterday: '어제', today: '오늘', this_week: '이번 주', last_week: '지난주', this_month: '이번 달', last_month: '지난달',
+  last_7d: '최근 7일', last_30d: '최근 30일', this_year: '올해',
+};
+
+/** 응답(trace·answer·widgets)에 실제로 있는 것만으로 '판단 근거' 4줄을 만든다. 없는 줄은 빼고, 지어내지 않는다. */
+function judgment(res: AskResponse) {
+  const u = res.trace.find((t) => t.step === 'understand')?.output_summary || '';
+  const intent = u.match(/intent=(\w+)/)?.[1];
+  const targets = Array.from(new Set(Array.from(u.matchAll(/building=([\w-]+)/g)).map((m) => m[1])));
+  const start = u.match(/"start":\s*"(\d{4}-\d{2}-\d{2})"/)?.[1];
+  const end = u.match(/"end":\s*"(\d{4}-\d{2}-\d{2})"/)?.[1];
+  const pname = u.match(/"period_name":\s*"(\w+)"/)?.[1];
+  const room = u.match(/"room_id":\s*"(\w+)"/)?.[1];
+  const period = start && end ? `${start} ~ ${end}` : pname ? PERIOD_KO[pname] || pname : '';
+  const parse = [intent && `의도 ${INTENT_KO[intent] || intent}`, targets.length ? `대상 ${targets.join(', ')}동` : room ? `대상 IT관 ${room}호` : '',
+    period && `기간 ${period}`].filter(Boolean).join(' · ');
+
+  const kpi = res.widgets.find((w) => w.type === 'kpi');
+  const exp = kpi?.data.find((d) => String(d.label).startsWith('예상'));
+  const basisTail = (res.answer || '').match(/\(기준:\s*([^)]*)\)\s*$/)?.[1];
+  const basis = [exp && `${String(exp.label)} ${Number(exp.value).toLocaleString('ko-KR')} ${String(exp.unit ?? '')}`.trim(),
+    basisTail].filter(Boolean) as string[];
+
+  const lines = (res.answer || '').replace(/\s*\(기준:[^)]*\)\s*$/, '').split('\n').map((l) => l.trim()).filter(Boolean);
+  const head = lines.find((l) => !/^[-·•]\s/.test(l)) || '';
+  const points = lines.filter((l) => /^[-·•]\s/.test(l)).map((l) => l.replace(/^[-·•]\s*/, ''));
+  const observed = [head, ...points.map((pt) => pt.split(/\s—\s/)[0])].filter(Boolean).slice(0, 3);
+  const checks = points.map((pt) => pt.split(/\s—\s/)[1]).filter(Boolean) as string[];
+  return { parse, basis: Array.from(new Set(basis)), observed, checks };
+}
+
+function Judgment({ res }: { res: AskResponse }) {
+  const j = judgment(res);
+  const rows: [string, string[]][] = [
+    ['질문 해석', j.parse ? [j.parse] : []],
+    ['비교 기준', j.basis],
+    ['관측된 차이', j.observed],
+    ['확인할 것', j.checks.length ? j.checks : ['설비·운영 기록 확인 (설비 데이터가 없어 원인은 후보)']],
+  ];
+  return (
+    <ol className="judgment">
+      {rows.filter(([, v]) => v.length).map(([k, v]) => (
+        <li key={k}>
+          <b>{k}</b>
+          {v.map((x) => <p key={x}>{x}</p>)}
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** 오른쪽 근거 패널: 판단 근거(요약) + 상세 실행 기록(접기). 캠퍼스 상태 지도는 본문 상단의 3D 지도가 맡는다. */
 export default function EvidencePanel({ res, traceLabel }: { res: AskResponse | null; traceLabel?: string }) {
   return (
     <aside className="evidence" aria-label="근거">
       <section className="panel">
         <h2>AI가 한 일</h2>
-        <TraceTimeline res={res} label={traceLabel} />
+        {res && res.trace?.length ? (
+          <>
+            {traceLabel && <p className="muted small">{traceLabel}</p>}
+            <Judgment res={res} />
+            <details className="trace-details">
+              <summary>상세 실행 기록 ({res.trace.length}단계 · SQL·시간)</summary>
+              <TraceTimeline res={res} />
+            </details>
+          </>
+        ) : (
+          <p className="muted small">아직 실행 기록이 없습니다.</p>
+        )}
       </section>
     </aside>
   );

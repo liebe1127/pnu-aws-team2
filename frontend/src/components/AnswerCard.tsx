@@ -1,5 +1,6 @@
 'use client';
 
+import { useState } from 'react';
 import type { AskResponse, WidgetSpec } from '@/lib/types';
 import Widget, { deltaTone, fmt, LineWidget } from './Widget';
 import { IconBookmark } from './Icons';
@@ -68,6 +69,30 @@ function Followups({ res, onAsk, onPin }: { res: AskResponse; onAsk: (q: string)
   );
 }
 
+/** 답변 근거 줄 "관측 — 확인할 것"을 나눈다 (백엔드 원인 후보 형식) */
+function splitPoints(body: string) {
+  const { head, points } = answerLines(body);
+  return { head, observed: points.map((p) => p.split(/\s—\s/)[0]), checks: points.map((p) => p.split(/\s—\s/)[1]).filter(Boolean) as string[] };
+}
+
+/** 현장 확인 메모(텍스트): 응답에 있는 값만 쓴다 */
+function siteMemo(o: { title: string; period: string; actual?: Record<string, unknown>; expected?: Record<string, unknown>; delta: number | null; body: string }) {
+  const n = (v: unknown) => (typeof v === 'number' ? Math.round(v).toLocaleString('ko-KR') : String(v ?? '—'));
+  const { head, observed, checks } = splitPoints(o.body);
+  const ex = typeof o.actual?.value === 'number' && typeof o.expected?.value === 'number' ? (o.actual.value as number) - (o.expected.value as number) : null;
+  return [
+    `[현장 확인 메모] ${o.title}`,
+    o.period && `기간: ${o.period}`,
+    o.actual && `실제: ${n(o.actual.value)} ${String(o.actual.unit ?? '')}`,
+    o.expected && `예상(기온·일정 보정): ${n(o.expected.value)} ${String(o.expected.unit ?? '')}`,
+    ex !== null && `초과: ${ex > 0 ? '+' : ''}${n(ex)} kWh${o.delta !== null ? ` (${o.delta > 0 ? '+' : ''}${o.delta.toFixed(1)}%)` : ''}`,
+    head && `요약: ${head}`,
+    ...observed.map((x) => `관측: ${x}`),
+    ...(checks.length ? checks : ['설비·운영 기록']).map((x) => `확인할 것: ${x}`),
+    '※ 가상 데이터 기반 분석. 원인은 후보이며 현장 확인 필요',
+  ].filter(Boolean).join('\n');
+}
+
 /** 원인 조사(explain) 결과: 큰 증감 → 실제/예상 → 근거 차트 → 확인된 사실 | AI 해석 */
 function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
   const { res } = entry;
@@ -87,6 +112,19 @@ function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
   if (m) facts.push(`분석 기간 ${m[2]} ~ ${m[3]}`);
   if (main?.highlight && main.highlight.label === '이상 구간') facts.push(`이상 구간 ${main.highlight.from} ~ ${main.highlight.to}`);
   if (expected) facts.push(MOCK ? '예상 = 기준 사용량 (mock: 앞뒤 달 평균)' : '예상 = 기온·주말·휴일·방학을 반영한 회귀 예상 사용량');
+  const sp = splitPoints(body);
+  const [copied, setCopied] = useState<string | null>(null);
+  const copyMemo = async (e: React.MouseEvent) => {
+    e.stopPropagation();
+    const text = siteMemo({ title, period: m ? `${m[2]} ~ ${m[3]}` : '', actual, expected, delta, body });
+    try {
+      await navigator.clipboard.writeText(text);
+      setCopied('메모를 복사했습니다');
+    } catch {
+      setCopied('복사할 수 없는 환경입니다 (브라우저 권한)');
+    }
+    setTimeout(() => setCopied(null), 2500);
+  };
   return (
     <article className={`card investigate ${selected ? 'is-selected' : ''}`} onClick={onSelect}>
       <header className="card-head">
@@ -94,8 +132,18 @@ function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
           <p className="eyebrow">원인 조사 · {entry.question}</p>
           <h2>{title} · 실제와 예상</h2>
         </div>
-        {period && <span className="muted">{period}</span>}
+        <div className="card-actions">
+          {period && <span className="muted">{period}</span>}
+          <button className="btn outline small" onClick={copyMemo}>현장 확인 메모 복사</button>
+          {copied && <span className="copied" role="status">{copied}</span>}
+        </div>
       </header>
+      {(sp.head || sp.checks.length > 0) && (
+        <div className="verdict">
+          {sp.head && <p className="verdict-head">{sp.head}</p>}
+          {sp.checks.length > 0 && <p className="verdict-next"><b>다음 확인</b> {sp.checks.join(' · ')}</p>}
+        </div>
+      )}
       <div className="figure-row">
         {delta !== null && (
           <div className={`big-delta ${deltaTone(delta, 'kWh')}`}>

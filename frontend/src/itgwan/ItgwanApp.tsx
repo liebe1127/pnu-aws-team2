@@ -8,7 +8,7 @@ import {
   DOW, buildingAt, buildingDay, dateAt, dayOf, dayTotal, findAnomalies, floorDay, hourOf, indexRooms,
   activeAlertRooms, maxRoomKw, peakHour, topRoom, vsType, vsUsual, type Anomaly,
 } from './analysis';
-import { C, heatColor } from './tokens';
+import { C, heatColor, heatGradient } from './tokens';
 import type { SceneProps } from './Building3D';
 import {
   RANGE, addDays, fetchAnomalies, fetchRoom, hourIndex, mondayOf, splitAnswer, weekSpan, ymd,
@@ -37,7 +37,7 @@ const pctTxt = (v: number | null | undefined) => { if (v == null) return '–'; 
 /** 화면용 이상 한 건: API(/twin/anomalies) 또는 오프라인 자체 탐지 */
 interface UiAnomaly {
   key: string; room: string; rooms: string[]; floor: number; title: string; detail: string; extra?: number;
-  start?: string; end?: string; local?: Anomaly;
+  start?: string; end?: string; local?: Anomaly; month?: string;
 }
 type AskFocus = { room_id?: string; floor?: number; date?: string };
 
@@ -71,7 +71,11 @@ export default function ItgwanApp() {
   const [asking, setAsking] = useState(false);
   const [weekBusy, setWeekBusy] = useState(false);
   const [webgl, setWebgl] = useState(true);
+  const [ai, setAi] = useState<'idle' | 'asking' | 'ok' | 'fail'>('idle'); // AI 질문 상태 = 실제 /ask 결과로만
+  const [copied, setCopied] = useState(false);
   const hist = useRef<HistoryItem[]>([]);
+  const pendingLead = useRef<UiAnomaly | null>(null); // 캠퍼스 버튼: IT관에 도착하면 이 이상으로 이동
+  const goLeadRef = useRef<((a: UiAnomaly) => void) | null>(null);
 
   // ---- 첫 화면 스크롤 서사: 캠퍼스(0) → IT관 하강(0.35) → 3/4 외관(0.7) → 대시보드(1). 캔버스는 고정, 스크롤 진행도가 카메라를 이끈다 ----
   const [campus, setCampus] = useState<CampusFile | null>(null);
@@ -111,7 +115,12 @@ export default function ItgwanApp() {
   const skip = () => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'smooth' });
   // 캠퍼스로 돌아가면 IT관은 외관 첫 구도로 되돌려 둔다(다시 내려왔을 때 이어지게)
   useEffect(() => {
-    if (free) return;
+    if (free) {
+      const a = pendingLead.current;
+      pendingLead.current = null;
+      if (a) goLeadRef.current?.(a);
+      return;
+    }
     setPlaying(false); setMode('exterior'); setExploded(false); setSelRoom(null); setSelFloor(null); setFocus({ kind: 'ext', view: 'front' });
   }, [free]);
   const pickCampus = (b: CampusBuilding) => { if (b.code === '102') skip(); };
@@ -130,7 +139,14 @@ export default function ItgwanApp() {
         if (j.anomalies?.length) {
           setSnapshot(true);
           // 첫 호출 실패는 대개 Lambda 콜드 스타트(약 9초) → 뒤에서 한 번 더 불러 성공하면 실시간 목록으로 바꾼다
-          fetchAnomalies().then((live) => { if (live?.length) { setApiAnoms(live); setSnapshot(false); } }).catch(() => {});
+          // 바로 다시 부르면 새 Lambda가 또 콜드 스타트한다 → 5·15·30초 뒤 최대 3번
+          (async () => {
+            for (const wait of [5000, 10000, 15000]) {
+              await new Promise((r) => setTimeout(r, wait));
+              const live = await fetchAnomalies().catch(() => null);
+              if (live?.length) { setApiAnoms(live); setSnapshot(false); return; }
+            }
+          })();
         }
         return j.anomalies ?? null;
       }).catch(() => null);
@@ -171,8 +187,9 @@ export default function ItgwanApp() {
       return apiAnoms.flatMap((a) => {
         const room = roomOf(String(a.room_id), a.floor);
         const extra = a.value - a.baseline;
-        const detail = `${a.story} · ${fmt(a.value)} kWh (기준 ${fmt(a.baseline)} kWh, 초과 +${fmt(extra)} kWh)`;
-        return room ? [{ key: `${a.room_id}-${a.month}`, room, rooms: [room], floor: a.floor, title: a.title, detail, extra, start: a.start, end: a.end }] : [];
+        const mo = `${Number(a.month.slice(5))}월`;
+        const detail = `${a.story} · ${mo} 전체 ${fmt(a.value)} kWh (기준 학기 최고 달 ${fmt(a.baseline)} kWh) · ${mo} 전체 초과 +${fmt(extra)} kWh`;
+        return room ? [{ key: `${a.room_id}-${a.month}`, room, rooms: [room], floor: a.floor, title: a.title, detail, extra, start: a.start, end: a.end, month: mo }] : [];
       });
     }
     return localAnoms.map((a) => ({
@@ -280,14 +297,38 @@ export default function ItgwanApp() {
     else if (a.start) await goDate(a.start, 14);
     pickRoom(a.room);
   };
+  goLeadRef.current = (a) => { void goAnomaly(a); };
+  const lead = anomalies[0];
+  const goLead = () => { if (!lead) return; pendingLead.current = lead; skip(); };
+
+  // 현장 확인 메모: 시설 담당자에게 그대로 붙여 넣을 텍스트(관측과 확인할 것을 분리, 원인은 단정하지 않음)
+  const copyMemo = (floorLabel: string, roomLabel: string, roomName: string, a?: UiAnomaly) => {
+    const lines = [
+      `[IT관 현장 확인 요청] ${roomLabel} ${roomName} (${floorLabel})`,
+      a?.month && a.start
+        ? `기간: 2026년 ${a.month} (대표 확인 주 ${fmtDay(a.start)}–${fmtDay(addDays(a.start, 6))})`
+        : `기간: ${curDate}`,
+      '근거: 1~10월 가상 데이터(팀 생성) 사후 분석',
+      `관측: ${a ? a.detail : `${curDate} 하루 ${fmt(dayTotal(usage, sel!.room.id, day), 1)} kWh`}`,
+      '확인할 것:',
+      '- 장비(PC·서버·실습 장비) 가동 기록',
+      '- 수업 외 사용 신청(방학 특강·연구) 여부',
+      '- 공조(냉난방)·조명 스케줄 설정',
+    ];
+    const text = lines.join('\n');
+    const done = () => { setCopied(true); setTimeout(() => setCopied(false), 2000); };
+    if (navigator.clipboard?.writeText) navigator.clipboard.writeText(text).then(done).catch(() => fallbackCopy(text, done));
+    else fallbackCopy(text, done);
+  };
 
   // ---- 질문: POST /ask → 답변 + focus(방·층·날짜)로 화면 이동. API가 안 되면 로컬 규칙 ----
   const ask = async (text: string) => {
     const s = text.trim();
     if (!s) return;
-    setQ(s); setAsking(true);
+    setQ(s); setAsking(true); setAi('asking');
     try {
       const res = (await api.ask(s, 'itgwan', hist.current)) as AskResponse & { focus?: AskFocus };
+      setAi('ok');
       hist.current = [...hist.current, { role: 'user' as const, content: s }, { role: 'assistant' as const, content: res.answer }].slice(-6);
       setAnswer(splitAnswer(res.answer || ''));
       const f = res.focus;
@@ -296,6 +337,7 @@ export default function ItgwanApp() {
       if (rid) pickRoom(rid);
       else if (f?.floor != null) pickFloor(f.floor);
     } catch {
+      setAi('fail');
       setAnswer({ ...splitAnswer(localAsk(s)), offline: true });
     } finally {
       setAsking(false);
@@ -336,7 +378,7 @@ export default function ItgwanApp() {
     return '예: "9층", "310", "이상", "가장 많이 쓰는 방"';
   };
 
-  const labels = weekAnoms.map((a) => ({ room: a.room, text: a.extra != null && a.extra > 0 ? `${a.title.split(' · ')[0]} · 초과 ${fmt(a.extra)} kWh` : a.title }));
+  const labels = weekAnoms.map((a) => ({ room: a.room, text: a.extra != null && a.extra > 0 ? `◆ ${a.title.split(' · ')[0]} · ${a.month ? `${a.month} 전체 ` : ''}초과 ${fmt(a.extra)} kWh` : a.title }));
   if (selRoom && !alertRooms.has(selRoom)) {
     const info = idx.get(selRoom)!;
     labels.push({ room: selRoom, text: `${info.room.label} ${info.room.name} · ${fmt(usage.rooms[selRoom]?.[hour] ?? 0, 1)} kW` });
@@ -358,7 +400,7 @@ export default function ItgwanApp() {
   return (
     <>
     <div className="itg-scrollspace" aria-hidden="true" />
-    <div className={`itg-root ${free ? 'free' : 'story'}`} ref={rootRef}>
+    <div className={`itg-root ${free ? 'free' : 'story'}${answer ? ' answering' : ''}`} ref={rootRef}>
       <div className="itg-canvas">
         {webgl ? (
           <Building3D floors={floors} usage={usage} hour={hour} norm={norm} exploded={exploded} shadows={shadows} bloom={bloom}
@@ -401,18 +443,20 @@ export default function ItgwanApp() {
       <aside className="itg-left">
         {/* 계측 텍스트 블록: 실제 값만(가짜 지표 없음) */}
         <section className="itg-card hud-sys">
-          <p>데이터 <b>가상(팀 생성)</b> · AI <b className={online ? 'ok' : 'warn'}>{online ? '연결됨' : snapshot ? '끊김 · 저장된 이상 목록' : '끊김'}</b></p>
-          <p>호실 <b>{floors.reduce((n, f) => n + f.rooms.filter((r) => r.id !== 'B1-MECH').length, 0)}개</b> · 선택 시각 <b>{ymd(now)} {String(hourOf(hour)).padStart(2, '0')}:00 ({DOW[dowOf(day)]})</b></p>
-          <p className="big"><span>선택 시각 전력</span><b>{fmt(nowKw)}</b><i>kW</i></p>
-          <p>선택일 사용량 <b>{fmt(todayKwh)} kWh</b> · 최대 <b>{hourOf(peak.k)}시 {fmt(peak.kw)} kW</b></p>
+          <p>데이터 <b>가상(팀 생성)</b> · {online ? <b>1~10월 사후 분석</b> : <b className="warn">화면 내장 가상 주</b>}</p>
+          <p>이상 목록 <b className={apiAnoms && !snapshot ? 'ok' : 'warn'}>{apiAnoms ? (snapshot ? '저장본' : '실시간') : '화면 계산'}</b>
+            {' · '}AI 질문 <b className={ai === 'ok' ? 'ok' : ai === 'fail' ? 'warn' : ''}>{{ idle: '대기', asking: '묻는 중', ok: '응답 성공', fail: '실패(로컬 답변)' }[ai]}</b></p>
+          <p>호실 <b>{floors.reduce((n, f) => n + f.rooms.filter((r) => r.id !== 'B1-MECH').length, 0)}개</b> · <b>{ymd(now)} ({DOW[dowOf(day)]})</b></p>
+          <p className="big"><span>{hourOf(hour)}–{hourOf(hour) + 1}시 평균 전력</span><b>{fmt(nowKw)}</b><i>kW</i></p>
+          <p>하루 합계 <b>{fmt(todayKwh)} kWh</b> · 최대 <b>{hourOf(peak.k)}시대 {fmt(peak.kw)} kW</b></p>
         </section>
         <section className="itg-card">
-          <h3>이상 {anomalies.length}건 <small>{apiAnoms ? (snapshot ? '학기 최고 달 대비 · 저장된 목록' : '학기 최고 달·같은 용도 대비') : '같은 유형 방 대비 (오프라인)'}</small></h3>
+          <h3>이상 후보 {anomalies.length}건 <small>{apiAnoms ? '1~10월 사후 분석 · 학기 최고 달·같은 용도 대비' : '같은 유형 방 대비 (화면 계산)'}</small></h3>
           <div className="itg-alerts">
             {anomalies.map((a) => (
               <button key={a.key} className={`itg-alert ${alertRooms.has(a.room) ? '' : 'off'}`} onClick={() => goAnomaly(a)}>
                 <i className="dot" />
-                <span><b>{a.title}</b><small>{a.detail}{a.start ? ` · ${fmtDay(a.start)}~${fmtDay(a.end!)}` : ''}</small></span>
+                <span><b>{a.title}</b><small>{a.detail}{a.start ? ` · 대표 확인 주 ${fmtDay(a.start)}–${fmtDay(addDays(a.start, 6))}` : ''}</small></span>
               </button>
             ))}
           </div>
@@ -424,9 +468,9 @@ export default function ItgwanApp() {
       </aside>
 
       <nav className="itg-floors" aria-label="층 선택">
-        <button className={selFloor === null ? 'on' : ''} onClick={() => pickFloor(null)}>전체</button>
+        <button className={selFloor === null ? 'on' : ''} aria-pressed={selFloor === null} onClick={() => pickFloor(null)}>전체</button>
         {[...floors].reverse().map((f) => (
-          <button key={f.level} className={selFloor === f.level ? 'on' : ''} onClick={() => pickFloor(f.level)}>
+          <button key={f.level} className={selFloor === f.level ? 'on' : ''} aria-pressed={selFloor === f.level} onClick={() => pickFloor(f.level)}>
             {f.label}{weekAnoms.some((a) => a.floor === f.level) && <i className="dot" />}
           </button>
         ))}
@@ -439,13 +483,18 @@ export default function ItgwanApp() {
             <button aria-label="닫기" onClick={() => { setSelRoom(null); setFocus(selFloor === null ? { kind: 'building' } : { kind: 'floor', level: selFloor }); }}>×</button>
           </div>
           <h2>{sel.room.label} {sel.room.name}</h2>
-          {selAnom && <p className="itg-warn">{selAnom.detail}</p>}
+          {/* 선택 날짜를 질문에 넣는다(날짜를 바꾼 뒤 물어도 그 날을 설명) */}
+          <button className="itg-why" onClick={() => ask(`IT관 ${sel.room.label}호 ${curDate} 왜 그래?`)} disabled={asking}>
+            {asking ? '조사 중…' : `${sel.room.label}호 원인 후보 조사`}
+          </button>
+          <button className="itg-memo" onClick={() => copyMemo(sel.label, sel.room.label, sel.room.name, selAnom)}>{copied ? '복사됨 ✓' : '현장 확인 메모 복사'}</button>
+          <p className="itg-post">1~10월 가상 데이터 사후 분석 · {fmtDay(curDate)} 기준</p>
+          {selAnom && <p className="itg-warn">{selAnom.detail}{selAnom.start ? ` · 대표 확인 주 ${fmtDay(selAnom.start)}–${fmtDay(addDays(selAnom.start, 6))}` : ''}</p>}
           {detail && detail.room_id === sel.room.label ? (
             <RoomDetail d={detail} hour={hourOf(hour)} />
           ) : (
             <LocalRoom usage={usage} floors={floors} id={sel.room.id} day={day} hour={hour} norm={norm} dow={DOW[dowOf(day)]} hideUsual={!!selAnom} />
           )}
-          <button className="itg-why" onClick={() => ask(`${sel.room.label}호 왜 그래?`)} disabled={asking}>이 방 왜 그래?</button>
         </aside>
       )}
 
@@ -468,8 +517,8 @@ export default function ItgwanApp() {
           <div className="itg-toggles">
             {webgl && (
               <span className="itg-seg" role="group" aria-label="보기">
-                <button className={mode === 'exterior' ? 'on' : ''} onClick={() => exterior('front')}>외관</button>
-                <button className={mode === 'interior' ? 'on' : ''} onClick={() => pickFloor(null)}>층별 내부</button>
+                <button className={mode === 'exterior' ? 'on' : ''} aria-pressed={mode === 'exterior'} onClick={() => exterior('front')}>외관</button>
+                <button className={mode === 'interior' ? 'on' : ''} aria-pressed={mode === 'interior'} onClick={() => pickFloor(null)}>층별 내부</button>
               </span>
             )}
             {/* 발표·점검용 부가 기능은 접어 둔다(주 조작 = 외관/층별·층·시간) */}
@@ -503,12 +552,11 @@ export default function ItgwanApp() {
 
       {/* 사용량 색 범례: 방별 kW, 0 ~ 색 기준값(상위 2% kW) + 이상 */}
       <div className="itg-legend hud-scale">
-        <i className="bar" style={{ background: `linear-gradient(90deg, ${heatColor(0)}, ${heatColor(0.33)}, ${heatColor(0.66)}, ${heatColor(1)}, ${C.alert}, #ffffff)` }} />
+        <i className="bar" style={{ background: heatGradient() }} />
         <div className="ticks">
-          {[0, 0.25, 0.5, 0.75, 1].map((t) => <span key={t} style={{ left: `${t * 80}%` }}>{fmt(norm * t, norm < 10 ? 1 : 0)}</span>)}
-          <span className="al" style={{ left: '90%' }}>이상</span>
+          {[0, 0.25, 0.5, 0.75, 1].map((t) => <span key={t} style={{ left: `${t * 100}%` }}>{fmt(norm * t, norm < 10 ? 1 : 0)}{t === 1 ? '+' : ''}</span>)}
         </div>
-        <small>호실별 전력 사용량 (kW)</small>
+        <div className="keys"><span className="k-al">◆ 이상 후보</span><span className="k-sel">□ 선택</span><small>호실별 전력 사용량 (kW, 시간 평균)</small></div>
       </div>
 
       {/* 방위계: 바깥 링은 회전, 안쪽 방위는 카메라 방위를 따라 돈다 */}
@@ -522,12 +570,23 @@ export default function ItgwanApp() {
       <div className="cmp-caption" aria-hidden={free}><span className="cmp-badge me">102</span><b>IT관</b></div>
       <p className="cmp-credit">{campus?.source ?? '© OpenStreetMap contributors · 건물 번호: 부산대학교 캠퍼스맵'}</p>
       {!free && <button className="cmp-skip" onClick={skip}>IT관으로 바로 가기</button>}
+      {!free && lead && (
+        <button className="cmp-cta" onClick={goLead}>
+          IT관 {idx.get(lead.room)?.room.label}호 · {(lead.title.split(' · ')[1] ?? '').replace(/\s*[+−-][\d,.]+%$/, '')} 초과 사용 조사
+        </button>
+      )}
     </div>
     </>
   );
 }
 
 const addHours = (d: Date, h: number) => new Date(d.getTime() + h * 3600e3);
+function fallbackCopy(text: string, done: () => void) {
+  const t = document.createElement('textarea');
+  t.value = text; t.style.position = 'fixed'; t.style.opacity = '0';
+  document.body.appendChild(t); t.select();
+  try { document.execCommand('copy'); done(); } finally { t.remove(); }
+}
 const fmtDay = (s: string) => (s ? `${Number(s.slice(5, 7))}/${Number(s.slice(8, 10))}` : '');
 const shortLabel = (s: string) => s.replace(/\s*\(.*\)\s*$/, '') + ' · 팀 생성';
 
@@ -536,7 +595,7 @@ function RoomDetail({ d, hour }: { d: TwinRoomDetail; hour: number }) {
   const s = d.summary;
   const m = d.month;
   const max = Math.max(1e-6, ...d.hourly.flatMap((x) => [x.kwh, x.usual_kwh]));
-  const X = (h: number) => 4 + h * (232 / 23);
+  const X = (h: number) => 30 + h * (206 / 23); // 왼쪽 26px = Y축 눈금
   const Y = (v: number) => 64 - (v / max) * 56;
   const line = (k: 'kwh' | 'usual_kwh') => d.hourly.map((x, i) => `${i ? 'L' : 'M'}${X(x.hour).toFixed(1)},${Y(x[k]).toFixed(1)}`).join('');
   const mMax = m ? Math.max(m.kwh, m.term_max_kwh, m.peers_median_kwh, 1e-6) : 1;
@@ -544,22 +603,28 @@ function RoomDetail({ d, hour }: { d: TwinRoomDetail; hour: number }) {
   return (
     <>
       <div className="itg-kpi4">
-        <div><span>하루 합계</span><b>{fmt(s.day_kwh, 1)}<i>kWh</i></b></div>
+        <div><span>하루 합계 ({fmtDay(d.date)})</span><b>{fmt(s.day_kwh, 1)}<i>kWh</i></b></div>
         <div><span>평소 대비</span><b className={(s.vs_usual_pct ?? 0) > 20 ? 'up' : ''}>{pctTxt(s.vs_usual_pct)}</b><small>평소 {fmt(s.usual_kwh, 1)} kWh</small></div>
-        {m && <div><span>이 달 vs 학기 최고 달</span><b className={m.vs_term_max_pct > 0 ? 'up' : ''}>{pctTxt(m.vs_term_max_pct)}</b><small>{mon(m.month)} vs {mon(m.term_max_month)}</small></div>}
+        {m && <div><span>{mon(m.month)} 전체 vs 학기 최고 달</span><b className={m.vs_term_max_pct > 0 ? 'up' : ''}>{pctTxt(m.vs_term_max_pct)}</b><small>{mon(m.month)} vs {mon(m.term_max_month)}</small></div>}
         <div><span>수업 시간</span><b>{fmt(s.class_hours ?? 0)}<i>시간</i></b><small>{[s.term, s.day_type].filter(Boolean).join(' · ')}{m ? ` · 이 달 ${fmt(m.class_hours)}시간` : ''}</small></div>
       </div>
       <svg className="itg-line" viewBox="0 0 240 70" role="img" aria-label="24시간 실제와 평소">
+        {[0, 0.5, 1].map((t) => (
+          <g key={t}>
+            <line x1={28} x2={238} y1={Y(max * t)} y2={Y(max * t)} stroke="#94A3B8" strokeOpacity={0.18} />
+            <text x={25} y={Y(max * t) + 3} textAnchor="end" fontSize={9} fill="#94A3B8">{fmt(max * t, max < 10 ? 1 : 0)}</text>
+          </g>
+        ))}
         <line x1={X(hour)} x2={X(hour)} y1={4} y2={66} stroke={C.mark} strokeOpacity={0.7} />
         <path d={line('usual_kwh')} fill="none" stroke={C.accent} strokeOpacity={0.4} strokeWidth={1.2} strokeDasharray="3 3" />
         <path d={line('kwh')} fill="none" stroke={C.accent} strokeWidth={1.6} />
       </svg>
-      <div className="itg-bars-x"><span>0시</span><span>6</span><span>12</span><span>18</span><span>23시</span></div>
-      <div className="itg-line-key"><i className="solid" />실제 <i className="dash" />평소(같은 요일·시각 평균)</div>
+      <div className="itg-bars-x" style={{ paddingLeft: '12.5%' }}><span>0시</span><span>6</span><span>12</span><span>18</span><span>23시</span></div>
+      <div className="itg-line-key"><i className="solid" />실제 <i className="dash" />평소(같은 요일·시각 평균) · 단위 kWh/시간</div>
       {m && (
         <div className="itg-month">
           {[
-            { k: `이 달 (${mon(m.month)})`, v: m.kwh, hot: true },
+            { k: `${mon(m.month)} 전체`, v: m.kwh, hot: true },
             { k: `학기 최고 달 (${mon(m.term_max_month)})`, v: m.term_max_kwh },
             { k: `같은 용도 중앙값${m.peers_use ? ` (${m.peers_use} ${m.peers_n ?? ''}곳)` : ''}`, v: m.peers_median_kwh },
           ].map((r) => (
