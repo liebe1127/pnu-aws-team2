@@ -1,4 +1,4 @@
-import type { AskContext, AskResponse, Dashboard, DatasetInfo, HistoryItem, MetaResponse } from './types';
+import type { AskContext, AskResponse, CampusSeries, Dashboard, DatasetInfo, HistoryItem, MetaResponse } from './types';
 import * as mock from '@/mock/data';
 import { currentDataset, withDatasetQuery } from './dataset';
 import { setProfile } from './terms';
@@ -47,6 +47,12 @@ export async function getMeta(): Promise<MetaResponse> {
   const m = MOCK ? mock.metaFor(currentDataset()) : await call<MetaResponse>('/meta');
   setProfile(m.profile); // 백엔드가 profile을 아직 안 주면 기본(부산대) 용어 그대로
   return m;
+}
+
+/** 캠퍼스 지도 시간 막대(건물 × 월·주·일 예상 대비 %). mock 에는 없다 */
+export async function getCampusSeries(meter: string, unit: CampusSeries['unit']): Promise<CampusSeries> {
+  if (MOCK) throw new Error('mock 모드에는 기간별 지도 데이터가 없습니다');
+  return call<CampusSeries>(`/campus/series?meter=${encodeURIComponent(meter)}&unit=${unit}`);
 }
 
 /** 현장 목록(2개 이상이면 상단에 선택). 백엔드가 아직 지원하지 않으면 현재 것 하나 */

@@ -8,7 +8,7 @@ import AnswerCard, { type Entry } from '@/components/AnswerCard';
 import { fmt } from '@/components/Widget';
 import { pctColor } from '@/lib/campus-status';
 import * as api from '@/lib/api';
-import type { AskResponse, HistoryItem, MetaResponse } from '@/lib/types';
+import type { AskResponse, CampusSeries, HistoryItem, MetaResponse } from '@/lib/types';
 import './v2.css';
 
 const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
@@ -172,12 +172,73 @@ export default function V2Page() {
   const mMap = useMemo(() => (meter === 'electricity' ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map'), [meter, brief, otherBriefs]);
   // 방별 데이터는 전기뿐(가스는 건물 단위만): 다른 미터를 보다가 3D 자세히 보기를 열면 알린다
   useEffect(() => { if (detail && meter !== 'electricity') say(`방별 ${meterLabel(meter)} 데이터는 없어 전기로 보여요`, true); }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
-  const mRows = useMemo(() => (mMap?.data ?? []) as Row[], [mMap]); // 지도 색도 이 미터 값(배열이 매번 바뀌면 지도가 다시 만들어진다)
-  const mMonth = mMap?.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
+  const briefRows = useMemo(() => (mMap?.data ?? []) as Row[], [mMap]);
+  const briefMonth = mMap?.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
+  const briefStart = mMap?.title.match(/(\d{4}-\d{2}-\d{2})\s*~/)?.[1];
+
+  // 시간 막대: 기간(월·주·일)을 끌면 지도 색·건물 분석이 그 기간 값으로 바뀐다. 끄면(i = null) 브리핑 기간
+  const [unit, setUnit] = useState<CampusSeries['unit']>('month');
+  const [ti, setTi] = useState<number | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const [series, setSeries] = useState<Record<string, CampusSeries>>({});
+  const sKey = `${meter}:${unit}`;
+  const ser = series[sKey];
+  useEffect(() => {
+    if (series[sKey]) return;
+    api.getCampusSeries(meter, unit).then((s) => setSeries((o) => ({ ...o, [sKey]: s }))).catch(() => {});
+  }, [sKey]); // eslint-disable-line react-hooks/exhaustive-deps
+  const nPer = ser?.periods.length ?? 0;
+  // 막대를 안 건드렸을 때 손잡이 = 브리핑 기간이 들어 있는 칸
+  const briefIdx = useMemo(() => {
+    if (!ser || !briefStart) return nPer - 1;
+    const k = ser.periods.findIndex((p) => p.start <= briefStart && briefStart <= p.end);
+    return k < 0 ? nPer - 1 : k;
+  }, [ser, briefStart, nPer]);
+  const cur = ti === null ? briefIdx : Math.min(ti, nPer - 1);
+  const changeUnit = (u: CampusSeries['unit']) => {
+    // 단위를 바꿔도 같은 날짜 근처를 보게: 지금 칸의 시작일로 새 단위 칸을 찾는다(데이터가 오면 아래 효과가 맞춘다)
+    pendingStart.current = ser?.periods[cur]?.start ?? null;
+    setUnit(u);
+  };
+  const pendingStart = useRef<string | null>(null);
+  useEffect(() => {
+    if (!ser || !pendingStart.current || ti === null) return;
+    const d = pendingStart.current; pendingStart.current = null;
+    const k = ser.periods.findIndex((p) => p.start <= d && d <= p.end);
+    setTi(k < 0 ? 0 : k);
+  }, [ser]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!playing || !nPer) return;
+    const t = setInterval(() => setTi((v) => { const n = (v ?? briefIdx) + 1; if (n >= nPer) { setPlaying(false); return nPer - 1; } return n; }),
+      unit === 'day' ? 160 : unit === 'week' ? 420 : 900);
+    return () => clearInterval(t);
+  }, [playing, nPer, unit, briefIdx]);
+  const nameByCode = useMemo(() => new Map(buildings.map((b) => [codeOf(b), String(b.name)])), [buildings]);
+  const tlRows = useMemo(() => {
+    if (ti === null || !ser) return null;
+    const i = Math.min(ti, ser.periods.length - 1), base = ser.baseline_pct[i] ?? 0;
+    return Object.entries(ser.pct).map(([code, a]) => {
+      const v = a[i], rel = v == null ? null : Math.round((v - base) * 10) / 10;
+      return { building_code: code, name: nameByCode.get(code) ?? code, value: v, rel, level: rel != null && rel >= ALERT_PP ? 'warn' : 'normal',
+        cluster: briefRows.find((r) => String(r.building_code) === code)?.cluster } as Row;
+    });
+  }, [ti, ser, nameByCode, briefRows]);
+  const DOW = ['일', '월', '화', '수', '목', '금', '토'];
+  const perLabel = (k: number, long = false) => {
+    const p = ser?.periods[k];
+    if (!p) return '';
+    const [s, e] = [new Date(p.start + 'T00:00'), new Date(p.end + 'T00:00')];
+    if (unit === 'month') return `${s.getMonth() + 1}월`;
+    if (unit === 'day') return long ? `${s.getMonth() + 1}월 ${s.getDate()}일` : `${s.getMonth() + 1}/${s.getDate()}(${DOW[s.getDay()]})`;
+    return long ? `${s.getMonth() + 1}월 ${s.getDate()}일~${e.getMonth() === s.getMonth() ? '' : `${e.getMonth() + 1}월 `}${e.getDate()}일` : `${s.getMonth() + 1}/${s.getDate()}~${e.getMonth() + 1}/${e.getDate()}`;
+  };
+  const mRows = tlRows ?? briefRows; // 지도 색도 이 값(배열이 매번 바뀌면 지도가 다시 만들어진다)
+  const mMonth = tlRows ? null : briefMonth;
+  const perText = tlRows ? perLabel(cur) : briefMonth ? `${Number(briefMonth)}월` : '';
   const sel = picked ? mRows.find((r) => String(r.name) === picked) : undefined;
   const selCode = String(sel?.building_code ?? rows.find((r) => String(r.name) === picked)?.building_code ?? candidates.find((c) => c.name === picked)?.code ?? '');
   const selMeta = buildings.find((b) => codeOf(b) === selCode);
-  const selCand = meter === 'electricity' ? candidates.find((c) => c.code === selCode) : undefined;
+  const selCand = meter === 'electricity' && !tlRows ? candidates.find((c) => c.code === selCode) : undefined;
   const selPct = num(sel?.value);
   const selRel = num(sel?.rel);
   const total = rows.length || buildings.length;
@@ -198,7 +259,9 @@ export default function V2Page() {
     const b = byNo[ci < 0 ? (k > 0 ? 0 : byNo.length - 1) : (ci + k + byNo.length) % byNo.length];
     goTo(String(b.name), codeOf(b));
   };
-  const whyQ = (name: string) => meter !== 'electricity'
+  const whyQ = (name: string) => tlRows
+    ? `${name} ${perLabel(cur, true)}${meter !== 'electricity' ? ` ${meterLabel(meter)}` : ''} 왜 많이 썼어?`
+    : meter !== 'electricity'
     ? `${name}${mMonth ? ` ${Number(mMonth)}월` : ''} ${meterLabel(meter)} 왜 많이 썼어?`
     : candidates.find((c) => c.name === name)?.q || `${name}${leadMonth ? ` ${Number(leadMonth.slice(5))}월` : ''} 왜 많이 썼어?`;
 
@@ -286,7 +349,7 @@ export default function V2Page() {
               {meta!.meters!.map((m) => <button key={m} role="radio" aria-checked={meter === m} className={meter === m ? 'on' : ''} onClick={() => setMeter(m)}>{meterLabel(m)}</button>)}
             </span>
           )}
-          <small>{mMonth ? `${Number(mMonth)}월 · ` : ''}{meterInfo(meter)?.reliability === 'reference' ? '참고용' : '가상 데이터'}</small></>} min={mins.includes('b')} onMin={toggleMin}>
+          <small>{perText ? `${perText} · ` : ''}{meterInfo(meter)?.reliability === 'reference' ? '참고용' : tlRows ? '가상' : '가상 데이터'}</small></>} min={mins.includes('b')} onMin={toggleMin}>
           {!picked ? <p className="v2-empty">지도에서 건물을 고르세요</p> : (
             <>
               <div className="v2-stat">
@@ -328,13 +391,33 @@ export default function V2Page() {
           {monthly.length > 0 && (
             <div className="v2-months" aria-label="캠퍼스 월별 전기 사용량(MWh)">
               <small>월별 전기 · 합계 {fmt(Math.round(monthly.reduce((a, m) => a + m.kwh, 0) / 1000))} MWh</small>
-              <div>{monthly.map((m) => <i key={m.month} className={m.month === leadMonth ? 'on' : ''} title={`${Number(m.month.slice(5))}월 ${fmt(Math.round(m.kwh / 1000))} MWh`}><b style={{ height: `${(m.kwh / mMax) * 100}%` }} /><span>{Number(m.month.slice(5))}</span></i>)}</div>
+              <div>{monthly.map((m) => <i key={m.month} className={m.month === (tlRows ? ser?.periods[cur]?.start.slice(0, 7) : leadMonth) ? 'on' : ''} title={`${Number(m.month.slice(5))}월 ${fmt(Math.round(m.kwh / 1000))} MWh · 누르면 지도를 이 달로`}
+                onClick={() => { setPlaying(false); setUnit('month'); const k = series[`${meter}:month`]?.periods.findIndex((p) => p.start.startsWith(m.month)); setTi(k != null && k >= 0 ? k : Number(m.month.slice(5)) - 1); }}><b style={{ height: `${(m.kwh / mMax) * 100}%` }} /><span>{Number(m.month.slice(5))}</span></i>)}</div>
             </div>
           )}
         </Card>
       </aside>
 
       {/* 오른쪽: AI 분석 대화창(지도의 조작 버튼 막대는 이 창 바로 아래에 놓인다) */}
+      {/* 시간 막대: 지도 아래 가운데. 단위(월·주·일) · 재생 · 끌기. '브리핑'을 누르면 브리핑 기간으로 돌아간다 */}
+      {nPer > 0 && (
+        <div className={`v2-time${ti === null ? ' idle' : ''}`} role="group" aria-label="지도 기간">
+          <span className="v2-seg" role="radiogroup" aria-label="기간 단위">
+            {(['month', 'week', 'day'] as const).map((u) => (
+              <button key={u} role="radio" aria-checked={unit === u} className={unit === u ? 'on' : ''} onClick={() => changeUnit(u)}>{{ month: '월', week: '주', day: '일' }[u]}</button>
+            ))}
+          </span>
+          <button className="v2-play" onClick={() => { if (!playing && cur >= nPer - 1) setTi(0); else if (ti === null) setTi(cur); setPlaying((p) => !p); }}
+            aria-label={playing ? '멈춤' : '재생'} title={playing ? '멈춤' : '처음부터 차례로 보기'}>{playing ? '❚❚' : '▶'}</button>
+          <b className="v2-time-label">{perLabel(cur)}</b>
+          <input type="range" min={0} max={nPer - 1} value={cur} aria-label="기간" aria-valuetext={perLabel(cur, true)}
+            onChange={(e) => { setPlaying(false); setTi(Number(e.target.value)); }} />
+          {ti === null
+            ? <small className="v2-time-note">브리핑 기간</small>
+            : <button className="v2-time-reset" onClick={() => { setPlaying(false); setTi(null); setUnit('month'); }} title="브리핑 기간으로 돌아가기">브리핑 ↺</button>}
+        </div>
+      )}
+
       <aside className="v2-chat" aria-label="AI 분석">
         <header><b>AI 분석</b><small>질문하면 데이터로 답해요</small></header>
         <div className="v2-chat-log" ref={log} aria-live="polite">

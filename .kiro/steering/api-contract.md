@@ -62,6 +62,17 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 - 브리핑의 `bar`(`y: "excess_kwh"`) 행: `{"label": 건물명, "code": building_code, "month": "2026-05", "excess_kwh": 97605}`. 프론트가 이 행으로 후보 버튼을 만든다.
 - 브리핑에는 `campus_map` 위젯 하나를 넣는다 (건물 64개 전체).
 
+## GET /campus/series?meter=&unit=month|week|day (2026-11-21)
+캠퍼스 지도 시간 막대용. LLM 없음, 서버 메모리 캐시. 기본 = 기준 미터(전기), month.
+```json
+{"meter": "electricity", "label": "전기", "unit": "month", "today": "2026-10-31",
+ "periods": [{"start": "2026-01-01", "end": "2026-01-31"}],
+ "baseline_pct": [9.2],
+ "pct": {"405": [3.1]}}
+```
+- `pct[code][i]` = 그 기간 건물 예상 대비 % (없으면 null), `baseline_pct[i]` = 그 기간 건물 중앙값. 판정·색은 `pct − baseline` (%p, campus_map `rel` 과 같은 기준)
+- 크기: month ≈ 4 KB, week ≈ 20 KB, day ≈ 140 KB (64개 건물, 10개월). `unit` 이 셋 중 아니면 400
+
 ## GET /meta
 부산대 장전캠퍼스 기준 (BDG2 `site`·`sites` 없음, 미터는 전기 하나. 가스·수도가 오면 `meters`에 추가).
 ```json
