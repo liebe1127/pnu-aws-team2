@@ -20,11 +20,26 @@ const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 type Row = { building_code?: unknown; name?: unknown; value?: unknown; rel?: unknown; level?: unknown; cluster?: unknown };
 type Meta = MetaResponse & { campus_monthly?: { month: string; kwh: number }[] };
 type BMeta = { building_code?: string; building_id?: string; name?: string; use?: string; sqm?: number; floors_above?: number | null };
-type Accent = 'auto' | 'sky';
-const ACCENTS: { id: Accent; label: string; color?: string }[] = [
-  { id: 'auto', label: '기본 (다크 라임 · 라이트 연보라)' },
-  { id: 'sky', label: '하늘색', color: '#0ea5e9' },
-];
+/** 로고: 하늘색 건전지 + 흰 십자(건강한 전기 지키미). 테마와 관계없이 하늘색 */
+function BatteryLogo() {
+  return (
+    <svg className="v2-logo" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
+      <defs><linearGradient id="v2-bat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#38bdf8" /><stop offset="1" stopColor="#0284c7" /></linearGradient></defs>
+      <rect x="12" y="2.5" width="8" height="3.5" rx="1.2" fill="#0ea5e9" />
+      <rect x="6.5" y="5.5" width="19" height="24" rx="5" fill="url(#v2-bat)" />
+      <rect x="9" y="8" width="14" height="19" rx="3" fill="#ffffff" opacity="0.18" />
+      <path d="M14.4 11.5h3.2v4.1h4.1v3.2h-4.1v4.1h-3.2v-4.1h-4.1v-3.2h4.1z" fill="#ffffff" />
+    </svg>
+  );
+}
+
+/** 브라우저 음성 인식(Web Speech API, 타입 정의가 없어 필요한 만큼만) */
+interface SpeechRec {
+  lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number;
+  onresult: ((ev: { results: ArrayLike<ArrayLike<{ transcript: string }> & { isFinal: boolean }> }) => void) | null;
+  onerror: ((ev: { error: string }) => void) | null; onend: (() => void) | null;
+  start: () => void; stop: () => void;
+}
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const pct = (v: number | null) => (v === null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
 const codeOf = (b: BMeta) => String(b.building_code ?? b.building_id ?? '');
@@ -68,10 +83,6 @@ export default function V2Page() {
     try { localStorage.setItem('v2.theme', mode); } catch { /* 저장 불가 */ }
     return () => { if (prev) el.dataset.theme = prev; dispatchEvent(new Event('themechange')); };
   }, [mode]);
-  // 색: 기본(다크=라임, 라이트=연보라) 또는 하늘색
-  const [accent, setAccent] = useState<Accent>('auto');
-  useEffect(() => { try { const a = localStorage.getItem('v2.accent') as Accent | null; if (a && ACCENTS.some((x) => x.id === a)) setAccent(a); } catch { /* 저장 불가 */ } }, []);
-  const pickAccent = (a: Accent) => { setAccent(a); try { localStorage.setItem('v2.accent', a); } catch { /* 저장 불가 */ } };
   // 패널 최소화: 카드 id 묶음(헤더만 남김). 이 화면에만 저장
   const [mins, setMins] = useState<string[]>([]);
   useEffect(() => { try { setMins(JSON.parse(localStorage.getItem('v2.min') || '[]')); } catch { /* 저장 불가 */ } }, []);
@@ -81,6 +92,24 @@ export default function V2Page() {
     return n;
   }), []);
 
+  // AI 분석 창 크기: 아래는 지도 조작 막대 위에 붙고, 위쪽 손잡이를 끌어 높이를 줄이거나 늘린다(두 번 누르면 원래대로). 최소화 = 머리글만
+  const aiMin = mins.includes('ai');
+  const chatRef = useRef<HTMLElement>(null);
+  const [chatH, setChatH] = useState<number | null>(null);
+  const clampH = (h: number) => Math.round(Math.max(180, Math.min(h, (typeof window === 'undefined' ? 900 : window.innerHeight) - 140)));
+  useEffect(() => { try { const v = Number(localStorage.getItem('v2.chatH')); if (v > 0) setChatH(v); } catch { /* 저장 불가 */ } }, []);
+  const saveChatH = (h: number | null) => { setChatH(h); try { if (h) localStorage.setItem('v2.chatH', String(h)); else localStorage.removeItem('v2.chatH'); } catch { /* 저장 불가 */ } };
+  const startResize = (e: React.PointerEvent) => {
+    const el = chatRef.current;
+    if (!el) return;
+    e.preventDefault();
+    const y0 = e.clientY, h0 = el.getBoundingClientRect().height;
+    let last = h0;
+    const move = (ev: PointerEvent) => { last = clampH(h0 + (y0 - ev.clientY)); setChatH(last); };
+    const up = () => { removeEventListener('pointermove', move); removeEventListener('pointerup', up); saveChatH(last); document.body.style.cursor = ''; };
+    document.body.style.cursor = 'ns-resize';
+    addEventListener('pointermove', move); addEventListener('pointerup', up);
+  };
   // AI 분석(오른쪽 대화창): /ask (배포 = Bedrock). 처리 중이면 새 질문을 받지 않고 알린다.
   // 지도 안 IT관 3D를 열어 둔 동안은 context로 IT관(102)을 보낸다(질문에 건물이 없을 때만 IT관으로 해석, api-contract)
   const runAsk = useCallback(async (q: string) => {
@@ -225,8 +254,46 @@ export default function V2Page() {
     .filter((v, i, a) => a.indexOf(v) === i && !chat.some((e) => e.question === v)).slice(0, 3);
   const submit = () => { if (input.trim()) { void runAsk(input); setInput(''); } };
 
+  // 질문 고르기: 주제별 예시(배포 전 로컬에서 의도대로 답이 나오는 문장만). 건물 이름은 지금 고른 건물
+  const [topic, setTopic] = useState<string>('추천');
+  const bName = picked ?? candidates[0]?.name ?? '';
+  const TOPICS: Record<string, string[]> = {
+    추천: sugg,
+    원인: bName ? [whyQ(bName), `${bName} 새벽·주말 사용이 늘었어?`, '지난주 이상한 건물 있어?'] : ['지난주 이상한 건물 있어?'],
+    비교: bName ? [`${bName} 비슷한 건물이랑 비교해 줘`, '면적당 전기 사용량 Top 5 건물'] : ['면적당 전기 사용량 Top 5 건물'],
+    순위: ['최근 달 전기 사용량 Top 5 건물', '면적당 전기 사용량 Top 5 건물', '지난주 이상한 건물 있어?'],
+    추이: bName ? [`${bName} 최근 4주 전기 추이는?`, '캠퍼스 월별 전기 추이는?'] : ['캠퍼스 월별 전기 추이는?'],
+    절약: bName ? [`${bName} 어디서 아낄 수 있어?`, `${bName} 어떻게 해야 해?`] : [],
+    IT관: ['IT관에서 가장 많이 쓰는 방은?', '310호 8월 왜 많이 썼어?'],
+    데이터: ['데이터 통합 현황'],
+  };
+  const chips = (TOPICS[topic] ?? sugg).filter((v, i, a) => v && a.indexOf(v) === i);
+
+  // 음성 질문: 브라우저 음성 인식(한국어). 말이 끝나면 그 문장으로 바로 묻는다. 지원 안 하는 브라우저면 안내
+  const [listening, setListening] = useState(false);
+  const recRef = useRef<{ stop: () => void } | null>(null);
+  const toggleVoice = () => {
+    if (listening) { recRef.current?.stop(); return; }
+    const W = window as unknown as { SpeechRecognition?: new () => SpeechRec; webkitSpeechRecognition?: new () => SpeechRec };
+    const SR = W.SpeechRecognition ?? W.webkitSpeechRecognition;
+    if (!SR) { say('이 브라우저는 음성 입력을 지원하지 않아요 (크롬·엣지·사파리에서 돼요)'); return; }
+    if (busy) { say('지금 분석 중이에요. 끝나면 다시 말해 주세요'); return; }
+    const rec = new SR();
+    rec.lang = 'ko-KR'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;
+    let finalText = '';
+    rec.onresult = (ev) => {
+      let text = '';
+      for (let i = 0; i < ev.results.length; i++) { text += ev.results[i][0].transcript; if (ev.results[i].isFinal) finalText = text; }
+      setInput(text);
+    };
+    rec.onerror = (ev) => { say(ev.error === 'not-allowed' || ev.error === 'service-not-allowed' ? '마이크 사용을 허용해 주세요 (주소창 왼쪽 자물쇠 → 마이크)' : ev.error === 'no-speech' ? '말소리가 들리지 않았어요. 다시 눌러 말해 주세요' : `음성 인식 오류: ${ev.error}`); };
+    rec.onend = () => { setListening(false); recRef.current = null; const q = finalText.trim(); if (q) { setInput(''); void runAsk(q); } };
+    recRef.current = rec; setListening(true); rec.start();
+  };
+  useEffect(() => () => recRef.current?.stop(), []);
+
   return (
-    <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
+    <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent="sky">
       <div className="v2-map">
         <CampusMapPane rows={(mRows.length ? mRows : rows) as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }}
           bare onStep={step} onDetail={setDetail} focus={focusReq} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
@@ -235,7 +302,7 @@ export default function V2Page() {
 
       {/* 상단 */}
       <header className="v2-nav">
-        <a className="v2-brand" href={`${BASE_PATH}/v2/`}><i aria-hidden="true">⚡</i>캠퍼스 에너지</a>
+        <a className="v2-brand" href={`${BASE_PATH}/v2/`} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo />건전지<small>건강한 전기 지키미</small></a>
         <span className="v2-spacer" />
         {/* 알림: 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
         <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
@@ -265,12 +332,6 @@ export default function V2Page() {
           onClick={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}>
           <span className="ico moon" aria-hidden="true">☾</span><span className="ico sun" aria-hidden="true">☀</span><i aria-hidden="true" />
         </button>
-        <div className="v2-colors" role="radiogroup" aria-label="색">
-          {ACCENTS.map((a) => (
-            <button key={a.id} role="radio" aria-checked={accent === a.id} className={`dot ${a.id}${accent === a.id ? ' on' : ''}`} title={a.label} aria-label={a.label}
-              onClick={() => pickAccent(a.id)} style={a.color ? { background: a.color } : undefined} />
-          ))}
-        </div>
       </header>
 
       {/* 제목 + 건물 번호 */}
@@ -335,8 +396,16 @@ export default function V2Page() {
       </aside>
 
       {/* 오른쪽: AI 분석 대화창(지도의 조작 버튼 막대는 이 창 바로 아래에 놓인다) */}
-      <aside className="v2-chat" aria-label="AI 분석">
-        <header><b>AI 분석</b><small>질문하면 데이터로 답해요</small></header>
+      <aside className={`v2-chat${aiMin ? ' min' : ''}`} aria-label="AI 분석" style={!aiMin && chatH ? { top: 'auto', height: chatH } : undefined} ref={chatRef}>
+        {!aiMin && (
+          <div className="v2-grip" role="separator" aria-orientation="horizontal" aria-label="AI 분석 창 높이 조절 (위아래로 끌기, 화살표 키)" tabIndex={0}
+            onPointerDown={startResize} onDoubleClick={() => saveChatH(null)}
+            onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const cur = chatRef.current?.getBoundingClientRect().height ?? 400; saveChatH(clampH(cur + (e.key === 'ArrowUp' ? 40 : -40))); } }} />
+        )}
+        <header><b>AI 분석</b><small>질문하면 데이터로 답해요</small>
+          <button className="v2-minbtn" onClick={() => toggleMin('ai')} aria-expanded={!aiMin} aria-label={aiMin ? '펼치기' : '최소화'} title={aiMin ? '펼치기' : '최소화'}>{aiMin ? '+' : '−'}</button>
+        </header>
+        {!aiMin && <>
         <div className="v2-chat-log" ref={log} aria-live="polite">
           {!chat.length && !busy && <p className="v2-empty">건물 이상·원인·비교·대책을 물어보세요.{detail ? ' 지금은 IT관 기준으로 답해요.' : ''}</p>}
           {chat.map((e) => (
@@ -347,12 +416,21 @@ export default function V2Page() {
           ))}
           {busy && <div className="v2-msg"><p className="q">{busy}</p><p className="v2-wait" role="status">분석 중… (보통 10~30초)</p></div>}
         </div>
-        {sugg.length > 0 && <div className="v2-sugg">{sugg.map((q) => <button key={q} onClick={() => void runAsk(q)} disabled={!!busy}>{q}</button>)}</div>}
+        <div className="v2-topics" role="tablist" aria-label="질문 주제">
+          {Object.keys(TOPICS).filter((k) => !detail || k === '추천' || k === 'IT관').map((k) => (
+            <button key={k} role="tab" aria-selected={topic === k} className={topic === k ? 'on' : ''} onClick={() => setTopic(k)}>{k}</button>
+          ))}
+        </div>
+        {chips.length > 0 && <div className="v2-sugg">{chips.map((q) => <button key={q} onClick={() => void runAsk(q)} disabled={!!busy} title={q}>{q}</button>)}</div>}
         <form className="v2-ask" onSubmit={(e) => { e.preventDefault(); submit(); }}>
-          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={busy ? '분석 중이에요…' : '질문하기 (예: 5월에 왜 많이 썼어?)'} aria-label="질문"
+          <button type="button" className={`v2-mic${listening ? ' on' : ''}`} onClick={toggleVoice} aria-pressed={listening} aria-label={listening ? '음성 입력 멈추기' : '음성으로 질문하기'} title={listening ? '듣는 중… (누르면 멈춤)' : '음성으로 질문하기'}>
+            <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z" /></svg>
+          </button>
+          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={listening ? '듣는 중… 말씀하세요' : busy ? '분석 중이에요…' : '질문하기 (예: 5월에 왜 많이 썼어?)'} aria-label="질문"
             onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} />
           <button type="submit" disabled={!input.trim()} aria-label="보내기">↑</button>
         </form>
+        </>}
       </aside>
       {toast && <div className={`toast ${toast.ok ? 'ok' : ''}`} role="status">{toast.text}</div>}
     </div>
