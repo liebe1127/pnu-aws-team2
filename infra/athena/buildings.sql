@@ -1,6 +1,7 @@
 CREATE EXTERNAL TABLE IF NOT EXISTS buildings (
   building_id      string,
   name             string,
+  site_id          string,
   use              string,
   sqm              double,
   weekend_ratio    double,

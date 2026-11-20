@@ -9,12 +9,16 @@ fileMatchPattern: ["data_prep/**/*", "backend/**/*.py", "prompts/**/*"]
 Athena 업로드용 변환·DDL 생성: `python data_prep/export_athena.py` → `data/athena/<테이블>/`, `infra/athena/<테이블>.sql`.
 SQL은 Athena(Trino)·DuckDB 공통 문법만: `USING` 대신 `ON`, `ANY_VALUE` 대신 `MAX`, 요일은 `EXTRACT(DOW FROM ts)`(월~금 = 1~5).
 
-## 캠퍼스 (BDG2 Bull site Education 63개, 2016~2017, 기준일 = data/meta.json today)
+## 캠퍼스 (BDG2 Education 591개 · site 15개, 2016~2017, 기준일 = data/meta.json today)
+
+생성: `python data_prep/build.py --bdg2 <BDG2 저장소>/data` (cleaned 미터 사용, 약 1분).
+단위가 kWh가 아닌 건물×미터(시간당 1 kWh/m² 초과가 절반 이상: 냉수 23·온수 19·가스 3)와 0 근처만 찍힌 멈춘 계량기는 뺀다. 날씨·공휴일(US/GB/IE)은 site별.
+
 | 테이블 | 단위 | 주요 열 |
 |---|---|---|
-| `energy_hourly` | 건물×미터×시간 | building_id, ts, meter(electricity/steam/chilledwater), value, is_outlier, air_temp |
+| `energy_hourly` | 건물×미터×시간 | building_id, ts, meter(electricity/steam/chilledwater/hotwater/gas), value, is_outlier, air_temp |
 | `energy_daily` | 건물×미터×일 | building_id, meter, date, kwh, expected_kwh, residual, residual_z, avg_temp, hdd, cdd, is_weekend, is_holiday, is_break, temp_part |
-| `buildings` | 건물 | building_id, name, use, sqm, cluster, weekend_ratio, night_ratio, cool_sens, heat_sens, elec_kwh_2017, kwh_per_sqm_2017, base_load_kw, x_pct, y_pct |
+| `buildings` | 건물 | building_id, name, site_id, use, sqm, cluster, weekend_ratio, night_ratio, cool_sens, heat_sens, elec_kwh_2017, kwh_per_sqm_2017, base_load_kw, x_pct, y_pct |
 | `load_shape` | 건물 | building_id, h00..h23 (평일 24시간 모양, 평균 1) |
 | `model_coefs` | 건물×미터 | 기대 사용량 회귀 계수 |
 
