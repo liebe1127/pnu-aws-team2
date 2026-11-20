@@ -1,4 +1,4 @@
-"""부산대 장전캠퍼스 2026-01~10 월별 가상 전력 데이터 생성 (spec: .kiro/specs/pnu-synthetic-data).
+"""부산대 장전캠퍼스 2026-01~10 월·일·시간 가상 전력 데이터 생성 (spec: .kiro/specs/pnu-synthetic-data).
 
 입력 (--src, 저장소 밖 자료 폴더):
     csv/부산대_장전캠_건물목록.csv          건물 64개 + 연면적 (부산대 시설과 건물현황)
@@ -8,6 +8,7 @@
     floorplan/IT관_층별도면.json
     python data_prep/build_pnu.py --src "../data"
 출력: data/pnu/*.csv·parquet + meta_pnu.json + anomalies.json, 짝 표는 <src>/csv/부산대_전남대_짝표.csv 에도 저장
+일·시간 단위는 월 값을 나눈 것 (build_pnu_time.py, 24시간 모양은 <src>/csv/BDG2_교육건물_24시간모양.csv)
 
 건물 월 사용량 E(b,m) = k(b) × C(b,m) × A(묶음,m) × T(m)   (design.md 3.1)
 IT관 방 월 사용량 = 상시(서버 고정 + 용도별 면적) + 활동(수업 시간 × 면적), 매월 방 합계 = IT관 값 (design.md 3.2)
@@ -24,6 +25,8 @@ from pathlib import Path
 import holidays
 import numpy as np
 import pandas as pd
+
+from build_pnu_time import split_time, validate_time
 
 ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "pnu"
@@ -82,7 +85,7 @@ IT_FLOORS = 11  # 지하 1 + 지상 10
 FIXED_KW = {"105": 25.0, "102": 3.0}  # 서버실, MDF실 상시 kW
 USE_INTENSITY = {"연구실": 2.0, "실습실": 1.5, "설비": 1.0, "교수연구실": 1.0, "사무실": 1.0, "공용": 0.8,
                  "강의실": 0.4, "세미나실": 0.4, "화장실": 0.3, "코어": 0.3, "외부": 0.0}
-ACTIVITY_SHARE_MAX = 0.25  # 수업이 가장 많은 달에 활동 부하가 IT관 월 사용량의 25%
+CLASS_KW_PER_SQM = 0.05  # 수업 중 추가 부하 50 W/㎡ (조명 10 + 냉난방 30 + 기기 10) — 가정, 125㎡ 강의실 ≈ 6 kW
 THESIS_WEIGHT = 0.3  # '논문연구' 슬롯은 실제 재실이 아니므로 낮게
 TERMS = [("1학기", "2026-03-03", "2026-06-22"), ("여름계절수업", "2026-06-25", "2026-07-21"),
          ("2학기", "2026-09-01", "2026-10-31")]  # 여름도약(07-22~08-18)은 IT관 시간표가 없어 방학 처리
@@ -211,45 +214,52 @@ def it_rooms(src: Path, it_sqm: float) -> pd.DataFrame:
     floor_sqm = it_sqm / IT_FLOORS
     rows = [{**{k: r[k] for k in ["room_id", "floor", "name", "use", "x", "y", "w", "h"]},
              "area_sqm": round(r["w"] * r["h"] * floor_sqm, 1)} for f in fp["floors"] for r in f["rooms"]]
-    return pd.DataFrame(rows)
+    df = pd.DataFrame(rows)
+    df["room_id"] = df.room_id.astype(str)
+    dup = df.room_id.duplicated(keep=False)  # 층마다 있는 '남화장실' 등은 '4F 남화장실'로 (IT관 3D 화면과 같은 규칙)
+    df.loc[dup, "room_id"] = df.floor.astype(str) + "F " + df.room_id
+    assert df.room_id.is_unique
+    return df
 
 
 def room_monthly(rooms: pd.DataFrame, it_month: pd.Series, ch: pd.DataFrame) -> pd.DataFrame:
     hours_in = {mo: calendar.monthrange(2026, int(mo[5:]))[1] * 24 for mo in MONTHS}
-    ch_tot = ch.groupby("month").hours.sum().reindex(MONTHS, fill_value=0)
     base_w = rooms.use.map(USE_INTENSITY) * rooms.area_sqm
     base_w[rooms.room_id.isin(FIXED_KW)] = 0.0
     out = []
     for mo in MONTHS:
         total = it_month[mo]
         fixed = {rid: kw * hours_in[mo] for rid, kw in FIXED_KW.items()}
-        act_total = total * ACTIVITY_SHARE_MAX * ch_tot[mo] / ch_tot.max()
-        base_total = total - act_total - sum(fixed.values())
-        assert base_total > 0, f"{mo}: 상시 부하가 음수 — 고정 kW 가정이 IT관 월 값보다 크다"
         h = rooms.room_id.map(ch[ch.month == mo].set_index("room_id").hours).fillna(0.0)
-        aw = h * rooms.area_sqm
-        kwh = base_total * base_w / base_w.sum() + (act_total * aw / aw.sum() if aw.sum() > 0 else 0)
-        kwh = kwh + rooms.room_id.map(fixed).fillna(0.0)
-        out.append(pd.DataFrame({"room_id": rooms.room_id, "month": mo, "kwh": kwh.round(2), "class_hours": h}))
+        act = h * rooms.area_sqm * CLASS_KW_PER_SQM
+        base_total = total - act.sum() - sum(fixed.values())
+        assert base_total > 0, f"{mo}: 상시 부하가 음수 — 고정·수업 부하 가정이 IT관 월 값보다 크다"
+        kwh = base_total * base_w / base_w.sum() + act + rooms.room_id.map(fixed).fillna(0.0)
+        out.append(pd.DataFrame({"room_id": rooms.room_id, "month": mo, "kwh": kwh.round(2), "class_hours": h,
+                                 "kwh_fixed": rooms.room_id.map(fixed).fillna(0.0),
+                                 "kwh_base": base_total * base_w / base_w.sum(),
+                                 "kwh_class": act}))
     rm = pd.concat(out, ignore_index=True)
     return rm
 
 
 def plant(bm: pd.DataFrame, rm: pd.DataFrame) -> list[dict]:
+    """심은 만큼을 kwh_extra에 따로 적어 둔다 (일·시간 나누기용, 저장하지 않음)."""
     rec = []
+    bm["kwh_extra"], rm["kwh_extra"] = 0.0, 0.0
     for a in ANOMALIES:
         if a["level"] == "room":
             sel = (rm.room_id == a["room_id"])
             before = rm.loc[sel & (rm.month == a["month"]), "kwh"].iloc[0]
             target = 1.5 * rm.loc[sel & rm.month.isin(SEMESTER_MONTHS), "kwh"].max()
-            rm.loc[sel & (rm.month == a["month"]), "kwh"] = round(target, 2)
-            delta = target - before
-            bm.loc[(bm.building_code == a["building_code"]) & (bm.month == a["month"]), "kwh"] += round(delta, 2)
+            delta = round(target - before, 2)
+            rm.loc[sel & (rm.month == a["month"]), ["kwh", "kwh_extra"]] = [before + delta, delta]
+            bm.loc[(bm.building_code == a["building_code"]) & (bm.month == a["month"]), "kwh"] += delta
         else:
             sel = (bm.building_code == a["building_code"]) & (bm.month == a["month"])
             before = bm.loc[sel, "kwh"].iloc[0]
-            bm.loc[sel, "kwh"] = round(before * a["factor"], 1)
-            delta = bm.loc[sel, "kwh"].iloc[0] - before
+            delta = round(before * (a["factor"] - 1), 1)
+            bm.loc[sel, ["kwh", "kwh_extra"]] = [before + delta, delta]
         rec.append({**a, "kwh_before": round(float(before), 1), "kwh_added": round(float(delta), 1)})
     return rec
 
@@ -286,13 +296,15 @@ def main():
     rm = room_monthly(rooms, bm[bm.building_code == IT_CODE].set_index("month").kwh, ch)
     planted = plant(bm, rm)
     checks = validate(b, bm, rooms, rm)
+    tt = split_time(src, b, bm, rm, TERMS, THESIS_WEIGHT, IT_CODE, src / "csv/BDG2_교육건물_24시간모양.csv")
+    checks |= validate_time(bm, rm, tt, IT_CODE)
 
     cols = ["building_code", "name", "sqm", "cnu_group", "cnu_member", "match_basis", "assumed", "k"]
     b[cols].to_csv(src / "csv/부산대_전남대_짝표.csv", index=False, encoding="utf-8-sig")
     info = b[cols + ["층수_지하/지상", "준공연도"]].rename(columns={"층수_지하/지상": "floors", "준공연도": "built_year"})
     info["built_year"] = info.built_year.astype("Int64")
-    tables = {"pnu_buildings": info, "pnu_monthly": bm,
-              "it_rooms": rooms, "it_room_monthly": rm,
+    tables = {"pnu_buildings": info, "pnu_monthly": bm[["building_code", "month", "kwh"]],
+              "it_rooms": rooms, "it_room_monthly": rm[["room_id", "month", "kwh", "class_hours"]], **tt,
               "factors": pd.DataFrame({"month": MONTHS, "temp_factor": t.values,
                                        **{f"covid_{g}": a.loc[g].values for g in a.index}})}
     for name, df in tables.items():
@@ -300,7 +312,8 @@ def main():
         df.to_csv(OUT / f"{name}.csv", index=False, encoding="utf-8-sig")
     json.dump(planted, open(OUT / "anomalies.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     meta = {"label": LABEL, "campus": "부산대 장전캠퍼스", "period": [MONTHS[0], MONTHS[-1]], "today_month": MONTHS[-1],
-            "buildings": len(b), "it_rooms": len(rooms), "unit": "kWh/월", "checks": checks,
+            "today": "2026-10-31", "buildings": len(b), "it_rooms": len(rooms),
+            "unit": "kWh (월·일·시간 합계)", "ts": "한국 시각, 시작 시각 기준 1시간", "checks": checks,
             "spec": ".kiro/specs/pnu-synthetic-data"}
     json.dump(meta, open(OUT / "meta_pnu.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(json.dumps(meta, ensure_ascii=False, indent=1))

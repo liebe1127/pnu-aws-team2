@@ -1,4 +1,4 @@
-"""부산대 월별 가상 데이터 정답지 → tests/golden/golden_pnu.jsonl
+"""부산대 월·일·시간 가상 데이터 정답지 → tests/golden/golden_pnu.jsonl
 
     python data_prep/make_golden_pnu.py   (build_pnu.py 다음에 실행)
 
@@ -52,6 +52,30 @@ def main():
               {"building_code": a2["building_code"], "name": M.loc[M.building_code == a2["building_code"], "name"].iloc[0],
                "month": a2["month"], "kwh": round(s[a2["month"]], 1),
                "ratio_vs_other_months_median": round(s[a2["month"]] / s.drop(a2["month"]).median(), 2)}, True))
+    # 일·시간 단위 (기준일 = meta_pnu.json today)
+    today = pd.Timestamp(json.loads((P / "meta_pnu.json").read_text())["today"])
+    mon = today - pd.Timedelta(days=today.day_of_week)
+    ws, we = mon - pd.Timedelta(days=7), mon - pd.Timedelta(days=1)
+    D = pd.read_parquet(P / "pnu_daily.parquet").merge(B[["building_code", "name"]])
+    D["date"] = pd.to_datetime(D.date)
+    wk = D[D.date.between(ws, we)].groupby("name", as_index=False).kwh.sum()
+    q.append(("p09", "지난주 전기 사용량 Top 5 건물", "ranking",
+              {**top(wk, "kwh"), "period": [str(ws.date()), str(we.date())]}, True))
+    H = pd.read_parquet(P / "it_room_hourly.parquet")
+    r = H[H.room_id == a1["room_id"]].set_index("ts").kwh
+    night = {m: round(float(r[m][r[m].index.hour.isin(range(1, 5))].mean()), 2) for m in ["2026-07", a1["month"]]}
+    q.append(("p10", f"IT관 {a1['room_id']}호 8월 새벽 사용량 7월과 비교", "compare",
+              {"night_kw": night, "ratio": round(night[a1["month"]] / night["2026-07"], 2)}, True))
+    s2 = D[D.building_code == a2["building_code"]].set_index("date").kwh
+    sm = s2[a2["month"]]
+    hi = sm[sm > 2 * sm.median()]
+    q.append(("p11", f"{M.loc[M.building_code == a2['building_code'], 'name'].iloc[0]} 5월 언제 많이 썼어?", "anomaly",
+              {"from": str(hi.index.min().date()), "to": str(hi.index.max().date()), "days": len(hi)}, True))
+    BH = pd.read_parquet(P / "pnu_hourly.parquet")
+    y = BH[(BH.building_code == "102") & (BH.ts.dt.normalize() == today - pd.Timedelta(days=1))].set_index("ts").kwh
+    q.append(("p12", "어제 IT관 시간대별 전기 사용량", "trend",
+              {"date": str((today - pd.Timedelta(days=1)).date()), "peak_hour": int(y.idxmax().hour),
+               "total": round(float(y.sum()), 1)}, False))
     use = RM[RM.month == LAST].groupby("use").kwh.sum().round(1).sort_values(ascending=False)
     q.append(("p08", "IT관 지난달 방 용도별 사용량", "breakdown", {"names": use.index.tolist(), "values": use.tolist()}, False))
     OUT.parent.mkdir(parents=True, exist_ok=True)

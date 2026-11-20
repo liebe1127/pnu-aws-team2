@@ -44,4 +44,6 @@
   - _Requirements: 7.1, 8.1_
 - [x] 4.8 자동 검증 (정답지 재생성은 4.6과 함께)
   - _Requirements: 8.2, 8.3_
+- [x] 4.10 일·시간 단위 나누기 (`build_pnu_time.py`, 월 합계 유지) + 정답지 12문항
+  - _Requirements: 1, 5, 6.2, 8_
 - [ ] 4.9 B에게 데이터 전달 (zip, git 아님)

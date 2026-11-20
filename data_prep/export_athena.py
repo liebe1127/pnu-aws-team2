@@ -13,7 +13,8 @@ SRC = ROOT / "data"
 DST = SRC / "athena"
 SQL = ROOT / "infra" / "athena"
 TABLES = {t: SRC for t in ["energy_hourly", "energy_daily", "buildings", "load_shape", "model_coefs"]}
-TABLES |= {t: SRC / "pnu" for t in ["pnu_buildings", "pnu_monthly", "it_rooms", "it_room_monthly"]}
+TABLES |= {t: SRC / "pnu" for t in ["pnu_buildings", "pnu_monthly", "pnu_daily", "pnu_hourly",
+                                     "it_rooms", "it_room_monthly", "it_room_daily", "it_room_hourly"]}
 HIVE_RESERVED = {"date", "timestamp", "hour", "value", "floor", "store", "month", "order", "user"}
 
 
