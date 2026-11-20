@@ -9,12 +9,15 @@ from __future__ import annotations
 
 import re
 from dataclasses import dataclass, field
+from functools import partial
 from datetime import date, timedelta
 
 import numpy as np
 import pandas as pd
 
 from .. import config, db
+
+_q = partial(db.static_q, tables=db.ANALYTICS_TABLES)
 
 METER_KO = {"electricity": "전기", "steam": "증기(난방)", "chilledwater": "냉수(냉방)", "hotwater": "온수(난방)", "gas": "가스"}
 METERS = list(dict.fromkeys(list(METER_KO) + list(config.META.get("meters", []))))  # 데이터에 있는 미터도 지원
@@ -39,7 +42,7 @@ _buildings: pd.DataFrame | None = None
 def buildings() -> pd.DataFrame:
     global _buildings
     if _buildings is None:
-        b = db.q("SELECT * FROM buildings ORDER BY name")
+        b = _q("SELECT * FROM buildings ORDER BY name")
         if "site" not in b.columns and "site_id" in b.columns:  # C 데이터 열 이름(site_id) → 코드 안에서는 site
             b = b.rename(columns={"site_id": "site"})
         # 옛 열 이름(2017 고정) 호환
@@ -219,7 +222,7 @@ FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}'{where}
 GROUP BY b.name, b.building_id, b.use, b.cluster HAVING SUM(d.kwh) > 0
 ORDER BY {val} {order} LIMIT {n}"""  # 반올림 전 값으로 정렬 (반올림 값은 0.00 동점이 생겨 순서가 흔들린다)
-    df = db.q(sql)
+    df = _q(sql)
     unit = "kWh/m²" if metric == "per_sqm" else "kWh"
     label = f"{_mk(meter)} {'면적당 ' if metric == 'per_sqm' else ''}사용량"
     title = f"{_fmt_period(s, e)} {label} {'상위' if order == 'DESC' else '하위'} {n}"
@@ -251,7 +254,7 @@ def trend(building_ids=None, meter=None, start=None, end=None, period_name=None,
     if not ids:  # 캠퍼스 전체
         sql = f"""SELECT date, ROUND(SUM(kwh), 0) AS actual, ROUND(SUM(expected_kwh), 0) AS expected
 FROM energy_daily WHERE meter = '{meter}' AND date BETWEEN DATE '{s}' AND DATE '{e}' {_in_site(site)} GROUP BY date ORDER BY date"""
-        df = db.q(sql)
+        df = _q(sql)
         data = [{"date": r.date.date().isoformat(), "실제": _r(r.actual, 0), "예상": _r(r.expected, 0)} for _, r in df.iterrows()]
         total, exp = df.actual.sum(), df.expected.sum()
         w = [{"type": "kpi", "title": f"{site} 캠퍼스 합계", "size": "sm", "data": [
@@ -265,7 +268,7 @@ FROM energy_daily WHERE meter = '{meter}' AND date BETWEEN DATE '{s}' AND DATE '
         sql = f"""SELECT h.ts, b.name, ROUND(h.value, 1) AS value FROM energy_hourly h JOIN buildings b ON b.building_id = h.building_id
 WHERE h.building_id IN ({_ids_sql(ids)}) AND h.meter = '{meter}' AND NOT h.is_outlier
   AND h.ts >= TIMESTAMP '{s} 00:00:00' AND h.ts < TIMESTAMP '{e + timedelta(days=1)} 00:00:00' ORDER BY h.ts"""
-        df = db.q(sql)
+        df = _q(sql)
         pv = df.pivot_table(index="ts", columns="name", values="value").reset_index()
         names = [c for c in pv.columns if c != "ts"]
         data = [{"time": r.ts.strftime("%m-%d %H시"), **{n: _r(r[n]) for n in names}} for _, r in pv.iterrows()]
@@ -277,7 +280,7 @@ WHERE h.building_id IN ({_ids_sql(ids)}) AND h.meter = '{meter}' AND NOT h.is_ou
     sql = f"""SELECT d.date, b.name, ROUND(d.kwh, 1) AS actual, ROUND(d.expected_kwh, 1) AS expected, ROUND(d.residual_z, 2) AS residual_z
 FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.building_id IN ({_ids_sql(ids)}) AND d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}' ORDER BY d.date"""
-    df = db.q(sql)
+    df = _q(sql)
     names = list(dict.fromkeys(df.name))
     widgets, facts = [], {"period": _fmt_period(s, e), "meter": _mk(meter), "buildings": {}}
     if len(names) == 1:
@@ -307,7 +310,7 @@ WHERE d.building_id IN ({_ids_sql(ids)}) AND d.meter = '{meter}' AND d.date BETW
 
 
 def _sum_kwh(bid, meter, s, e) -> float:
-    r = db.q(f"SELECT SUM(kwh) v FROM energy_daily WHERE building_id = '{bid}' AND meter = '{meter}' "
+    r = _q(f"SELECT SUM(kwh) v FROM energy_daily WHERE building_id = '{bid}' AND meter = '{meter}' "
              f"AND date BETWEEN DATE '{s}' AND DATE '{e}'")
     v = r.v.iloc[0]
     return float(v) if v is not None and not pd.isna(v) else 0.0
@@ -331,7 +334,7 @@ def compare_period(building_ids=None, meter=None, start=None, end=None, period_n
   ROUND(SUM(kwh), 0) AS kwh, ROUND(AVG(avg_temp), 1) AS temp
 FROM energy_daily WHERE meter = '{meter}' {filt}
   AND (date BETWEEN DATE '{s}' AND DATE '{e}' OR date BETWEEN DATE '{s2}' AND DATE '{e2}') GROUP BY 1"""
-    df = db.q(sql).set_index("p")
+    df = _q(sql).set_index("p")
     now = float(df.kwh.get("now", 0) or 0)
     before = float(df.kwh.get("before", 0) or 0)
     t_now, t_before = df.temp.get("now"), df.temp.get("before")
@@ -362,7 +365,7 @@ FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.date BETWEEN DATE '{s}' AND DATE '{e}' {mfilt} {bfilt}
 GROUP BY b.name, d.building_id, d.meter HAVING COUNT(*) FILTER (WHERE d.residual_z > {z}) > 0
 ORDER BY excess_kwh DESC LIMIT {limit}"""
-    df = db.q(sql)
+    df = _q(sql)
     rows = [{"building": r["name"], "building_id": r.building_id, "meter": _mk(r.meter), "meter_key": r.meter,
              "anomaly_days": int(r.anomaly_days),
              "max_z": _r(r.max_z), "excess_kwh": _r(r.excess_kwh, 0),
@@ -418,7 +421,7 @@ def explain(building_ids=None, meter=None, start=None, end=None, period_name=Non
     sql_m = f"""SELECT meter, ROUND(SUM(kwh), 0) AS actual, ROUND(SUM(expected_kwh), 0) AS expected,
   ROUND(MAX(residual_z), 1) AS max_z, ROUND(AVG(avg_temp), 1) AS temp
 FROM energy_daily WHERE building_id = '{bid}' AND date BETWEEN DATE '{s}' AND DATE '{e}' GROUP BY meter"""
-    m = db.q(sql_m)
+    m = _q(sql_m)
     sqls.append(sql_m)
     if meter not in METERS:  # 미터 지정 없으면 가장 많이 초과한 미터
         m["excess_pct"] = (m.actual - m.expected) / m.expected.replace(0, np.nan) * 100
@@ -428,7 +431,7 @@ FROM energy_daily WHERE building_id = '{bid}' AND date BETWEEN DATE '{s}' AND DA
     # (b) 일별
     sql_d = f"""SELECT date, kwh, expected_kwh, residual_z, avg_temp, is_weekend FROM energy_daily
 WHERE building_id = '{bid}' AND meter = '{meter}' AND date BETWEEN DATE '{b0}' AND DATE '{e}' ORDER BY date"""
-    d = db.q(sql_d)
+    d = _q(sql_d)
     sqls.append(sql_d)
     cur = d[d.date >= pd.Timestamp(s)]
     base = d[d.date < pd.Timestamp(s)]
@@ -439,7 +442,7 @@ WHERE building_id = '{bid}' AND meter = '{meter}' AND date BETWEEN DATE '{b0}' A
     sql_h = f"""SELECT CASE WHEN ts >= TIMESTAMP '{s} 00:00:00' THEN 'now' ELSE 'base' END AS p, HOUR(ts) AS h, AVG(value) AS v
 FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_outlier AND EXTRACT(DOW FROM ts) BETWEEN 1 AND 5
   AND ts >= TIMESTAMP '{b0} 00:00:00' AND ts < TIMESTAMP '{e + timedelta(days=1)} 00:00:00' GROUP BY 1, 2 ORDER BY 2"""
-    h = db.q(sql_h).pivot_table(index="h", columns="p", values="v")
+    h = _q(sql_h).pivot_table(index="h", columns="p", values="v")
     sqls.append(sql_h)
     causes = []
     hourly = []
@@ -522,7 +525,7 @@ def similar(building_ids=None, meter=None, start=None, end=None, period_name=Non
 FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE b.cluster = '{me.cluster}' {sfilt} AND d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}'
 GROUP BY b.name, b.building_id, b.use, b.sqm HAVING SUM(d.kwh) > 0 ORDER BY kwh_per_sqm DESC"""
-    df = db.q(sql)
+    df = _q(sql)
     if bid not in set(df.building_id):
         return ToolResult({"error": f"{me['name']}의 {_mk(meter)} 데이터가 해당 기간에 없습니다."}, [], [sql])
     df["rank"] = range(1, len(df) + 1)
@@ -558,11 +561,11 @@ def clusters(site=None) -> ToolResult:
     sql = f"""SELECT cluster, COUNT(*) AS n, ROUND(AVG(night_ratio), 2) AS night_ratio, ROUND(AVG(weekend_ratio), 2) AS weekend_ratio,
   ROUND(AVG(kwh_per_sqm_year), 1) AS kwh_per_sqm_year
 FROM buildings {sf} GROUP BY cluster ORDER BY n DESC"""
-    df = db.q(sql)
+    df = _q(sql)
     hcols = ", ".join(f"s.h{h:02d}" for h in range(24))
     shape_sql = f"SELECT b.cluster, {hcols} FROM load_shape s JOIN buildings b ON b.building_id = s.building_id" + (
         f" WHERE b.site_id = '{site_of(site)}'" if site else "")
-    sh = db.q(shape_sql).groupby("cluster").mean(numeric_only=True)
+    sh = _q(shape_sql).groupby("cluster").mean(numeric_only=True)
     data = [{"hour": f"{h}시", **{c: _r(sh.loc[c, f"h{h:02d}"], 2) for c in sh.index}} for h in range(24)]
     rows = [{"cluster": r.cluster, "n": int(r.n), "night_ratio": r.night_ratio, "weekend_ratio": r.weekend_ratio,
              "kwh_per_sqm_year": r.kwh_per_sqm_year, "desc": CLUSTER_DESC.get(r.cluster, "")} for _, r in df.iterrows()]
@@ -647,7 +650,7 @@ r AS (SELECT m.*, ROW_NUMBER() OVER (PARTITION BY building_id ORDER BY max_z DES
 SELECT b.building_id, b.name, b.x_pct, b.y_pct, b.cluster, ROUND(r.max_z, 1) AS max_z, r.act, r.exp, r.meter AS worst_meter
 FROM buildings b LEFT JOIN r ON r.building_id = b.building_id AND r.rn = 1
 WHERE b.site_id = '{site}'"""
-    df = db.q(sql)
+    df = _q(sql)
     data = []
     for _, r in df.iterrows():
         z = r.max_z if r.max_z is not None and not pd.isna(r.max_z) else 0
@@ -671,7 +674,7 @@ def overview(site=None) -> ToolResult:
     dq = meta["data_quality"]
     b = buildings()
     sql = "SELECT meter, COUNT(DISTINCT building_id) AS buildings, COUNT(*) AS rows FROM energy_hourly GROUP BY meter"
-    m = db.q(sql)
+    m = _q(sql)
     per_site = b.groupby("site").agg(buildings=("building_id", "size"), sqm=("sqm", "sum")).reset_index()
     w = [{"type": "kpi", "title": "통합 데이터", "size": "lg", "data": [
             {"label": "건물", "value": len(b), "unit": "개", "sub": f"{config.DATASET_NAME} · {b.site.nunique()}개 캠퍼스"},
@@ -707,7 +710,7 @@ def briefing(site=None) -> ToolResult:
                 y = anomalies(period_name="this_year", top=1, site=site, reliable_only=True).facts["rows"]
                 if y:
                     bid = y[0]["building_id"]
-                    peak = db.q(f"""SELECT date FROM energy_daily WHERE building_id = '{bid}' AND meter = '{y[0]['meter_key']}'
+                    peak = _q(f"""SELECT date FROM energy_daily WHERE building_id = '{bid}' AND meter = '{y[0]['meter_key']}'
 ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
                     first = pd.Timestamp(peak).replace(day=1)
                     win = {"start": first.date().isoformat(), "end": (first + pd.offsets.MonthEnd(0)).date().isoformat()}

@@ -9,8 +9,11 @@ import json
 import re
 import time
 from typing import Any, TypedDict
-
-from langgraph.graph import END, StateGraph
+from collections import OrderedDict
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from functools import lru_cache
+from threading import Lock
 
 from . import config, db
 from .llm import LLMError, complete_json
@@ -48,6 +51,7 @@ class State(TypedDict, total=False):
     suggestions: list
     trace: list
     intent: str
+    compose_ok: bool
 
 
 def _t(state: State, step: str, tool: str, inp: Any, out: str, t0: float) -> None:
@@ -97,7 +101,10 @@ def understand(state: State) -> State:
     t0 = time.time()
     q = state["question"]
     plan = None
+    src = "rule"
     if config.LLM_PROVIDER in ("bedrock", "claude_cli"):
+        plan = fast_plan(q, state.get("history"), state.get("site"))
+    if plan is None and config.LLM_PROVIDER in ("bedrock", "claude_cli"):
         site = state.get("site") or A.default_site()
         sys = UNDERSTAND_SYS.format(today=config.TODAY, dataset=config.DATASET_NAME, period="~".join(config.PERIOD), buildings=_building_list(site, q, state.get("history")), site=site,
                                     sites=", ".join(sorted(A.buildings().site.unique())),
@@ -118,6 +125,38 @@ def understand(state: State) -> State:
     tgt = "".join(f" building={b}" for b in bids)  # 근거 패널이 '대상'으로 읽는다
     _t(state, "understand", src, q, f"intent={plan['intent']}{tgt} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
     return state
+
+
+def fast_plan(q: str, history: list | None, site: str | None) -> dict | None:
+    """Closed grammar only: additional conditions and conversation always go to the LLM."""
+    if history:
+        return None
+    text = q.strip().lower()
+    room = re.fullmatch(
+        r"(?:it관\s*\d{3,4}(?:\s*호)?|\d{3,4}\s*호)(?:\s*(?:[1-9]|1[0-2])월)?\s*"
+        r"(?:왜\s*(?:그래|많이\s*썼어|켜져\s*있어)|(?:사용량|상태)(?:\s*(?:알려줘|보여줘))?)\??", text)
+    if room:
+        # Check actual room identity; a building number alone is never a room.
+        if _room_in(q, text, None):
+            return rule_understand(q, None, site)
+        return None
+    if re.fullmatch(r"it관\s*(?:어느\s*방이?\s*이상해|이상한\s*방(?:\s*보여줘)?)\??", text):
+        return {"intent": "twin_overview", "calls": [{"tool": "twin_overview", "args": {}}], "assumption": None}
+    ranking = re.fullmatch(
+        r"(?P<period>지난\s*주|이번\s*주|지난\s*달|이번\s*달|오늘|어제)\s*"
+        r"(?:전기\s*)?(?:사용량\s*)?(?:top\s*(?P<n>[1-9]|[12][0-9]|30)|상위\s*(?P<count>[1-9]|[12][0-9]|30)개)"
+        r"(?:\s*건물)?(?:\s*보여줘)?\??", text)
+    if ranking:
+        plan = rule_understand(q, None, site)
+        # Top N without '개' is also unambiguous in the LLM path.
+        args = plan["calls"][0]["args"]
+        args["n"] = int(ranking.group("n") or ranking.group("count"))
+        period = re.sub(r"\s+", "", ranking.group("period"))
+        args["period_name"] = {"지난주": "last_week", "이번주": "this_week", "지난달": "last_month",
+                               "이번달": "this_month", "오늘": "today", "어제": "yesterday"}[period]
+        plan["assumption"] = None
+        return plan
+    return None
 
 
 def normalize_plan(plan: dict, q: str, history: list | None, site: str | None = None) -> dict:
@@ -242,7 +281,7 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
 
 
 # ---------------- tools ----------------
-def run_tools(state: State) -> State:
+def _run_tools_serial(state: State) -> State:
     results, widgets = [], []
     for c in state["plan"]["calls"]:
         if c["tool"] in ("sql", "chat"):
@@ -267,6 +306,25 @@ def run_tools(state: State) -> State:
             state["focus"] = r.focus  # 3D 화면 카메라 이동용
     state["results"] = state.get("results", []) + results
     state["widgets"] = state.get("widgets", []) + widgets
+    return state
+
+
+def run_tools(state: State) -> State:
+    calls = [c for c in state["plan"]["calls"] if c["tool"] not in ("sql", "chat")]
+    if len(calls) < 2:
+        return _run_tools_serial(state)
+
+    def run(call):
+        # Workers never mutate shared graph state. Merge in plan order, not completion order.
+        return _run_tools_serial({"plan": {"calls": [call]}, "trace": []})
+
+    with ThreadPoolExecutor(max_workers=min(3, len(calls))) as pool:
+        outputs = list(pool.map(run, calls))
+    for out in outputs:
+        for key in ("results", "widgets", "trace"):
+            state.setdefault(key, []).extend(out.get(key, []))
+        if out.get("focus"):
+            state["focus"] = out["focus"]
     return state
 
 
@@ -379,9 +437,23 @@ JSON만 출력: {"answer": "...", "suggestions": ["후속 질문1", "후속 질�
 suggestions는 이 결과를 본 관리자가 다음에 물을 만한 짧은 질문(건물 이름 포함)."""
 
 
+def _llm_cache_key() -> tuple:
+    return (config.LLM_PROVIDER, config.BEDROCK_MODEL_ID, config.CLI_MODEL, config.AWS_REGION)
+
+
+@lru_cache(maxsize=128)
+def _compose_cached(system: str, payload: str, model: tuple, site: str | None) -> dict:
+    # The key uses the FULL input, even though the existing prompt budget is 12k chars.
+    out = complete_json(system, payload[:12000], name="compose")
+    if not tidy_answer(str(out.get("answer") or "")):
+        raise LLMError("빈 compose 응답")
+    return out
+
+
 def compose(state: State) -> State:
     t0 = time.time()
     plan = state["plan"]
+    state["compose_ok"] = True
     results = state.get("results", [])
     if plan["intent"] == "chat" and not results:
         state["answer"] = ("캠퍼스 건물 에너지 데이터를 물어보세요. 예: \"지난주 전기 가장 많이 쓴 건물 5개\", "
@@ -390,16 +462,17 @@ def compose(state: State) -> State:
         _t(state, "compose", "template", "chat", "안내 문구", t0)
         return state
     payload = json.dumps({"question": state["question"], "assumption": plan.get("assumption"), "results": results},
-                         ensure_ascii=False, default=str)[:12000]
+                         ensure_ascii=False, default=str)
     if config.LLM_PROVIDER in ("bedrock", "claude_cli"):
         try:
-            out = complete_json(COMPOSE_SYS, payload, name="compose")
+            out = deepcopy(_compose_cached(COMPOSE_SYS, payload, _llm_cache_key(), state.get("site")))
             state["answer"] = tidy_answer(str(out.get("answer", "")))
             state["suggestions"] = [str(s) for s in (out.get("suggestions") or [])][:3]
             _t(state, "compose", "llm", f"도구 결과 {len(payload)}자", f"답변 {len(state['answer'])}자", t0)
             if state["answer"]:
                 return state
         except LLMError as e:
+            state["compose_ok"] = False
             _t(state, "compose", "llm", "", f"LLM 실패 → 템플릿: {e}"[:200], t0)
             t0 = time.time()
     state["answer"], state["suggestions"] = template_answer(plan, results)
@@ -513,6 +586,8 @@ def _route(state: State) -> str:
 
 
 def build_graph():
+    from langgraph.graph import END, StateGraph
+
     g = StateGraph(State)
     g.add_node("understand", understand)
     g.add_node("tools", run_tools)
@@ -546,14 +621,31 @@ def ask(question: str, history: list | None = None, site: str | None = None) -> 
             "intent": out.get("intent"), "suggestions": out.get("suggestions", []), "focus": out.get("focus")}
 
 
+_briefing_cache = OrderedDict()
+_briefing_lock = Lock()
+
+
 def briefing(site: str | None = None) -> dict:
-    t0 = time.time()
-    r = A.briefing(site)
-    state: State = {"question": "오늘 볼 이상 3건 브리핑", "plan": {"intent": "briefing", "calls": [], "assumption": None},
-                    "results": [{"tool": "briefing", "facts": r.facts}], "widgets": r.widgets, "trace": []}
-    for sql in r.sql:
-        _t(state, "tool", "briefing", sql, "지난주 이상 상위 3건 + 캠퍼스 상태", t0)
-    layout(state)
-    compose(state)
-    return {"answer": state["answer"], "widgets": state["widgets"], "trace": state["trace"], "intent": "briefing",
-            "suggestions": state.get("suggestions", [])}
+    site = A.site_of(site)
+    key = (site, config.TODAY, str(config.DATA_DIR), config.QUERY_ENGINE, _llm_cache_key())
+    # Lambda normally handles one invocation at a time; local concurrent callers also share one fill.
+    with _briefing_lock:
+        if key in _briefing_cache:
+            _briefing_cache.move_to_end(key)
+            return deepcopy(_briefing_cache[key])
+        t0 = time.time()
+        r = A.briefing(site)
+        state: State = {"question": "오늘 볼 이상 3건 브리핑", "site": site,
+                        "plan": {"intent": "briefing", "calls": [], "assumption": None},
+                        "results": [{"tool": "briefing", "facts": r.facts}], "widgets": r.widgets, "trace": []}
+        for sql in r.sql:
+            _t(state, "tool", "briefing", sql, "지난주 이상 상위 3건 + 캠퍼스 상태", t0)
+        layout(state)
+        compose(state)
+        result = {"answer": state["answer"], "widgets": state["widgets"], "trace": state["trace"], "intent": "briefing",
+                  "suggestions": state.get("suggestions", [])}
+        if state.get("compose_ok") and "error" not in r.facts:
+            _briefing_cache[key] = deepcopy(result)
+            if len(_briefing_cache) > 32:
+                _briefing_cache.popitem(last=False)
+        return result

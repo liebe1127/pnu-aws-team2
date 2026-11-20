@@ -5,10 +5,19 @@
 """
 from __future__ import annotations
 
+from copy import deepcopy
 from datetime import date, datetime, timedelta
-from functools import lru_cache
+from functools import lru_cache, partial
 
-from .. import db
+import json
+
+import numpy as np
+import pandas as pd
+
+from .. import config, db
+from .analytics import ToolResult, _pct, _r
+
+_q = partial(db.static_q, tables=db.TWIN_TABLES)
 
 MAX_DAYS = 7
 PERIOD = (date(2026, 1, 1), date(2026, 10, 31))  # meta_pnu.json period
@@ -30,7 +39,7 @@ def week(start: str | None, days: int | str | None = 7) -> dict:
         raise TwinError("days는 1~7 사이 숫자여야 합니다") from e
     if d0 < PERIOD[0] or d0 > PERIOD[1]:
         raise TwinError(f"데이터 기간은 {PERIOD[0]} ~ {PERIOD[1]} 입니다")
-    return _week(d0, n)
+    return deepcopy(_week(d0, n))
 
 
 @lru_cache(maxsize=32)  # 데이터가 바뀌지 않으므로 Lambda가 살아 있는 동안 같은 주는 다시 조회하지 않음
@@ -39,31 +48,25 @@ def _week(d0: date, n: int) -> dict:
     hours = int((d1 - d0).days * 24)
 
     # 날짜는 위에서 date로 검증한 값만 SQL에 들어간다
-    df = db.q(
+    df = _q(
         "SELECT room_id, ts, kwh FROM it_room_hourly "
         f"WHERE ts >= TIMESTAMP '{d0.isoformat()} 00:00:00' AND ts < TIMESTAMP '{d1.isoformat()} 00:00:00'"
     )
     t0 = datetime.combine(d0, datetime.min.time())
     rooms: dict[str, list[float]] = {}
-    for room_id, ts, kwh in df[["room_id", "ts", "kwh"]].itertuples(index=False):
-        k = int((ts.to_pydatetime().replace(tzinfo=None) - t0).total_seconds() // 3600)
+    offsets = ((df.ts - pd.Timestamp(t0)).dt.total_seconds() // 3600).astype(int)
+    for room_id, k, kwh in zip(df.room_id, offsets, df.kwh):
         if 0 <= k < hours:
-            rooms.setdefault(str(room_id), [0.0] * hours)[k] = round(float(kwh), 3)
+            rid = str(room_id)
+            if rid not in rooms:
+                rooms[rid] = [0.0] * hours
+            rooms[rid][k] = round(float(kwh), 3)
     return {"start": t0.strftime("%Y-%m-%dT%H:%M"), "hours": hours, "rooms": rooms, "virtual": True,
             "source": "가상 데이터 (팀 생성: 부산대 학사일정·시간표·도면 기반)"}
 
 
 # ================= 호실 상세 · 이상 목록 · 에이전트 도구 (D) =================
 
-
-import json
-from datetime import date, timedelta
-
-import numpy as np
-import pandas as pd
-
-from .. import config, db
-from .analytics import ToolResult, _pct, _r
 
 LEVEL = {"idle": 0, "normal": 1, "warn": 2, "alert": 3}
 TERM_MONTHS_EXCLUDE = {"방학"}  # 학기 최고 달 비교에서 뺄 학기 구분
@@ -97,7 +100,7 @@ def _day_in(s) -> date:
 @lru_cache(maxsize=1)
 def _term_of() -> dict:
     """월 → 그 달 '날짜 수'가 가장 많은 학기 구분 (DISTINCT로 빈도를 지우지 않는다)."""
-    t = db.q("""SELECT SUBSTR(CAST(date AS VARCHAR), 1, 7) AS month, term, COUNT(DISTINCT date) AS n
+    t = _q("""SELECT SUBSTR(CAST(date AS VARCHAR), 1, 7) AS month, term, COUNT(DISTINCT date) AS n
 FROM it_room_daily GROUP BY SUBSTR(CAST(date AS VARCHAR), 1, 7), term""")
     return t.sort_values("n").groupby("month").term.last().to_dict()
 
@@ -108,11 +111,12 @@ _rooms: pd.DataFrame | None = None
 def rooms() -> pd.DataFrame:
     global _rooms
     if _rooms is None:
-        _rooms = db.q("SELECT room_id, floor, name, use, x, y, w, h, area_sqm FROM it_rooms ORDER BY floor, room_id")
+        _rooms = _q("SELECT room_id, floor, name, use, x, y, w, h, area_sqm FROM it_rooms ORDER BY floor, room_id")
         _rooms["room_id"] = _rooms.room_id.astype(str)
     return _rooms
 
 
+@lru_cache(maxsize=1)
 def meta() -> dict:
     p = config.DATA_DIR / "twin_anomalies.json"
     return json.loads(p.read_text()) if p.exists() else {}
@@ -130,7 +134,7 @@ def _hourly(start: date, end_excl: date, room_id: str | None = None) -> pd.DataF
     rf = f"AND room_id = '{room_id}'" if room_id else ""
     sql = f"""SELECT room_id, ts, kwh FROM it_room_hourly
 WHERE ts >= TIMESTAMP '{start} 00:00:00' AND ts < TIMESTAMP '{end_excl} 00:00:00' {rf}"""
-    h = db.q(sql)
+    h = _q(sql)
     h["room_id"] = h.room_id.astype(str)
     return h
 
@@ -157,6 +161,11 @@ def room_detail(room_id, day=None) -> dict:
     """GET /twin/room — 하루 24시간 실제 vs 평소 + 월 맥락(이 달 vs 학기 최고 달, 같은 용도 중앙값)."""
     rid = _ok_id(room_id)
     d = _day_in(day) if day else twin_today()
+    return deepcopy(_room_detail(rid, d))
+
+
+@lru_cache(maxsize=256)
+def _room_detail(rid: str, d: date) -> dict:
     r = rooms().set_index("room_id").loc[rid]
     h = _hourly(d - timedelta(days=28), d + timedelta(days=1), rid)
     cur, hist = h[h.ts >= pd.Timestamp(d)], h[h.ts < pd.Timestamp(d)]
@@ -165,7 +174,7 @@ def room_detail(room_id, day=None) -> dict:
     hourly = [{"hour": int(t.hour), "kwh": _r(v, 3), "usual_kwh": _r(usual.get(t.hour, np.nan), 3)}
               for t, v in cur.set_index("ts").kwh.items()]
     day_kwh, usual_kwh = float(cur.kwh.sum()), float(usual.sum()) if len(usual) else None
-    dd = db.q(f"SELECT class_hours, day_type, term FROM it_room_daily WHERE room_id = '{rid}' AND date = DATE '{d}'")
+    dd = _q(f"SELECT class_hours, day_type, term FROM it_room_daily WHERE room_id = '{rid}' AND date = DATE '{d}'")
     mo = month_context(rid, d.strftime("%Y-%m"))
     return {"room_id": rid, "name": r["name"], "use": r.use, "floor": int(r.floor), "virtual": True, "label": label(),
             "date": d.isoformat(),
@@ -176,7 +185,7 @@ def room_detail(room_id, day=None) -> dict:
 
 
 def month_context(rid: str, month: str) -> dict:
-    m = db.q(f"""SELECT m.room_id, m.month, m.kwh, m.class_hours, r.use FROM it_room_monthly m
+    m = _q(f"""SELECT m.room_id, m.month, m.kwh, m.class_hours, r.use FROM it_room_monthly m
 JOIN it_rooms r ON r.room_id = m.room_id""")
     m["room_id"] = m.room_id.astype(str)
     me = m[m.room_id == rid]
@@ -205,7 +214,7 @@ def anomalies(top: int = 8) -> list[dict]:
 
 @lru_cache(maxsize=1)  # 데이터가 바뀌지 않으므로 한 번만 계산
 def _all_anomalies() -> tuple:
-    m = db.q("SELECT m.room_id, m.month, m.kwh, m.class_hours, r.use, r.name, r.floor, r.area_sqm FROM it_room_monthly m JOIN it_rooms r ON r.room_id = m.room_id")
+    m = _q("SELECT m.room_id, m.month, m.kwh, m.class_hours, r.use, r.name, r.floor, r.area_sqm FROM it_room_monthly m JOIN it_rooms r ON r.room_id = m.room_id")
     m["room_id"] = m.room_id.astype(str)
     m["term"] = m.month.map(_term_of())
     term_max = m[m.term != "방학"].groupby("room_id").kwh.max()
@@ -229,7 +238,7 @@ def _all_anomalies() -> tuple:
     inj = {a.get("room_id") for a in meta().get("injected", []) if a.get("level") == "room"}
     if out:  # 주별 일 사용량을 한 번에 읽는다(방마다 조회하지 않음)
         ids = ", ".join(f"'{x}'" for x in {a["room_id"] for a in out})
-        daily = db.q(f"SELECT room_id, date, kwh FROM it_room_daily WHERE room_id IN ({ids})")
+        daily = _q(f"SELECT room_id, date, kwh FROM it_room_daily WHERE room_id IN ({ids})")
         daily["room_id"], daily["date"] = daily.room_id.astype(str), pd.to_datetime(daily.date)
     for a in out:
         a["injected"] = a["room_id"] in inj  # 팀이 주입한 시나리오인지(발표 설명용)
@@ -304,7 +313,7 @@ def floorplan_widget(floor: int, highlight: str | None, day) -> dict:
     rr = rooms()
     rr = rr[rr.floor == int(floor)]
     d = _d(day)
-    dd = db.q(f"SELECT room_id, kwh FROM it_room_daily WHERE date = DATE '{d}'")
+    dd = _q(f"SELECT room_id, kwh FROM it_room_daily WHERE date = DATE '{d}'")
     dd["room_id"] = dd.room_id.astype(str)
     k = dd.set_index("room_id").kwh
     bad = {a["room_id"] for a in anomalies(50) if a["month"] == d.strftime("%Y-%m")}  # 선택 ≠ 이상: 실제 판정만

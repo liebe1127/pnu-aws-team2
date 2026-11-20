@@ -4,9 +4,10 @@ from __future__ import annotations
 import base64
 import json
 import traceback
+from copy import deepcopy
+from functools import lru_cache
 
-from . import agent, config, store
-from .tools import analytics as A
+from . import config
 
 
 class HTTPError(Exception):
@@ -30,6 +31,8 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
         if not q:
             raise HTTPError(400, "question이 비어 있습니다")
         hist = body.get("history") if isinstance(body.get("history"), list) else []
+        from . import agent, store
+
         res = agent.ask(q, hist, body.get("site"))
         try:  # 고정 제안은 부가 기능 — 저장소 문제로 답변이 막히면 안 된다
             res["pin_suggestion"] = store.pin_suggestion(user, q, res.get("intent"))
@@ -51,20 +54,19 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
         except ValueError as e:
             raise HTTPError(404, str(e)) from e
     if p == "/briefing" and method == "GET":
+        from . import agent
+
         res = agent.briefing(query.get("site"))
         res["pin_suggestion"] = None
         return 200, res
     if p == "/meta" and method == "GET":
+        from .tools import analytics as A
+
         site = A.site_of(query.get("site"))
-        b = A.buildings()
-        b = b[b.site == site]
-        return 200, {"name": config.DATASET_NAME, "campus": config.DATASET_NAME, "today": config.TODAY, "site": site, "default_site": A.default_site(),
-                     "sites": [{"site": k, "buildings": int(v)} for k, v in A.buildings().site.value_counts().sort_index().items()], "period": config.META["period"],
-                     "meters": config.META["meters"],
-                     "data_quality": config.META["data_quality"],
-                     "buildings": [{"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "use": r.use, "sqm": float(r.sqm),
-                                    "cluster": r.cluster, "x_pct": float(r.x_pct), "y_pct": float(r.y_pct)} for _, r in b.iterrows()]}
+        return 200, deepcopy(_meta_cached(site, config.TODAY))
     if p == "/dashboard":
+        from . import store
+
         s = store.store()
         if method == "POST":
             qs = [str(x)[:500] for x in (body.get("questions") or []) if str(x).strip()][:12]
@@ -77,6 +79,20 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
             s.delete_dashboard(user, str(query.get("dashboardId") or body.get("dashboardId") or ""))
             return 200, {"ok": True}
     raise HTTPError(404, f"{method} {path} 없음")
+
+
+@lru_cache(maxsize=32)
+def _meta_cached(site: str, today: str) -> dict:
+    from .tools import analytics as A
+
+    b = A.buildings()
+    b = b[b.site == site]
+    return {"name": config.DATASET_NAME, "campus": config.DATASET_NAME, "today": today, "site": site, "default_site": A.default_site(),
+                 "sites": [{"site": k, "buildings": int(v)} for k, v in A.buildings().site.value_counts().sort_index().items()], "period": config.META["period"],
+                 "meters": config.META["meters"],
+                 "data_quality": config.META["data_quality"],
+                 "buildings": [{"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "use": r.use, "sqm": float(r.sqm),
+                                "cluster": r.cluster, "x_pct": float(r.x_pct), "y_pct": float(r.y_pct)} for _, r in b.iterrows()]}
 
 
 def handle(method, path, query, raw_body, headers) -> tuple[int, str]:

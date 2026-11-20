@@ -7,7 +7,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 IN_LAMBDA = bool(os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
-# Lambda: 메타 JSON만 패키지에 포함(backend/meta), 분석 데이터는 Athena
+# Lambda: 메타 JSON과 정적 Parquet를 backend/meta에 포함. 자유 SQL은 Athena 유지.
 DATA_DIR = Path(os.environ.get("TEAM2_DATA_DIR", (Path(__file__).resolve().parent / "meta") if IN_LAMBDA else ROOT / "data"))
 META = json.loads((DATA_DIR / "meta.json").read_text())
 TODAY = os.environ.get("TEAM2_TODAY", META["today"])  # 기준일 "오늘"

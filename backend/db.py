@@ -1,11 +1,14 @@
-"""조회 엔진. 로컬·Lambda = DuckDB가 Parquet를 직접 읽음. Athena 어댑터는 같은 인터페이스."""
+"""조회 엔진. 고정 도구는 정적 Parquet, 자유 SQL은 설정된 DuckDB/Athena를 사용한다."""
 from __future__ import annotations
 
 import re
 import threading
 import time
 
-import pandas as pd
+from typing import TYPE_CHECKING
+
+if TYPE_CHECKING:
+    import pandas as pd
 
 from . import config
 
@@ -64,14 +67,17 @@ def guard_sql(sql: str, limit: int = config.SQL_ROW_LIMIT) -> str:
 
 
 class DuckDBEngine:
-    def __init__(self) -> None:
+    def __init__(self, tables=None) -> None:
         import duckdb
 
-        self.con = duckdb.connect(":memory:")
-        for name, f in TABLES.items():
+        # Keep per-group static engines within the 1 GiB Lambda budget.
+        options = {"threads": 2, "memory_limit": "128MB"} if tables is not None else {}
+        self.con = duckdb.connect(":memory:", config=options)
+        for name in TABLES if tables is None else tables:
+            f = TABLES[name]
             if not (config.DATA_DIR / f).exists():
                 continue
-            path = (config.DATA_DIR / f).as_posix()
+            path = (config.DATA_DIR / f).as_posix().replace("'", "''")
             self.con.execute(f"CREATE TABLE {name} AS SELECT * FROM read_parquet('{path}')")
         self.con.execute("SET enable_external_access = false")
         self.lock = threading.Lock()
@@ -93,6 +99,8 @@ class AthenaEngine:
         self.client = boto3.client("athena", region_name=config.AWS_REGION)
 
     def query(self, sql: str) -> pd.DataFrame:
+        import pandas as pd
+
         qid = self.client.start_query_execution(
             QueryString=sql,
             QueryExecutionContext={"Database": config.ATHENA_DB},
@@ -132,12 +140,17 @@ class AthenaEngine:
 
 
 _engine = None
+_engine_lock = threading.Lock()
+_static_engines = {}
+_static_lock = threading.Lock()
 
 
 def engine():
     global _engine
     if _engine is None:
-        _engine = AthenaEngine() if config.QUERY_ENGINE == "athena" else DuckDBEngine()
+        with _engine_lock:
+            if _engine is None:
+                _engine = AthenaEngine() if config.QUERY_ENGINE == "athena" else DuckDBEngine()
     return _engine
 
 
@@ -150,3 +163,22 @@ def run_user_sql(sql: str) -> tuple[pd.DataFrame, str]:
     """LLM이 쓴 SQL: 가드 통과 후 실행."""
     safe = guard_sql(sql)
     return engine().query(safe), safe
+
+
+# Only fixed tools opt into these package snapshots. User SQL always uses engine().
+ANALYTICS_TABLES = ("buildings", "energy_daily", "energy_hourly", "load_shape", "model_coefs")
+TWIN_TABLES = ("it_rooms", "it_room_hourly", "it_room_daily", "it_room_monthly")
+
+
+def static_q(sql: str, tables: tuple[str, ...]) -> pd.DataFrame:
+    """Trusted SQL over packaged immutable tables; older packages retain the configured engine."""
+    if config.QUERY_ENGINE == "duckdb":
+        return q(sql)
+    if not all((config.DATA_DIR / TABLES[t]).is_file() for t in tables):
+        return q(sql)
+    key = (str(config.DATA_DIR), tables)
+    with _static_lock:
+        if key not in _static_engines:
+            _static_engines[key] = DuckDBEngine(tables)
+        local = _static_engines[key]
+    return local.query(sql)

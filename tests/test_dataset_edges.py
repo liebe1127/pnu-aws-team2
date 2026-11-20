@@ -80,6 +80,9 @@ for q in ['가관 작년 같은 주랑 비교', '어제 전기 사용량 추이'
           '어디서 아낄 수 있어?', '데이터 통합 현황', '지난주 이상한 건물 있어?']:
     r = agent.ask(q)
     res[q] = {'n': len(r['widgets']), 'answer': r['answer'][:120]}
+    if q == '데이터 통합 현황':
+        res[q]['period'] = next(card for w in r['widgets'] if w['type'] == 'kpi'
+                               for card in w['data'] if card['label'] == '기간')
 b = agent.briefing()
 res['briefing'] = {'n': len(b['widgets']), 'answer': b['answer'][:120]}
 print(json.dumps(res, ensure_ascii=False))
@@ -87,7 +90,9 @@ print(json.dumps(res, ensure_ascii=False))
     r = subprocess.run([sys.executable, "-c", code], cwd=ROOT, env=env, capture_output=True, text=True, timeout=300)
     assert r.returncode == 0, r.stderr[-3000:]  # 윤일(2024-03-01 → 작년 2/29) 등에서 예외 없이
     res = json.loads(r.stdout.strip().splitlines()[-1])
-    assert res["데이터 통합 현황"]["n"] > 0 and "일" in json.dumps(res["데이터 통합 현황"], ensure_ascii=False) or True
+    assert res["데이터 통합 현황"]["n"] == 3
+    assert res["데이터 통합 현황"]["period"] == {
+        "label": "기간", "value": 428, "unit": "일", "sub": "2023-01-01 ~ 2024-03-03 시간 단위"}
     assert "패턴" in res["라관 비슷한 건물이랑 비교해 줘"]["answer"] or res["라관 비슷한 건물이랑 비교해 줘"]["n"] == 0
 
 
