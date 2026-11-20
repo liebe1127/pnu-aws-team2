@@ -6,17 +6,21 @@ import { C, MAP } from './tokens';
 export default function CampusPlan({ campus, status, onPick }: { campus: CampusFile; status: CampusStatus; onPick: (b: CampusBuilding) => void }) {
   const [x0, y0, x1, y1] = campus.bounds;
   const pts = (p: number[][]) => p.map(([x, y]) => `${x.toFixed(1)},${(-y).toFixed(1)}`).join(' ');
+  const clickable = (b: CampusBuilding) => b.code === '102' || !!(b.code && status.data.has(b.code));
   const fill = (b: CampusBuilding) =>
     b.code === '102' ? MAP.me : b.code && status.alerts.has(b.code) ? C.alert : b.code && status.data.has(b.code) ? MAP.buildingData : MAP.building;
   return (
     <div className="cmp-plan">
-      <svg viewBox={`${x0 - 20} ${-y1 - 20} ${x1 - x0 + 40} ${y1 - y0 + 40}`} role="img" aria-label="부산대학교 장전캠퍼스 지도">
+      <svg viewBox={`${x0 - 20} ${-y1 - 20} ${x1 - x0 + 40} ${y1 - y0 + 40}`} role="group" aria-label="부산대학교 장전캠퍼스 지도">
         <rect x={x0 - 20} y={-y1 - 20} width={x1 - x0 + 40} height={y1 - y0 + 40} fill={MAP.ground} />
         {campus.roads.map((r, i) => (
           <polyline key={i} points={pts(r.pts)} fill="none" stroke={MAP.road} strokeWidth={Math.max(1.6, r.w)} strokeLinecap="round" strokeLinejoin="round" />
         ))}
         {campus.buildings.map((b, i) => (
-          <polygon key={i} points={pts(b.poly)} fill={fill(b)} stroke={b.code === '102' ? MAP.me : MAP.edge} strokeOpacity={0.6} strokeWidth={0.8} onClick={() => onPick(b)} style={{ cursor: 'pointer' }}>
+          <polygon key={i} points={pts(b.poly)} fill={fill(b)} stroke={b.code === '102' ? MAP.me : MAP.edge} strokeOpacity={0.6} strokeWidth={0.8} role={clickable(b) ? 'button' : undefined} tabIndex={clickable(b) ? 0 : undefined}
+            aria-label={`${b.code ?? ''} ${b.name} ${b.code === '102' ? 'IT관 진입' : clickable(b) ? '원인 조사' : '사용량 데이터 없음'}`}
+            onKeyDown={(e) => { if (clickable(b) && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); onPick(b); } }}
+            onClick={() => clickable(b) && onPick(b)} style={{ cursor: clickable(b) ? 'pointer' : 'default' }}>
             <title>{`${b.code ? b.code + ' ' : ''}${b.name}`}</title>
           </polygon>
         ))}

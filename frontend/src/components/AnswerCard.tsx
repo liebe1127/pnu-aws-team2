@@ -47,7 +47,7 @@ function AnswerText({ body, showHead = true }: { body: string; showHead?: boolea
   );
 }
 
-function Followups({ res, onAsk, onPin }: { res: AskResponse; onAsk: (q: string) => void; onPin: (q: string) => void }) {
+function Followups({ res, onAsk, onPin, busy }: { busy?: boolean; res: AskResponse; onAsk: (q: string) => void; onPin: (q: string) => void }) {
   const sug = (res.suggestions || []).slice(0, 3);
   if (!res.pin_suggestion && sug.length === 0) return null;
   return (
@@ -62,7 +62,7 @@ function Followups({ res, onAsk, onPin }: { res: AskResponse; onAsk: (q: string)
       )}
       <div className="chips">
         {sug.map((s) => (
-          <button key={s} className="chip" title={s} onClick={() => onAsk(s)}>{s}</button>
+          <button key={s} className="chip" disabled={busy} title={s} onClick={() => onAsk(s)}>{s}</button>
         ))}
       </div>
     </footer>
@@ -94,7 +94,7 @@ function siteMemo(o: { title: string; period: string; actual?: Record<string, un
 }
 
 /** 원인 조사(explain) 결과: 큰 증감 → 실제/예상 → 근거 차트 → 확인된 사실 | AI 해석 */
-function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
+function Investigation({ entry, onAsk, onPin, selected, onSelect, busy }: CardProps) {
   const { res } = entry;
   const ws = [...res.widgets].sort((a, b) => (a.order ?? 99) - (b.order ?? 99));
   const kpi = ws.find((w) => w.type === 'kpi');
@@ -111,7 +111,7 @@ function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
   const facts: string[] = [];
   if (m) facts.push(`분석 기간 ${m[2]} ~ ${m[3]}`);
   if (main?.highlight && main.highlight.label === '이상 구간') facts.push(`이상 구간 ${main.highlight.from} ~ ${main.highlight.to}`);
-  if (expected) facts.push(MOCK ? '예상 = 기준 사용량 (mock: 앞뒤 달 평균)' : '예상 = 기온·주말·휴일·방학을 반영한 회귀 예상 사용량');
+  if (expected) facts.push(MOCK ? '예상 = 기준 사용량 (시연: 앞뒤 달 평균)' : '예상 = 기온·주말·휴일·방학을 반영한 회귀 예상 사용량');
   const sp = splitPoints(body);
   const [copied, setCopied] = useState<string | null>(null);
   const copyMemo = async (e: React.MouseEvent) => {
@@ -141,7 +141,7 @@ function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
       {(sp.head || sp.checks.length > 0) && (
         <div className="verdict">
           {sp.head && <p className="verdict-head">{sp.head}</p>}
-          {sp.checks.length > 0 && <p className="verdict-next"><b>다음 확인</b> {sp.checks.join(' · ')}</p>}
+          <p className="verdict-next"><b>다음 확인</b> {sp.checks.length ? sp.checks.join(' · ') : '설비·운영 기록을 확인하세요. 원인은 아직 후보입니다.'}</p>
         </div>
       )}
       <div className="figure-row">
@@ -194,7 +194,7 @@ function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
           {rest.map((w) => <Widget key={w.id} w={w} onAsk={onAsk} />)}
         </div>
       )}
-      <Followups res={res} onAsk={onAsk} onPin={onPin} />
+      <Followups res={res} onAsk={onAsk} onPin={onPin} busy={busy} />
     </article>
   );
 }
@@ -204,11 +204,12 @@ interface CardProps {
   onAsk: (q: string) => void;
   onPin: (q: string) => void;
   selected?: boolean;
+  busy?: boolean;
   onSelect?: () => void;
 }
 
 export default function AnswerCard(props: CardProps) {
-  const { entry, onAsk, onPin, selected, onSelect } = props;
+  const { entry, onAsk, onPin, selected, onSelect, busy } = props;
   const { res } = entry;
   if (res.intent === 'explain' && res.widgets.some((w) => w.type === 'kpi') && res.widgets.some((w) => w.type === 'line'))
     return <Investigation {...props} />;
@@ -229,7 +230,7 @@ export default function AnswerCard(props: CardProps) {
           {widgets.map((w) => <Widget key={w.id} w={w} onAsk={onAsk} />)}
         </div>
       )}
-      <Followups res={res} onAsk={onAsk} onPin={onPin} />
+      <Followups res={res} onAsk={onAsk} onPin={onPin} busy={busy} />
     </article>
   );
 }
