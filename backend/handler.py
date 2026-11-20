@@ -1,0 +1,82 @@
+"""HTTP 라우팅. Lambda Function URL 이벤트와 로컬 서버가 같은 route()를 쓴다."""
+from __future__ import annotations
+
+import base64
+import json
+import traceback
+
+from . import agent, config, store
+from .tools import analytics as A
+
+
+class HTTPError(Exception):
+    def __init__(self, status: int, msg: str):
+        super().__init__(msg)
+        self.status = status
+
+
+def route(method: str, path: str, query: dict, body: dict | None, headers: dict) -> tuple[int, dict | list]:
+    if method == "OPTIONS":
+        return 204, {}
+    if path.rstrip("/") in ("", "/health"):
+        return 200, {"ok": True, "llm": config.LLM_PROVIDER, "engine": config.QUERY_ENGINE}
+    if config.API_KEY and headers.get("x-api-key") != config.API_KEY:
+        raise HTTPError(401, "API 키가 올바르지 않습니다")
+    body = body or {}
+    user = str(body.get("userId") or query.get("userId") or "u1")[:40]
+    p = path.rstrip("/")
+    if p == "/ask" and method == "POST":
+        q = str(body.get("question") or "").strip()
+        if not q:
+            raise HTTPError(400, "question이 비어 있습니다")
+        hist = body.get("history") if isinstance(body.get("history"), list) else []
+        res = agent.ask(q, hist)
+        res["pin_suggestion"] = store.pin_suggestion(user, q, res.get("intent"))
+        return 200, res
+    if p == "/briefing" and method == "GET":
+        res = agent.briefing()
+        res["pin_suggestion"] = None
+        return 200, res
+    if p == "/meta" and method == "GET":
+        b = A.buildings()
+        return 200, {"today": config.TODAY, "site": config.META["site"], "period": config.META["period"],
+                     "meters": config.META["meters"], "data_quality": config.META["data_quality"],
+                     "buildings": [{"building_id": r.building_id, "name": r["name"], "use": r.use, "sqm": float(r.sqm),
+                                    "cluster": r.cluster, "x_pct": float(r.x_pct), "y_pct": float(r.y_pct)} for _, r in b.iterrows()]}
+    if p == "/dashboard":
+        s = store.store()
+        if method == "POST":
+            qs = [str(x)[:500] for x in (body.get("questions") or []) if str(x).strip()][:12]
+            if not qs:
+                raise HTTPError(400, "저장할 질문이 없습니다")
+            return 200, {"dashboardId": s.save_dashboard(user, str(body.get("name") or "내 대시보드")[:60], qs)}
+        if method == "GET":
+            return 200, s.list_dashboards(user)
+        if method == "DELETE":
+            s.delete_dashboard(user, str(query.get("dashboardId") or body.get("dashboardId") or ""))
+            return 200, {"ok": True}
+    raise HTTPError(404, f"{method} {path} 없음")
+
+
+def handle(method, path, query, raw_body, headers) -> tuple[int, str]:
+    try:
+        body = json.loads(raw_body) if raw_body else None
+        status, payload = route(method, path, query or {}, body, {k.lower(): v for k, v in (headers or {}).items()})
+    except HTTPError as e:
+        status, payload = e.status, {"error": str(e)}
+    except json.JSONDecodeError:
+        status, payload = 400, {"error": "JSON 형식이 아닙니다"}
+    except Exception as e:  # noqa: BLE001
+        traceback.print_exc()
+        status, payload = 500, {"error": f"서버 오류: {str(e)[:200]}"}
+    return status, json.dumps(payload, ensure_ascii=False, default=str)
+
+
+def lambda_handler(event, context):  # Function URL (payload v2)
+    http = event.get("requestContext", {}).get("http", {})
+    raw = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        raw = base64.b64decode(raw).decode()
+    status, text = handle(http.get("method", "GET"), event.get("rawPath", "/"), event.get("queryStringParameters"), raw,
+                          event.get("headers"))
+    return {"statusCode": status, "headers": {"content-type": "application/json; charset=utf-8"}, "body": text}

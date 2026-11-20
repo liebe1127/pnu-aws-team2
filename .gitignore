@@ -5,3 +5,9 @@ __pycache__/
 .venv/
 build/
 function.zip
+data_prep/raw/
+data/
+.dashboards/
+node_modules/
+frontend/out/
+frontend/.next/
