@@ -180,7 +180,8 @@ export default function V2Page() {
   return (
     <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
       <div className="v2-map">
-        <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }} bare onDetail={setDetail} focus={focusReq} />
+        <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }}
+          bare onDetail={setDetail} focus={focusReq} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
       </div>
       <div className="v2-shade" aria-hidden="true" />
 
