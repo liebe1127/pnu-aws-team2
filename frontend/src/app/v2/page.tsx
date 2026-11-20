@@ -92,7 +92,13 @@ export default function V2Page() {
   const aiMin = mins.includes('ai');
   const chatRef = useRef<HTMLElement>(null);
   const [chatH, setChatH] = useState<number | null>(null);
-  const clampH = (h: number) => Math.round(Math.max(180, Math.min(h, (typeof window === 'undefined' ? 900 : window.innerHeight) - 140)));
+  const colRef = useRef<HTMLDivElement>(null); // 오른쪽 열(위 = 분석 결과, 아래 = AI 분석 대화). 대화창은 최대 절반
+  const clampH = (h: number) => {
+    const col = colRef.current?.getBoundingClientRect().height ?? ((typeof window === 'undefined' ? 900 : window.innerHeight) - 140);
+    return Math.round(Math.max(160, Math.min(h, (col - 10) / 2)));
+  };
+  const [selId, setSelId] = useState<string | null>(null); // null = 가장 최근 답
+  const resEntry = chat.find((e) => e.id === selId) ?? chat[chat.length - 1];
   useEffect(() => { try { const v = Number(localStorage.getItem('v2.chatH')); if (v > 0) setChatH(v); } catch { /* 저장 불가 */ } }, []);
   const saveChatH = (h: number | null) => { setChatH(h); try { if (h) localStorage.setItem('v2.chatH', String(h)); else localStorage.removeItem('v2.chatH'); } catch { /* 저장 불가 */ } };
   const startResize = (e: React.PointerEvent) => {
@@ -116,6 +122,7 @@ export default function V2Page() {
     try {
       const res = await api.ask(question, userId, hist.current, detail ? { building_code: '102' } : undefined);
       setChat((p) => [...p, { id: `${Date.now()}`, question, res }]);
+      setSelId(null);
       if (!res.blocked) hist.current = [...hist.current, { role: 'user' as const, content: question }, { role: 'assistant' as const, content: res.answer }].slice(-6);
     } catch (e) { say(e instanceof Error ? e.message : String(e)); } finally { busyRef.current = false; setBusy(null); }
   }, [userId, detail]);
@@ -170,6 +177,8 @@ export default function V2Page() {
   useEffect(() => { try { setDismissed(JSON.parse(localStorage.getItem('v2.dismissed') || '[]')); } catch { /* 저장 불가 */ } }, []);
   const saveDismissed = (d: string[]) => { setDismissed(d); try { localStorage.setItem('v2.dismissed', JSON.stringify(d)); } catch { /* 저장 불가 */ } };
   const live = alerts.filter((a) => !dismissed.includes(a.key));
+  const nElec = live.filter((a) => a.meter === 'electricity').length;
+  const nGas = live.filter((a) => a.meter === 'gas').length;
   const [allAlerts, setAllAlerts] = useState(false);
   const shown = allAlerts ? live : live.filter((a) => live.filter((x) => x.meter === a.meter).indexOf(a) < ALERT_PER);
   const [bellOpen, setBellOpen] = useState(false);
@@ -384,9 +393,12 @@ export default function V2Page() {
               )}
             </ul>
           )}
-          <button className="v2-bell" onClick={() => setBellOpen((o) => !o)} aria-expanded={bellOpen} title={`알림 ${live.length}건`} aria-label={`알림 ${live.length}건`}>
+          {/* 알림 수를 미터별로 나눠 보여 준다: ⚡ 전기 · 🔥 가스 */}
+          <button className="v2-bell" onClick={() => setBellOpen((o) => !o)} aria-expanded={bellOpen}
+            title={`알림 ${live.length}건 (전기 ${nElec} · 가스 ${nGas})`} aria-label={`알림 전기 ${nElec}건, 가스 ${nGas}건`}>
             <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true"><path d="M12 22a2 2 0 0 0 2-2h-4a2 2 0 0 0 2 2zm6-6V11a6 6 0 0 0-5-5.9V4a1 1 0 0 0-2 0v1.1A6 6 0 0 0 6 11v5l-2 2v1h16v-1z" fill="currentColor" /></svg>
-            {live.length > 0 && <b>{live.length}</b>}
+            <span className={`cnt elec${nElec ? '' : ' zero'}`}><i aria-hidden="true">⚡</i>{nElec}</span>
+            <span className={`cnt gas${nGas ? '' : ' zero'}`}><i aria-hidden="true">🔥</i>{nGas}</span>
           </button>
         </div>
         <button className={`v2-switch ${mode}`} role="switch" aria-checked={mode === 'light'} aria-label={mode === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
@@ -478,7 +490,20 @@ export default function V2Page() {
         </div>
       )}
 
-      <aside className={`v2-chat${aiMin ? ' min' : ''}`} aria-label="AI 분석" style={!aiMin && chatH ? { top: 'auto', height: chatH } : undefined} ref={chatRef}>
+      <div className="v2-rightcol" ref={colRef}>
+      {/* 위: 분석 결과(고른 답의 그래프·수치·근거를 크게). 아래 대화에서 지난 답을 누르면 그 답으로 바뀐다 */}
+      <section className={`v2-result${mins.includes('res') ? ' min' : ''}`} aria-label="분석 결과" aria-live="polite">
+        <header><b>분석 결과</b><small>{resEntry ? resEntry.question : '질문하면 그래프·수치가 여기에'}</small>
+          <button className="v2-minbtn" onClick={() => toggleMin('res')} aria-expanded={!mins.includes('res')} aria-label={mins.includes('res') ? '펼치기' : '최소화'} title={mins.includes('res') ? '펼치기' : '최소화'}>{mins.includes('res') ? '+' : '−'}</button>
+        </header>
+        {!mins.includes('res') && (
+          <div className="v2-result-body">
+            {resEntry ? <AnswerCard key={resEntry.id} entry={resEntry} focus busy={!!busy} onAsk={(q) => void runAsk(q)} />
+              : <p className="v2-empty">{busy ? '분석 중… (보통 10~30초)' : '아래에서 질문하거나 주제를 고르면, 답의 그래프와 근거가 여기에 크게 나와요.'}</p>}
+          </div>
+        )}
+      </section>
+      <aside className={`v2-chat${aiMin ? ' min' : ''}`} aria-label="AI 분석" style={!aiMin && chatH ? { height: chatH } : undefined} ref={chatRef}>
         {!aiMin && (
           <div className="v2-grip" role="separator" aria-orientation="horizontal" aria-label="AI 분석 창 높이 조절 (위아래로 끌기, 화살표 키)" tabIndex={0}
             onPointerDown={startResize} onDoubleClick={() => saveChatH(null)}
@@ -490,12 +515,22 @@ export default function V2Page() {
         {!aiMin && <>
         <div className="v2-chat-log" ref={log} aria-live="polite">
           {!chat.length && !busy && <p className="v2-empty">건물 이상·원인·비교·대책을 물어보세요.{detail ? ' 지금은 IT관 기준으로 답해요.' : ''}</p>}
-          {chat.map((e) => (
-            <div key={e.id} className="v2-msg">
-              <p className="q">{e.question}</p>
-              <div className="a"><AnswerCard entry={e} busy={!!busy} onAsk={(q) => void runAsk(q)} /></div>
-            </div>
-          ))}
+          {chat.map((e) => {
+            const lines = e.res.answer.split('\n').map((l) => l.trim()).filter(Boolean);
+            const head = lines.find((l) => !l.startsWith('-') && !l.startsWith('(')) ?? lines[0] ?? '';
+            const pts = lines.filter((l) => l.startsWith('- ')).slice(0, 2).map((l) => l.slice(2));
+            const on = resEntry?.id === e.id;
+            return (
+              <div key={e.id} className="v2-msg">
+                <p className="q">{e.question}</p>
+                <button className={`a short${on ? ' on' : ''}`} onClick={() => setSelId(e.id)} aria-pressed={on} title="위 분석 결과에서 그래프·수치 보기">
+                  <b>{head}</b>
+                  {pts.map((p) => <span key={p}>· {p}</span>)}
+                  <em>{on ? '위에 표시 중' : '그래프·수치 보기 ↑'}</em>
+                </button>
+              </div>
+            );
+          })}
           {busy && <div className="v2-msg"><p className="q">{busy}</p><p className="v2-wait" role="status">분석 중… (보통 10~30초)</p></div>}
         </div>
         <div className="v2-topics" role="tablist" aria-label="질문 주제">
@@ -514,6 +549,7 @@ export default function V2Page() {
         </form>
         </>}
       </aside>
+      </div>
       {toast && <div className={`toast ${toast.ok ? 'ok' : ''}`} role="status">{toast.text}</div>}
       <IntroSplash />
     </div>

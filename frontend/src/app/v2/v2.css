@@ -42,9 +42,17 @@
 .v2-brand small { font-size: 11px; font-weight: 500; color: var(--dim); letter-spacing: 0; }
 .v2-spacer { flex: 1; }
 
-.v2-bell { position: relative; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; }
+.v2-bell { position: relative; display: flex; align-items: center; gap: 6px; height: 34px; padding: 0 10px; border: 1px solid rgba(15, 37, 51, 0.08); border-radius: 999px; background: #ffffff; color: #0f2533; cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 37, 51, 0.10); }
+.v2-bell:hover, .v2-alerts.open .v2-bell { background: #ffffff !important; box-shadow: 0 3px 12px rgba(14, 165, 233, 0.25); }
+.v2-bell .cnt i { font-size: 13px !important; }
+.v2-bell .cnt { display: inline-flex; align-items: center; gap: 2px; min-width: 30px; height: 20px; padding: 0 7px 0 5px; border-radius: 999px; font-size: 11px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.v2-bell .cnt i { font-style: normal; font-size: 11px; line-height: 1; }
+.v2-bell .cnt.elec { background: color-mix(in srgb, #f59e0b 20%, transparent); color: #b45309; }
+.v2-bell .cnt.gas { background: color-mix(in srgb, #ef4444 16%, transparent); color: #b91c1c; }
+.v2-bell .cnt.zero { opacity: 0.45; }
 .v2-bell:hover, .v2-alerts.open .v2-bell { background: var(--card); }
-.v2-bell b { position: absolute; top: 2px; right: 2px; min-width: 15px; height: 15px; padding: 0 3px; border-radius: 999px; background: var(--lime); color: var(--lime-ink); font-size: 9px; display: grid; place-items: center; }
+
 
 /* 제목 + 번호 원 */
 .v2-title { position: absolute; top: 56px; left: var(--gap); z-index: 4; pointer-events: none; }
@@ -180,7 +188,10 @@
 .v2.light .v2-months i.on b { background: var(--lime); }
 
 /* ---------- 오른쪽: AI 분석 대화창(아래에 지도 조작 막대) ---------- */
-.v2-chat { position: absolute; z-index: 4; right: var(--gap); top: 66px; bottom: calc(var(--gap) + 54px); width: var(--chat);
+/* 오른쪽 열: 위 = 분석 결과(남는 높이), 아래 = AI 분석 대화(기본 절반, 최대 절반) */
+.v2-rightcol { position: absolute; z-index: 4; right: var(--gap); top: 66px; bottom: calc(var(--gap) + 54px); width: var(--chat);
+  display: flex; flex-direction: column; gap: 10px; }
+.v2-chat { position: relative; flex: 0 0 auto; height: calc(50% - 5px); min-height: 0;
   display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px; }
 .v2-chat > header { display: flex; align-items: baseline; gap: 8px; padding: 2px 0 8px; border-bottom: 1px solid var(--line); }
 .v2-chat > header b { font-size: 14px; font-weight: 600; }
@@ -270,7 +281,7 @@
 .v2-grip:focus-visible { outline: none; }
 .v2-chat > header { align-items: center; }
 .v2-chat > header .v2-minbtn { margin-left: auto; }
-.v2-chat.min { top: auto !important; height: auto !important; }
+.v2-chat.min { height: auto !important; }
 .v2-chat.min > header { border-bottom: 0; padding-bottom: 2px; }
 
 /* ---------- AI 분석: 질문 주제 · 음성 ---------- */
@@ -312,3 +323,29 @@
 .v2.ready { animation: v2-in 0.18s ease-out; }
 @keyframes v2-in { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .v2.ready { animation: none; } }
+
+/* ---------- 위: 분석 결과 ---------- */
+.v2-result { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 16px;
+  background: var(--card); border: 1px solid var(--line); -webkit-backdrop-filter: blur(18px) saturate(1.1); backdrop-filter: blur(18px) saturate(1.1); }
+.v2.light .v2-result { box-shadow: 0 6px 20px rgba(15, 37, 51, 0.08), 0 1px 3px rgba(15, 37, 51, 0.05); }
+.v2-result.min { flex: 0 0 auto; }
+.v2-result > header { display: flex; align-items: center; gap: 8px; padding-bottom: 8px; border-bottom: 1px solid var(--line); min-width: 0; }
+.v2-result > header b { flex: none; font-size: 14px; font-weight: 600; }
+.v2-result > header small { min-width: 0; font-size: 11px; color: var(--dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.v2-result > header .v2-minbtn { margin-left: auto; }
+.v2-result.min > header { border-bottom: 0; padding-bottom: 0; }
+.v2-result-body { flex: 1; min-height: 0; overflow-y: auto; scrollbar-width: thin; font-size: 12px; }
+.v2-result-body .hud-card, .v2-result-body .card { background: transparent !important; border: 0 !important; box-shadow: none !important; padding: 0 !important; margin: 0 !important; }
+
+/* 대화 속 짧은 답(결론 + 근거 2줄): 누르면 위 분석 결과에 그래프·수치 */
+.v2-msg .a.short { display: flex; flex-direction: column; gap: 3px; width: 100%; text-align: left; border: 1px solid transparent; cursor: pointer; color: var(--ink); font: inherit; font-size: 12px; }
+.v2-msg .a.short b { font-weight: 600; line-height: 1.45; }
+.v2-msg .a.short span { color: var(--dim); line-height: 1.45; }
+.v2-msg .a.short em { margin-top: 2px; font-style: normal; font-size: 10px; color: var(--lime); }
+.v2-msg .a.short:hover { border-color: color-mix(in srgb, var(--lime) 50%, transparent); }
+.v2-msg .a.short.on { border-color: var(--lime); }
+@media (max-width: 1000px) {
+  .v2-rightcol { position: static; width: auto; margin: 12px; }
+  .v2-result { max-height: 70vh; }
+  .v2-chat { height: 60vh; margin: 0; }
+}
