@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>캠퍼스 에너지 · 디자인 비교</title>
+<style>
+/* Hallmark · pre-emit critique: P4 H4 E4 S5 R5 V4 · local research review, not product implementation */
+:root{--bg:#F5F7FA;--surface:#FFFFFF;--soft:#EEF2F7;--text:#172B4D;--muted:#526174;--accent:#007F7B;--on-accent:#FFFFFF;--line:#D8E0EA;--control:#748399;--normal:#237A50;--warn:#8A5700;--alert:#B42318;--font:'Noto Sans KR','Apple SD Gothic Neo','Malgun Gothic',system-ui,sans-serif;--radius:8px;--gap:20px}
+*{box-sizing:border-box}html,body{margin:0;overflow-x:clip;background:var(--bg);color:var(--text)}body{font-family:var(--font);font-size:14px;line-height:1.5}button,input,select{font:inherit}button,a,select{touch-action:manipulation}button{cursor:pointer}a{color:var(--accent);text-underline-offset:3px}button:focus-visible,a:focus-visible,select:focus-visible,input:focus-visible{outline:2px solid var(--accent);outline-offset:3px}
+header{padding:20px 28px 14px;background:var(--surface);border-bottom:1px solid var(--line)}.title-row{display:flex;justify-content:space-between;align-items:center;gap:16px}h1{font-size:24px;line-height:1.3;margin:0;letter-spacing:-.04em;overflow-wrap:anywhere;min-width:0}h2{font-size:16px;margin:0}.eyebrow{font-size:12px;color:var(--muted);margin:0 0 6px}.lead{margin:8px 0 0;color:var(--muted)}.links{display:flex;gap:16px;flex-wrap:wrap}.links a{white-space:nowrap}.tabs{display:flex;gap:8px;flex-wrap:wrap;margin-top:16px}.tab{border:1px solid var(--control);background:var(--surface);color:var(--text);border-radius:var(--radius);padding:9px 15px;white-space:nowrap}.tab[aria-pressed=true]{background:var(--accent);border-color:var(--accent);color:var(--on-accent)}main{padding:20px 28px 28px}.summary{margin:0 0 14px;font-size:16px;font-weight:600}.comparison{display:grid;grid-template-columns:minmax(0,.68fr) minmax(0,1.32fr);gap:var(--gap);align-items:start}figure{min-width:0;margin:0;background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);overflow:clip}figcaption{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 14px;border-bottom:1px solid var(--line);color:var(--muted)}figcaption strong{color:var(--text)}figcaption a{white-space:nowrap}.viewport{height:min(56vh,550px);min-height:280px;overflow:auto;overscroll-behavior:contain;background:var(--soft)}.viewport img{display:block;width:100%;height:auto}.after-viewport{display:grid;place-items:center}.after-viewport img{object-fit:contain;max-height:100%}.caption{padding:9px 14px;color:var(--muted);font-size:12px;min-height:39px}.facts{display:flex;gap:8px 20px;flex-wrap:wrap;margin:12px 0 18px;color:var(--muted);font-size:13px}.facts span{font-variant-numeric:tabular-nums}.facts strong{color:var(--text)}.decisions{border-top:1px solid var(--line);padding-top:16px}.decisions-head{display:flex;align-items:baseline;gap:16px;flex-wrap:wrap;margin-bottom:12px}.decisions-head p{margin:0;color:var(--muted);font-size:12px}.decision-grid{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}.decision{background:var(--surface);border:1px solid var(--line);border-radius:var(--radius);padding:12px}.decision-title{display:block;font-weight:600;margin-bottom:8px}.decision select,.decision input{display:block;width:100%;min-width:0;background:var(--surface);color:var(--text);border:1px solid var(--control);border-radius:6px;padding:7px 9px}.decision input{margin-top:8px}.decision input::placeholder{color:var(--muted)}.status{display:block;margin-top:10px;min-height:21px;color:var(--muted);font-size:12px}footer{font-size:12px;color:var(--muted);margin-top:12px}.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:clip;clip-path:inset(50%);white-space:nowrap;border:0}
+@media(max-width:850px){.title-row{align-items:flex-start;flex-direction:column}.comparison{grid-template-columns:1fr}.viewport{height:380px}.decision-grid{grid-template-columns:1fr}.after-viewport{height:auto;min-height:0}.after-viewport img{max-height:none}.links{gap:12px}}
+@media(max-width:450px){header{padding:16px}main{padding:16px}h1{font-size:21px}.tab{padding:8px 10px;font-size:13px}.viewport{height:300px}.after-viewport{height:auto}.summary{font-size:14px}.facts{font-size:12px}figcaption{font-size:12px;padding:8px}.caption{padding:8px}.decision-title{font-size:14px}}
+</style>
+</head>
+<body>
+<header>
+  <p class="eyebrow">2026.11.20 · 디자인 리서치 · 제품 코드 변경 없음</p>
+  <div class="title-row"><h1>추천 A · 먼저 볼 이상과 근거를 한 화면에</h1><nav class="links" aria-label="관련 문서"><a href="brief.md">브리프</a><a href="verification.md">검증 기록</a></nav></div>
+  <p class="lead">왼쪽은 기존 화면, 오른쪽은 생성 시안입니다. 시안은 1440×1000이며 실제로 동작하는 앱은 아닙니다.</p>
+  <div class="tabs" role="group" aria-label="비교할 시안">
+    <button class="tab" data-view="a" aria-pressed="true">A 캠퍼스 · 추천</button>
+    <button class="tab" data-view="b" aria-pressed="false">B 캠퍼스</button>
+    <button class="tab" data-view="district" aria-pressed="false">A 상권</button>
+  </div>
+</header>
+<main>
+  <p class="summary" id="summary">브리핑 → 이상 3건 → 선택 건물의 실제·예상 → 다음 질문</p>
+  <section class="comparison" aria-label="현재 화면과 디자인 제안 비교">
+    <figure>
+      <figcaption><strong>현재 화면</strong><a id="before-link" href="refs/current-campus.png" target="_blank" rel="noopener">전체 이미지</a></figcaption>
+      <div class="viewport" tabindex="0" aria-label="기존의 긴 화면, 스크롤해서 보기"><img id="before" src="refs/current-campus.png" alt="현재 캠퍼스 화면. 작은 KPI와 큰 가상 지도, 길게 이어지는 답변과 차트."></div>
+      <div class="caption">긴 원본을 그대로 보존했습니다. 이 영역에서 아래로 스크롤할 수 있습니다.</div>
+    </figure>
+    <figure>
+      <figcaption><strong id="after-title">A · 밝은 브리핑</strong><a id="after-link" href="mock-A.png" target="_blank" rel="noopener">1440×1000 원본</a></figcaption>
+      <div class="viewport after-viewport"><img id="after" src="mock-A.png" width="1440" height="1000" alt="밝은 캠퍼스 시안. 우선 이상 세 건, Stewart +143.9%, 실제 예상 차트와 실행 근거가 한 화면에 있음."></div>
+      <div class="caption" id="after-note">곡선·지도 점·trace 단계명은 표현 예시. 구현 때 실제 응답 데이터로 교체합니다.</div>
+    </figure>
+  </section>
+  <div class="facts" id="facts"><span><strong>Stewart +143.9%</strong> 로컬 데이터 재집계 확인</span><span>우선 확인 <strong>3건</strong> / 캠퍼스 전체 이상 <strong>13건</strong></span><span>원인 확정·절감 효과 <strong>미확인</strong></span></div>
+  <section class="decisions" aria-labelledby="decision-title">
+    <div class="decisions-head"><h2 id="decision-title">검토 메모</h2><p>선택과 한 줄 메모는 이 브라우저에만 저장됩니다. 구현을 실행하거나 외부로 전송하지 않습니다.</p></div>
+    <div class="decision-grid">
+      <div class="decision"><label class="decision-title" for="choice-layout">1. A의 밝은 브리핑 구조</label><select id="choice-layout" data-save="layout"><option value="">검토 전</option><option>승인</option><option>보류</option><option>거절</option></select><label class="sr-only" for="note-layout">화면 구조 한 줄 메모</label><input id="note-layout" data-save="layout-note" placeholder="한 줄 메모" maxlength="240"></div>
+      <div class="decision"><label class="decision-title" for="choice-evidence">2. 차트·AI 근거·후속 질문 규칙</label><select id="choice-evidence" data-save="evidence"><option value="">검토 전</option><option>승인</option><option>보류</option><option>거절</option></select><label class="sr-only" for="note-evidence">근거 표시 한 줄 메모</label><input id="note-evidence" data-save="evidence-note" placeholder="한 줄 메모" maxlength="240"></div>
+      <div class="decision"><label class="decision-title" for="choice-district">3. 상권 지도·표본·기간 구분</label><select id="choice-district" data-save="district"><option value="">검토 전</option><option>승인</option><option>보류</option><option>거절</option></select><label class="sr-only" for="note-district">상권 화면 한 줄 메모</label><input id="note-district" data-save="district-note" placeholder="한 줄 메모" maxlength="240"></div>
+    </div>
+    <output class="status" id="save-status" aria-live="polite">검토 메모는 선택 사항입니다.</output>
+  </section>
+  <footer>근거 범위: 공식 제품 문서·발표, 제공 캡처, 저장소 코드, 로컬 Parquet. 실제 관리자 사용성·발표장 가독성·다른 모델 계열 검토는 미확인.</footer>
+</main>
+<script>
+const views={
+ a:{before:'refs/current-campus.png',image:'mock-A.png',title:'A · 밝은 브리핑',summary:'브리핑 → 이상 3건 → 선택 건물의 실제·예상 → 다음 질문',alt:'밝은 캠퍼스 시안. 우선 이상 세 건, Stewart +143.9%, 실제 예상 차트와 실행 근거가 한 화면에 있음.',note:'곡선·지도 점·trace 단계명은 표현 예시. 구현 때 실제 응답 데이터로 교체합니다.',facts:['Stewart +143.9% · 로컬 데이터 재집계 확인','우선 확인 3건 / 캠퍼스 전체 이상 13건','원인 확정·절감 효과 미확인']},
+ b:{before:'refs/current-campus.png',image:'mock-B.png',title:'B · 다크 조사 작업대',summary:'이상 큐 / 차트 / AI 조사 패널을 동시에 보는 구조',alt:'다크 캠퍼스 시안. 왼쪽 이상 목록, 가운데 Stewart 차트, 오른쪽 AI 조사와 입력창.',note:'장시간 조사에 적합한 대안. 이번 기본 구현 추천은 A이며 사용성 우위는 실험하지 않았습니다.',facts:['같은 수치·다른 정보 구조','Stewart 실제 132,848 / 예상 54,460 kWh','시계열 곡선·시간대 패턴은 표현 예시']},
+ district:{before:'refs/current-energy.png',image:'mock-A-district.png',title:'A · 부산대 정문 상권',summary:'상가·승하차·전력의 범위를 나누고, 같은 업종 이웃보다 높은 후보를 점검',alt:'밝은 상권 시안. 상가 2764곳, 역 승하차 학기 34544명 방학 27525명, 점 지도 예시와 장전동 293-167 상세.',note:'지도 점 배치는 예시. 전력 2024.08–2026.07 / 승하차 2026.01–09로 기간이 다릅니다.',facts:['상가 2,764곳 ≠ 전기 분석 77개 지번','장전동 293-167 · 증가 +66.7% / 이웃 대비 +44.9%p','같은 기간의 인과 비교 아님 · 대기전력 원인 미확인']}
+};
+for(const button of document.querySelectorAll('[data-view]'))button.addEventListener('click',()=>{
+ const v=views[button.dataset.view];
+ for(const other of document.querySelectorAll('[data-view]'))other.setAttribute('aria-pressed',String(other===button));
+ document.getElementById('before').src=v.before;
+ document.getElementById('before').alt=button.dataset.view==='district'?'현재 상권 전력 분석 화면. 긴 답변, 세로 막대, 지번 상세 표.':'현재 캠퍼스 화면. 작은 KPI와 큰 가상 지도, 길게 이어지는 답변과 차트.';
+ document.getElementById('before-link').href=v.before;
+ document.getElementById('before').parentElement.scrollTop=0;
+ document.getElementById('after').src=v.image;document.getElementById('after').alt=v.alt;
+ document.getElementById('after-link').href=v.image;document.getElementById('after-title').textContent=v.title;
+ document.getElementById('summary').textContent=v.summary;document.getElementById('after-note').textContent=v.note;
+ document.getElementById('facts').replaceChildren(...v.facts.map(text=>{const el=document.createElement('span');el.textContent=text;return el;}));
+});
+const storageKey='pnu-energy-design-review-2026-11-20';
+let notes={};let saved=true;
+try{notes=JSON.parse(localStorage.getItem(storageKey)||'{}');if(!notes||typeof notes!=='object')notes={};}catch{saved=false;}
+for(const input of document.querySelectorAll('[data-save]')){
+ input.value=typeof notes[input.dataset.save]==='string'?notes[input.dataset.save]:'';
+ input.addEventListener('input',()=>{
+  notes[input.dataset.save]=input.value;
+  try{localStorage.setItem(storageKey,JSON.stringify(notes));document.getElementById('save-status').textContent='이 브라우저에 검토 메모를 저장했습니다.';}catch{document.getElementById('save-status').textContent='브라우저 저장을 사용할 수 없습니다. 이 화면을 닫으면 메모가 사라집니다.';}
+ });
+}
+if(!saved)document.getElementById('save-status').textContent='이 환경에서는 브라우저 메모 저장이 미확인입니다.';
+</script>
+</body>
+</html>

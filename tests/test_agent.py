@@ -41,7 +41,7 @@ def test_ranking_matches_direct_sum():
     s, e = A.period("last_week")
     top = A.ranking(period_name="last_week", n=1).facts["rows"][0]
     direct = db.q(f"""SELECT b.name, SUM(d.kwh) v FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
-WHERE d.meter = 'electricity' AND d.date BETWEEN DATE '{s}' AND DATE '{e}' GROUP BY b.name ORDER BY v DESC LIMIT 1""")
+WHERE d.meter = 'electricity' AND b.site = 'Bull' AND d.date BETWEEN DATE '{s}' AND DATE '{e}' GROUP BY b.name ORDER BY v DESC LIMIT 1""")
     assert top["building"] == direct.name.iloc[0]
     assert abs(top["value"] - direct.v.iloc[0]) < 1
 
@@ -54,3 +54,19 @@ def test_sql_guard_blocks(sql):
 
 def test_sql_guard_adds_limit():
     assert db.guard_sql("select * from buildings").endswith("LIMIT 200")
+
+
+def test_site_from_question_and_param():
+    r = agent.ask("Fox 캠퍼스 지난주 이상한 건물 있어?")
+    names = {row["building"] for w in r["widgets"] if w["type"] == "table" for row in w["data"]}
+    fox = set(A.buildings().query("site == 'Fox'").name)
+    assert names and names <= fox
+    r2 = agent.ask("지난주 전기 Top 5", site="Lamb")
+    top = r2["widgets"][-1]["data"][0]["building"]
+    assert top in set(A.buildings().query("site == 'Lamb'").name)
+
+
+def test_briefing_site_map_only_that_site():
+    b = agent.briefing("Fox")
+    m = next(w for w in b["widgets"] if w["type"] == "campus_map")
+    assert len(m["data"]) == len(A.buildings().query("site == 'Fox'"))

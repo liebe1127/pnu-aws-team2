@@ -1,0 +1,65 @@
+[
+  {
+    "file": "docs/design/mock-A.png",
+    "source_pixels": [
+      1487,
+      1058
+    ],
+    "export_pixels": [
+      1440,
+      1000
+    ],
+    "content_pixels": [
+      1405,
+      1000
+    ],
+    "offset": [
+      17,
+      0
+    ],
+    "method": "aspect-preserving export; no crop or semantic edit",
+    "bytes": 1083518
+  },
+  {
+    "file": "docs/design/mock-B.png",
+    "source_pixels": [
+      1487,
+      1058
+    ],
+    "export_pixels": [
+      1440,
+      1000
+    ],
+    "content_pixels": [
+      1405,
+      1000
+    ],
+    "offset": [
+      17,
+      0
+    ],
+    "method": "aspect-preserving export; no crop or semantic edit",
+    "bytes": 1277987
+  },
+  {
+    "file": "docs/design/mock-A-district.png",
+    "source_pixels": [
+      1487,
+      1058
+    ],
+    "export_pixels": [
+      1440,
+      1000
+    ],
+    "content_pixels": [
+      1405,
+      1000
+    ],
+    "offset": [
+      17,
+      0
+    ],
+    "method": "aspect-preserving export; no crop or semantic edit",
+    "bytes": 1405628
+  }
+]

@@ -30,7 +30,7 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
         if not q:
             raise HTTPError(400, "question이 비어 있습니다")
         hist = body.get("history") if isinstance(body.get("history"), list) else []
-        res = agent.ask(q, hist)
+        res = agent.ask(q, hist, body.get("site"))
         try:  # 고정 제안은 부가 기능 — 저장소 문제로 답변이 막히면 안 된다
             res["pin_suggestion"] = store.pin_suggestion(user, q, res.get("intent"))
         except Exception:  # noqa: BLE001
@@ -38,13 +38,17 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
             res["pin_suggestion"] = None
         return 200, res
     if p == "/briefing" and method == "GET":
-        res = agent.briefing()
+        res = agent.district_briefing() if query.get("tab") == "district" else agent.briefing(query.get("site"))
         res["pin_suggestion"] = None
         return 200, res
     if p == "/meta" and method == "GET":
+        site = A.site_of(query.get("site"))
         b = A.buildings()
-        return 200, {"today": config.TODAY, "site": config.META["site"], "period": config.META["period"],
-                     "meters": config.META["meters"], "data_quality": config.META["data_quality"],
+        b = b[b.site == site]
+        return 200, {"today": config.TODAY, "site": site, "default_site": A.default_site(),
+                     "sites": config.META.get("sites", []), "period": config.META["period"],
+                     "meters": next((x["meters"] for x in config.META.get("sites", []) if x["site"] == site), config.META["meters"]),
+                     "data_quality": config.META["data_quality"],
                      "buildings": [{"building_id": r.building_id, "name": r["name"], "use": r.use, "sqm": float(r.sqm),
                                     "cluster": r.cluster, "x_pct": float(r.x_pct), "y_pct": float(r.y_pct)} for _, r in b.iterrows()]}
     if p == "/dashboard":

@@ -1,28 +1,181 @@
 {
   "today": "2017-12-18",
   "site": "Bull",
+  "default_site": "Bull",
   "period": [
     "2016-01-01",
     "2017-12-31"
   ],
   "meters": [
     "electricity",
+    "chilledwater",
     "steam",
-    "chilledwater"
+    "hotwater",
+    "gas"
   ],
-  "unit_note": "BDG2 원본 단위(kWh, 증기·냉수는 열량 환산값으로 가정)",
+  "sites": [
+    {
+      "site": "Bear",
+      "buildings": 67,
+      "meters": [
+        "electricity"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Bobcat",
+      "buildings": 16,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "gas",
+        "hotwater"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Bull",
+      "buildings": 63,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "steam"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Cockatoo",
+      "buildings": 43,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "hotwater",
+        "steam"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Crow",
+      "buildings": 5,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "hotwater"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Eagle",
+      "buildings": 26,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "hotwater",
+        "steam"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Fox",
+      "buildings": 63,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "hotwater"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Hog",
+      "buildings": 24,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "steam"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Lamb",
+      "buildings": 83,
+      "meters": [
+        "electricity",
+        "gas"
+      ],
+      "region": "eu"
+    },
+    {
+      "site": "Moose",
+      "buildings": 13,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "hotwater",
+        "steam"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Panther",
+      "buildings": 30,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "gas"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Peacock",
+      "buildings": 17,
+      "meters": [
+        "chilledwater",
+        "electricity",
+        "steam"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Rat",
+      "buildings": 111,
+      "meters": [
+        "electricity"
+      ],
+      "region": "us"
+    },
+    {
+      "site": "Robin",
+      "buildings": 22,
+      "meters": [
+        "electricity",
+        "hotwater"
+      ],
+      "region": "eu"
+    },
+    {
+      "site": "Wolf",
+      "buildings": 20,
+      "meters": [
+        "electricity",
+        "gas"
+      ],
+      "region": "eu"
+    }
+  ],
+  "unit_note": "BDG2 원본 단위(kWh, 증기·냉수·온수·가스는 열량 환산값으로 가정)",
   "data_quality": {
-    "rows": 3017568,
-    "buildings": 63,
-    "missing_raw": 4568,
-    "missing_filled": 4056,
-    "outliers_spike": 463,
-    "outliers_zero_run": 25618
+    "rows": 20087880,
+    "buildings": 603,
+    "sites": 15,
+    "missing_raw": 913638,
+    "missing_filled": 32018,
+    "outliers_spike": 811,
+    "outliers_zero_run": 281395
   },
   "clusters": {
-    "24시간 가동형": 26,
-    "냉방 민감형": 17,
-    "주말 사용형": 13,
-    "주간 강의형": 7
+    "24시간 가동형": 253,
+    "냉방 민감형": 211,
+    "주간 강의형": 71,
+    "평일 중심형": 68
   }
 }

@@ -1,0 +1,48 @@
+{
+  "stores": 2764,
+  "energy_source": {
+    "rows": 2715,
+    "lots": 80,
+    "first_month": "202408",
+    "last_month": "202607"
+  },
+  "footfall_month_weighted": {
+    "term": 34544.0,
+    "break": 27525.0,
+    "change_pct": -20.3
+  },
+  "stewart_week": {
+    "actual_kwh": 132848.0,
+    "expected_kwh": 54460.0,
+    "excess_pct": 143.9
+  },
+  "district_eligible": 77,
+  "district_median_change": 23.3,
+  "top_3": [
+    {
+      "address": "부산광역시 금정구 장전동 293-167",
+      "term_kwh": 563.25,
+      "break_kwh": 938.88,
+      "change": 66.7,
+      "peer": 21.8,
+      "excess": 44.9
+    },
+    {
+      "address": "부산광역시 금정구 장전동 117-7",
+      "term_kwh": 2001.38,
+      "break_kwh": 3320.12,
+      "change": 65.9,
+      "peer": 30.25,
+      "excess": 35.7
+    },
+    {
+      "address": "부산광역시 금정구 장전동 204-1",
+      "term_kwh": 4685.44,
+      "break_kwh": 7752.12,
+      "change": 65.5,
+      "peer": 30.25,
+      "excess": 35.2
+    }
+  ],
+  "scope_note": "Local prepared Parquet verification only; raw provider downloads and causal claims not independently verified."
+}

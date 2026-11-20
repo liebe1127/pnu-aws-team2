@@ -1,0 +1,20 @@
+{
+  "background": "#FFFFFF",
+  "contrast_ratios": {
+    "text": 14.1,
+    "muted": 6.32,
+    "accent": 4.86,
+    "normal": 5.29,
+    "warn": 6.1,
+    "alert": 6.57,
+    "input_border": 3.85,
+    "expected": 4.5,
+    "series_1": 4.86,
+    "series_2": 5.17,
+    "series_3": 5.7,
+    "series_4": 5.14,
+    "series_5": 5.52,
+    "series_6": 7.08
+  },
+  "scope": "Specified token pairs only, not pixel-level image contrast or full WCAG conformance."
+}

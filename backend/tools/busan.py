@@ -40,7 +40,8 @@ WHERE REPLACE(address, '부산광역시 금정구 ', '') = '{a}' ORDER BY catego
                        "floors": sorted({str(f) for f in df.floor.dropna()})[:10]}, w, [sql])
 
 
-def district(category: str | None = None, top: int = 10, address: str | None = None) -> ToolResult:
+def district(category: str | None = None, top: int = 10, address: str | None = None,
+             suspects: list | None = None) -> ToolResult:
     if not _has("bs_stores"):
         return ToolResult({"error": "장전동 상권 데이터가 아직 없습니다"})
     if address:
@@ -56,15 +57,24 @@ ORDER BY stores DESC LIMIT {int(top)}"""
     sql_m = f"SELECT lot, address, stores, main_category, x_pct, y_pct FROM bs_lots WHERE stores >= 2"
     m = db.q(sql_m)
     q90 = m.stores.quantile(0.9)
+    sus = {str(a) for a in (suspects or [])}
+
+    def level(r):
+        short = r.address.replace("부산광역시 금정구 ", "")
+        if sus:  # 대기전력 의심 후보가 있으면 그것만 빨강, 상가 밀집 상위는 주황
+            return "alert" if short in sus else "warn" if r.stores >= q90 else "normal"
+        return "alert" if r.stores >= q90 else "warn" if r.stores >= 5 else "normal"
+
     pins = [{"building_id": r.lot, "name": (r.address.replace("부산광역시 금정구 ", "")), "x_pct": float(r.x_pct), "y_pct": float(r.y_pct),
-             "value": int(r.stores), "level": "alert" if r.stores >= q90 else "warn" if r.stores >= 5 else "normal",
+             "value": int(r.stores), "level": level(r),
              "category": r.main_category, "ask": f"{r.address.replace('부산광역시 금정구 ', '')} 상가 구성 알려줘"} for _, r in m.iterrows()]
     w = [{"type": "kpi", "title": "장전동 상권", "size": "sm", "data": [
             {"label": "상가", "value": meta.get("stores"), "unit": "곳", "sub": "소상공인 상가정보 2026-09"},
             {"label": "상가가 있는 지번", "value": meta.get("lots"), "unit": "곳"},
             {"label": "1위 업종", "value": int(cats.n.iloc[0]), "unit": "곳", "sub": cats.category.iloc[0]}]},
          {"type": "campus_map", "title": "부산대 정문 상권 지번별 상가 밀집도 · 실제 좌표", "size": "lg", "data": pins,
-          "note": "빨강 = 상가 상위 10% 지번, 주황 = 5곳 이상. 점 위치 = 실제 위경도"},
+          "note": ("빨강 = 방학 대기전력 의심 후보, 주황 = 상가 밀집 상위 10%. 점 위치 = 실제 위경도" if sus
+                   else "빨강 = 상가 상위 10% 지번, 주황 = 5곳 이상. 점 위치 = 실제 위경도")},
          {"type": "bar", "title": f"{cat or '업종'}별 상가 수", "size": "md", "x": "category", "y": "n", "unit": "곳",
           "data": [{"category": r.category, "n": int(r.n)} for _, r in cats.head(10).iterrows()]},
          {"type": "table", "title": "상가가 많은 지번(건물)", "size": "md", "x": "address",
