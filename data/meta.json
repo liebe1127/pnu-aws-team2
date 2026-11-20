@@ -36,7 +36,7 @@
     "missing_raw": 1358988,
     "missing_filled": 125563,
     "outliers_spike": 92560,
-    "outliers_zero_run": 0,
+    "outliers_zero_run": 329286,
     "dropped_bad_unit": {
       "chilledwater": 23,
       "gas": 3,
@@ -44,9 +44,9 @@
     }
   },
   "clusters": {
-    "24시간 가동형": 255,
-    "냉방 민감형": 213,
-    "주간 강의형": 70,
-    "주말 사용형": 53
+    "24시간 가동형": 227,
+    "주말 사용형": 178,
+    "냉방 민감형": 93,
+    "주간 강의형": 93
   }
 }

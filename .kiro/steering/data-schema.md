@@ -12,7 +12,7 @@ SQL은 Athena(Trino)·DuckDB 공통 문법만: `USING` 대신 `ON`, `ANY_VALUE` 
 ## 캠퍼스 (BDG2 Education 591개 · site 15개, 2016~2017, 기준일 = data/meta.json today)
 
 생성: `python data_prep/build.py --bdg2 <BDG2 저장소>/data` (cleaned 미터 사용, 약 1분).
-단위가 kWh가 아닌 건물×미터(시간당 1 kWh/m² 초과가 절반 이상: 냉수 23·온수 19·가스 3)와 0 근처만 찍힌 멈춘 계량기는 뺀다. 날씨·공휴일(US/GB/IE)은 site별.
+단위가 kWh가 아닌 건물×미터(시간당 1 kWh/m² 초과가 절반 이상: 냉수 23·온수 19·가스 3)는 뺀다. 전기가 평소(양수 중앙값)의 2% 미만으로 24시간 넘게 이어지면 멈춘 계량기로 보고 is_outlier. 날씨·공휴일(US/GB/IE)은 site별.
 
 | 테이블 | 단위 | 주요 열 |
 |---|---|---|

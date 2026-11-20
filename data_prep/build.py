@@ -30,7 +30,10 @@ USE = "Education"
 METERS = ["electricity", "steam", "chilledwater", "hotwater", "gas"]
 BASE_TEMP_C = 18.0
 SPIKE_FACTOR = 8.0  # 건물·미터별 99백분위의 8배 초과 = 급등 이상값
-ZERO_RUN_H = 24  # 전기 0이 24시간 이상 연속 = 계량 고장
+ZERO_RUN_H = 24  # 전기 0(또는 0 근처)이 24시간 이상 연속 = 계량 고장
+# BDG2 cleaned는 0을 지워 두었지만, 0.001 kWh처럼 0에 가까운 값만 찍히는 멈춘 계량기가 남아 있다 (Lamb site 등).
+# 건물 평소 전기(양수 중앙값)의 2% 미만을 '0 근처'로 본다
+NEAR_ZERO_SHARE = 0.02
 # 시간당 1 kWh/m² 초과는 실제 kWh일 수 없다 (실험실도 연 1,000 kWh/m² 안팎).
 # 이런 값이 절반 넘는 건물×미터는 단위가 다르다고 보고 통째로 뺀다 (Eagle site 냉수·온수 등)
 MAX_KWH_PER_SQM_H = 1.0
@@ -108,8 +111,10 @@ def clean(long: pd.DataFrame, buildings: pd.DataFrame) -> tuple[pd.DataFrame, di
     q99 = g.value.transform(lambda s: s.quantile(0.99))
     spike = (long.value > q99 * SPIKE_FACTOR) | over
 
-    is_zero = (long.value == 0) & (long.meter == "electricity")
-    run_id = (is_zero != is_zero.shift()).cumsum()
+    typical = g.value.transform(lambda s: s[s > 0].median())
+    is_zero = (long.value < typical * NEAR_ZERO_SHARE) & (long.meter == "electricity")
+    new_series = (long.building_id != long.building_id.shift()) | (long.meter != long.meter.shift())
+    run_id = ((is_zero != is_zero.shift()) | new_series).cumsum()
     run_len = is_zero.groupby(run_id).transform("size")
     zero_run = is_zero & (run_len >= ZERO_RUN_H)
 
