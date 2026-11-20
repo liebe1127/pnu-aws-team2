@@ -733,6 +733,9 @@ body { background: var(--hud-bg); color: var(--hud-text); }
   .with-map .nav { grid-row: 2 / 4; }
 }
 @media (max-width: 760px) {
-  .with-map .map-col { height: 60vh; padding: 12px 12px 0; order: 2; }
+  /* 휴대폰: 상단 바 → 지도 → 분석 → 메뉴 순서 */
+  .with-map .map-col { height: 60vh; padding: 12px 12px 0; order: 1; }
+  .with-map .main { order: 2; }
+  .with-map .nav { order: 3; }
 }
 .campus-pane.full { position: fixed; inset: 0; z-index: 100; min-height: 0; }
