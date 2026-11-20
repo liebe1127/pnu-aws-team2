@@ -147,3 +147,259 @@ div.itg-answer { position: relative; padding-right: 34px; }
 .itg-plan2d svg { flex: 1; width: 100%; }
 .itg-room { max-height: calc(100vh - 300px); overflow-y: auto; }
 div.itg-answer { max-height: 150px; overflow-y: auto; }
+
+/* ---- 첫 화면 스크롤 서사(캠퍼스 → IT관) ---- */
+.itg-scrollspace { height: 320vh; }
+.itg-root.story { --cap: 0; --map: 1; }
+/* 스크롤 중에는 대시보드 패널을 숨긴다 */
+.itg-root .itg-left, .itg-root .itg-floors, .itg-root .itg-room, .itg-root .itg-bottom, .itg-root .itg-legend, .itg-root .itg-week {
+  transition: opacity 0.45s ease; }
+.itg-root.story .itg-left, .itg-root.story .itg-floors, .itg-root.story .itg-room, .itg-root.story .itg-bottom,
+.itg-root.story .itg-legend, .itg-root.story .itg-week, .itg-root.story .itg-tag { opacity: 0; pointer-events: none; }
+.itg-root.story .itg-top { background: transparent; border-bottom-color: transparent; }
+.itg-root.story .itg-brand b, .itg-root.story .itg-brand span { color: #00f5ff; opacity: calc(0.25 + var(--map) * 0.75); }
+.cmp-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; }
+.itg-root.free .cmp-overlay { display: none; }
+.cmp-badge { position: absolute; left: 0; top: 0; min-width: 22px; height: 18px; padding: 0 4px; border-radius: 9px; display: inline-grid; place-items: center;
+  color: #fff; font-size: 10.5px; font-weight: 700; font-variant-numeric: tabular-nums; box-shadow: 0 0 0 1.5px #fff; will-change: transform; }
+.cmp-badge.me { min-width: 30px; height: 22px; border-radius: 4px; font-size: 12.5px; background: #2B3440 !important; color: #fff !important; box-shadow: 0 0 0 2px #5FD3E8; }
+.cmp-badge.alert { box-shadow: 0 0 0 2px #FF4F45; }
+.cmp-tip { position: absolute; left: 0; top: 0; display: none; padding: 6px 9px; background: #fff; color: #2B3440; border: 1px solid #D9DEE5;
+  font-size: 12px; line-height: 1.4; white-space: nowrap; box-shadow: 0 2px 8px rgba(43, 52, 64, 0.18); }
+.cmp-tip b { display: block; font-weight: 600; }
+.cmp-tip span { color: #5B6875; }
+.cmp-caption { position: absolute; left: 48px; bottom: 64px; display: flex; align-items: center; gap: 10px; opacity: var(--cap); pointer-events: none; }
+.cmp-caption .cmp-badge { position: static; }
+.cmp-caption b { font-size: 34px; font-weight: 700; letter-spacing: 0.04em; color: #ff7300; text-shadow: 0 0 12px rgba(255,115,0,0.5); }
+.cmp-credit { position: absolute; left: 12px; bottom: 8px; margin: 0; font-size: 10.5px; color: #5B6875; opacity: var(--map); pointer-events: none; }
+.itg-root.free .cmp-credit, .itg-root.free .cmp-caption { display: none; }
+.cmp-skip { position: absolute; right: 20px; bottom: 20px; height: 34px; padding: 0 14px; background: #2B3440; color: #fff; border: 0; border-radius: 4px;
+  font: inherit; font-weight: 600; cursor: pointer; }
+.cmp-skip:focus-visible { outline: 2px solid #5FD3E8; outline-offset: 2px; }
+.cmp-plan { position: absolute; inset: 0; background: #EEF1F4; display: grid; place-items: center; }
+.cmp-plan svg { width: 100%; height: 100%; }
+
+/* =====================================================================
+   HUD 테마(열화상·LiDAR 계측 화면) — 위 규칙을 덮어쓴다. 색: 시안 #00f5ff · 주황 조준선 #ff7300 · 이상 #ff007f
+   ===================================================================== */
+.itg-root { background: #000; color: #00f5ff; font-family: ui-monospace, "JetBrains Mono", "D2Coding", "Noto Sans KR", monospace; font-size: 12.5px; }
+.itg-root b, .itg-root span, .itg-root small, .itg-root p, .itg-root button, .itg-root input { font-variant-numeric: tabular-nums; }
+.itg-top { background: linear-gradient(#000, rgba(0, 0, 0, 0)); border-bottom: 1px solid rgba(0, 245, 255, 0.12); }
+.itg-brand b { color: #00f5ff; letter-spacing: 0.06em; }
+.itg-brand span { color: #4f8e95; }
+.itg-badge { border: 1px solid rgba(255, 115, 0, 0.6); color: #ff7300; border-radius: 0; letter-spacing: 0.04em; }
+.itg-link { color: #00f5ff; }
+
+/* 카드·패널: 검정 85% + 시안 테두리 + 주황 귀퉁이 조준선 */
+.itg-card, .itg-time, div.itg-answer, .itg-week label { position: relative; }
+.itg-card, .itg-room, .itg-time, div.itg-answer, .itg-week label, .hud-scale {
+  background: rgba(0, 0, 0, 0.85); border: 1px solid rgba(0, 245, 255, 0.25); border-radius: 0; backdrop-filter: none; }
+.itg-card::before, .itg-room::before, .itg-time::before, .itg-card::after, .itg-room::after, .itg-time::after {
+  content: ''; position: absolute; width: 10px; height: 10px; border-color: #ff7300; border-style: solid; pointer-events: none; }
+.itg-card::before, .itg-room::before, .itg-time::before { left: -1px; top: -1px; border-width: 1px 0 0 1px; }
+.itg-card::after, .itg-room::after, .itg-time::after { right: -1px; bottom: -1px; border-width: 0 1px 1px 0; }
+.itg-card h3 { color: #00f5ff; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; }
+.itg-card h3 small, .itg-alert small, .itg-levels .lv, .itg-levels .num, .itg-vs, .itg-kpi4 span, .itg-kpi4 small, .itg-line-key,
+.itg-month .row, .itg-bars-x, .itg-area, .itg-room-h, .itg-ticks span { color: #4f8e95; }
+
+/* 계측 텍스트 블록 */
+.hud-sys { padding: 12px 14px; border-left: 2px solid #00f5ff; }
+.hud-sys p { margin: 0 0 3px; font-size: 12px; letter-spacing: 0.04em; color: #4f8e95; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hud-sys b { color: #00f5ff; font-weight: 500; }
+.hud-sys b.ok { color: #00ffcc; } .hud-sys b.warn { color: #ff7300; }
+.hud-sys p.big { margin: 6px 0; color: #4f8e95; font-size: 11px; }
+.hud-sys p.big b { font-size: 30px; font-weight: 500; color: #00f5ff; margin: 0 6px; text-shadow: 0 0 10px rgba(0, 245, 255, 0.45); }
+.hud-sys p.big i { color: #4f8e95; }
+
+/* 이상 로그 */
+.itg-alert { border-top: 1px dashed rgba(0, 245, 255, 0.15); }
+.itg-alert b { color: #ff4fa3; font-weight: 500; }
+.itg-alert.off b { color: #4f8e95; }
+.itg-alert:hover b { color: #fff; }
+.dot { border-radius: 0; width: 7px; height: 7px; background: #ff007f; box-shadow: 0 0 8px #ff007f; }
+.itg-alert.off .dot { background: #1d3a40; }
+
+/* 층별 계측 */
+.itg-levels .row { border-radius: 0; }
+.itg-levels .row.on, .itg-levels .row:hover { background: rgba(0, 245, 255, 0.08); }
+.itg-levels .cells i { border-radius: 0; }
+.itg-levels .bar { background: rgba(0, 245, 255, 0.08); border-radius: 0; }
+.itg-levels .bar i { background: #00f5ff; box-shadow: 0 0 6px rgba(0, 245, 255, 0.6); }
+
+/* 층 선택 = 계측기 눈금 */
+.itg-floors { top: 56%; }
+.itg-floors button { border-radius: 0; background: rgba(0, 0, 0, 0.85); color: #4f8e95; border: 1px solid rgba(0, 245, 255, 0.2); letter-spacing: 0.06em; }
+.itg-floors button:hover { color: #00f5ff; border-color: rgba(0, 245, 255, 0.6); }
+.itg-floors button.on { background: rgba(0, 245, 255, 0.12); color: #00f5ff; border-color: #00f5ff; box-shadow: inset 3px 0 0 #ff7300; }
+
+/* 방 패널 */
+.itg-room h2 { color: #e9feff; font-weight: 500; letter-spacing: 0.02em; }
+.itg-warn { border-left: 2px solid #ff007f; background: rgba(255, 0, 127, 0.08); color: #ff9ccc; }
+.itg-kpi4 b, .itg-kpi2 b { color: #00f5ff; font-weight: 500; }
+.itg-kpi4 b.up, .itg-vs b.up { color: #ff4fa3; }
+.itg-kpi4 b i { color: #4f8e95; }
+.itg-line-key i { border-top-color: #00f5ff; }
+.itg-line-key i.dash { border-top-color: rgba(0, 245, 255, 0.4); }
+.itg-month .row b { color: #00f5ff; font-weight: 500; }
+.itg-month .row i { border-radius: 0; }
+.itg-why { border-radius: 0; border-color: #ff7300; color: #ff7300; letter-spacing: 0.06em; }
+.itg-why:hover { background: rgba(255, 115, 0, 0.1); }
+.itg-room-h button { color: #4f8e95; }
+
+/* 타임라인·토글·질문 */
+.itg-time { padding: 8px 12px; }
+.itg-play { border-radius: 0; border-color: #00f5ff; color: #00f5ff; }
+.itg-track input { accent-color: #00f5ff; }
+.itg-ticks .tick { background: #ff007f; box-shadow: 0 0 6px #ff007f; }
+.itg-ticks span.we { color: #00a8b0; }
+.itg-toggles button, .itg-seg { border-radius: 0; border-color: rgba(0, 245, 255, 0.25); color: #4f8e95; }
+.itg-toggles button.on, .itg-seg button.on { color: #00f5ff !important; border-color: #00f5ff; background: rgba(0, 245, 255, 0.12); font-weight: 500; }
+.itg-direct { border-color: #ff7300 !important; color: #ff7300 !important; }
+.itg-direct.on { background: rgba(255, 115, 0, 0.14) !important; }
+.itg-ask input { border-radius: 0; background: rgba(0, 0, 0, 0.85); border: 1px solid rgba(0, 245, 255, 0.25); color: #00f5ff; }
+.itg-ask input::placeholder { color: #2f6066; }
+.itg-ask input:focus { outline: 1px solid #00f5ff; }
+.itg-ask button { border-radius: 0; background: transparent; color: #00f5ff; border: 1px solid #00f5ff; letter-spacing: 0.1em; }
+.itg-ask button:hover { background: rgba(0, 245, 255, 0.12); }
+div.itg-answer { border-left: 2px solid #00f5ff; color: #bdfcff; }
+.itg-answer b { color: #00f5ff; font-weight: 500; }
+.itg-answer ul { color: #7fd8de; }
+.itg-week button { border-radius: 0; background: rgba(0, 0, 0, 0.85); border-color: rgba(0, 245, 255, 0.3); color: #00f5ff; }
+.itg-week label { color: #00f5ff; }
+.itg-week input[type='date'] { color: #4f8e95; }
+
+/* 3D 위 표적 라벨: '+' 표적 → 꺾인 지시선 → 이름 */
+.itg-tag.hud-target { position: relative; width: 0; height: 0; padding: 0; border: 0; background: none; box-shadow: none; font-family: inherit; }
+.hud-target .cross { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; }
+.hud-target .cross::before, .hud-target .cross::after { content: ''; position: absolute; background: #00f5ff; }
+.hud-target .cross::before { left: 6.5px; top: 0; width: 1px; height: 14px; }
+.hud-target .cross::after { top: 6.5px; left: 0; height: 1px; width: 14px; }
+.hud-target .leader { position: absolute; left: 3px; top: -3px; width: 26px; height: 1px; background: #00f5ff; transform-origin: 0 0; transform: rotate(-45deg); }
+.hud-target span { position: absolute; left: 21px; bottom: 21px; white-space: nowrap; padding: 2px 8px 3px 4px; border-bottom: 1px solid #00f5ff;
+  color: #e9feff; font-size: 12px; background: linear-gradient(90deg, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0)); }
+.hud-target.alert .cross::before, .hud-target.alert .cross::after, .hud-target.alert .leader { background: #ff007f; box-shadow: 0 0 6px #ff007f; }
+.hud-target.alert span { border-bottom-color: #ff007f; color: #ffd0e6; }
+.hud-target.dim span { color: #4f8e95; border-bottom-color: rgba(0, 245, 255, 0.3); }
+.hud-target.dim .cross::before, .hud-target.dim .cross::after, .hud-target.dim .leader { background: rgba(0, 245, 255, 0.35); }
+
+/* 열화상 범례(우하단) */
+.itg-legend.hud-scale { top: auto; bottom: 148px; right: 84px; width: 300px; display: block; padding: 8px 12px 6px; }
+.hud-scale .bar { display: block; width: 100%; height: 8px; border-radius: 0; }
+.hud-scale .ticks { position: relative; height: 16px; margin-top: 3px; }
+.hud-scale .ticks span { position: absolute; transform: translateX(-50%); font-size: 10px; color: #00f5ff; }
+.hud-scale .ticks span::before { content: ''; position: absolute; left: 50%; top: -4px; width: 1px; height: 4px; background: #00f5ff; }
+.hud-scale .ticks span.al { color: #ff4fa3; }
+.hud-scale small { display: block; color: #4f8e95; font-size: 10px; letter-spacing: 0.1em; text-align: right; }
+
+/* 방위계(우상단) */
+.hud-compass { position: absolute; right: 12px; top: 64px; width: 76px; height: 76px; pointer-events: none; }
+.hud-compass .spin { position: absolute; inset: 0; border: 1px dashed rgba(0, 245, 255, 0.4); border-radius: 50%; animation: hud-spin 24s linear infinite; }
+.hud-compass .spin::after { content: ''; position: absolute; right: 6px; top: 8px; width: 6px; height: 6px; background: #ff7300; border-radius: 50%; }
+.hud-compass .rose { position: absolute; inset: 9px; border: 1px solid rgba(0, 245, 255, 0.55); border-radius: 50%; transition: transform 0.1s linear; }
+.hud-compass .rose b { position: absolute; font-size: 10px; font-weight: 500; color: #00f5ff; }
+.hud-compass .dir-n { left: 50%; top: 2px; transform: translateX(-50%); color: #ff7300 !important; }
+.hud-compass .dir-s { left: 50%; bottom: 2px; transform: translateX(-50%); }
+.hud-compass .dir-e { right: 3px; top: 50%; transform: translateY(-50%); }
+.hud-compass .dir-w { left: 3px; top: 50%; transform: translateY(-50%); }
+.hud-compass .needle { position: absolute; left: 50%; top: 14px; width: 0; height: 0; border-left: 5px solid transparent; border-right: 5px solid transparent;
+  border-bottom: 16px solid #00f5ff; transform: translateX(-50%); filter: drop-shadow(0 0 4px #00f5ff); }
+@keyframes hud-spin { to { transform: rotate(360deg); } }
+.itg-root.story .hud-compass { opacity: 0.7; }
+
+/* 캠퍼스 단계 */
+.cmp-badge { border-radius: 0; height: 17px; padding: 0 5px 0 7px; background: rgba(0, 0, 0, 0.85) !important; color: #00f5ff !important;
+  border: 1px solid rgba(0, 245, 255, 0.55); box-shadow: inset 3px 0 0 var(--zone, #00f5ff); font-family: ui-monospace, monospace; font-weight: 500; font-size: 10px; }
+.cmp-badge.me { color: #ff7300 !important; border-color: #ff7300; box-shadow: 0 0 10px rgba(255, 115, 0, 0.6); height: 20px; font-size: 12px; }
+.cmp-badge.alert { color: #ff4fa3 !important; border-color: #ff007f; box-shadow: inset 3px 0 0 #ff007f, 0 0 8px rgba(255, 0, 127, 0.6); }
+.cmp-tip { background: rgba(0, 0, 0, 0.9); color: #00f5ff; border: 1px solid rgba(0, 245, 255, 0.4); box-shadow: none; font-family: ui-monospace, monospace; }
+.cmp-tip span { color: #4f8e95; }
+.cmp-credit { color: #2f6066; }
+.cmp-skip { background: transparent; color: #ff7300; border: 1px solid #ff7300; border-radius: 0; letter-spacing: 0.06em; }
+.cmp-skip:hover { background: rgba(255, 115, 0, 0.12); }
+.cmp-plan { background: #000; }
+.itg-plan2d p { color: #4f8e95; }
+.itg-left, .itg-room, .itg-bottom, .itg-floors, .itg-top, .hud-scale { z-index: 30; }
+
+/* =====================================================================
+   심사 비평 반영(2026-11-20): 글자 키우기 · 패널 테두리/본문은 중립 회색 · 시안은 제목·선택·핵심 수치에만.
+   3D 장면(시안 외곽선·사용량 색)은 그대로. 숫자는 고정폭 숫자(tabular-nums).
+   ===================================================================== */
+.itg-root { color: #E5E7EB; font-family: "Pretendard", "Noto Sans KR", system-ui, sans-serif; font-size: 16px; }
+.itg-root b { font-family: inherit; }
+/* 숫자만 고정폭 글꼴(한글은 본문 글꼴 — 고정폭 한글은 자간이 벌어져 보인다) */
+.hud-sys p.big b, .itg-kpi4 b, .itg-month .row b, .itg-levels .num, .hud-scale .ticks span { font-family: ui-monospace, "JetBrains Mono", "D2Coding", monospace; }
+.itg-brand b { font-size: 20px; letter-spacing: 0.02em; }
+.itg-brand span { color: #94A3B8; font-size: 14px; }
+.itg-badge { font-size: 13px; }
+.itg-link { font-size: 15px; }
+.itg-card, .itg-room, .itg-time, div.itg-answer, .itg-week label, .hud-scale, .itg-ask input, .itg-floors button, .itg-toggles button, .itg-seg {
+  border-color: #334155; }
+.itg-card h3 { color: #00f5ff; font-size: 15px; letter-spacing: 0.02em; text-transform: none; }
+.itg-card h3 small, .itg-alert small, .itg-levels .lv, .itg-levels .num, .itg-vs, .itg-kpi4 span, .itg-kpi4 small, .itg-line-key,
+.itg-month .row, .itg-bars-x, .itg-area, .itg-room-h, .itg-ticks span, .hud-scale small, .itg-week input[type='date'] { color: #94A3B8; }
+.itg-card h3 small { font-size: 13px; }
+
+.itg-left { width: 360px; gap: 8px; }
+.itg-bottom { left: 392px; }
+.hud-sys { border-left-color: #00f5ff; }
+.hud-sys p { font-size: 14px; color: #94A3B8; letter-spacing: 0; margin-bottom: 4px; white-space: normal; }
+.hud-sys b { color: #E5E7EB; }
+.hud-sys p.big { display: flex; align-items: baseline; gap: 6px; margin: 4px 0 6px; font-size: 14px; }
+.hud-sys p.big b { font-size: 32px; color: #00f5ff; margin: 0; }
+.hud-sys p.big i { color: #94A3B8; font-size: 14px; }
+
+.itg-alert b { font-size: 16px; color: #ff4fa3; }
+.itg-alert small { font-size: 14px; line-height: 1.45; }
+.itg-alerts { max-height: 176px; }
+.itg-alert.off b { color: #94A3B8; }
+
+.itg-levels { gap: 1px; }
+.itg-levels .row { grid-template-columns: 34px 1fr 50px 50px; padding: 1px 4px; }
+.itg-levels .lv, .itg-levels .num { font-size: 13px; }
+.itg-levels .cells i { width: 5px; height: 11px; }
+.itg-levels .num { color: #E5E7EB; }
+
+.itg-floors button { width: 58px; height: 32px; font-size: 14px; color: #94A3B8; }
+.itg-floors button.on { color: #00f5ff; }
+
+.itg-room { width: 340px; right: 90px; }
+.itg-room-h { font-size: 14px; }
+.itg-room h2 { font-size: 22px; color: #E5E7EB; }
+.itg-warn { font-size: 14px; }
+.itg-kpi4 span, .itg-kpi4 small, .itg-line-key, .itg-month .row { font-size: 13px; }
+.itg-kpi4 b { font-size: 26px; }
+.itg-kpi4 b i { font-size: 13px; }
+.itg-why { font-size: 15px; height: 40px; }
+
+.itg-toggles button, .itg-seg button { font-size: 14px; padding: 7px 12px; color: #94A3B8; }
+.itg-ticks span { font-size: 12px; }
+.itg-ask input { font-size: 16px; color: #E5E7EB; height: 48px; }
+.itg-ask input::placeholder { color: #64748B; }
+.itg-ask button { font-size: 16px; }
+div.itg-answer { color: #E5E7EB; font-size: 16px; }
+.itg-answer b { color: #00f5ff; font-size: 17px; }
+.itg-answer ul { color: #CBD5E1; }
+.itg-answer small { color: #94A3B8; font-size: 13px; }
+.itg-week { font-size: 15px; }
+.itg-week label { color: #E5E7EB; }
+
+.hud-target span { font-size: 15px; color: #E5E7EB; }
+.itg-legend.hud-scale { width: 340px; right: 90px; bottom: 164px; }
+.hud-scale .ticks span { font-size: 13px; color: #E5E7EB; }
+.hud-scale small { font-size: 13px; letter-spacing: 0; }
+.hud-compass { transform: scale(0.75); transform-origin: top right; opacity: 0.8; }
+
+/* 보기 설정(접이식) */
+.itg-more { position: relative; }
+.itg-more summary { list-style: none; cursor: pointer; font-size: 14px; color: #94A3B8; border: 1px solid #334155; padding: 7px 12px; user-select: none; }
+.itg-more summary::-webkit-details-marker { display: none; }
+.itg-more[open] summary, .itg-more summary:hover { color: #E5E7EB; border-color: #64748B; }
+.itg-more-menu { position: absolute; right: 0; bottom: calc(100% + 6px); display: flex; flex-direction: column; gap: 4px; min-width: 140px; padding: 8px;
+  background: rgba(0, 0, 0, 0.92); border: 1px solid #334155; z-index: 40; }
+.itg-more-menu button { width: 100%; text-align: left; }
+.itg-room { max-height: calc(100vh - 340px); }
+.hud-scale .ticks { margin: 3px 10px 0; }
+.hud-target.left .leader { left: -3px; transform: rotate(-135deg); }
+.hud-target.left span { left: auto; right: 21px; padding: 2px 4px 3px 8px; background: linear-gradient(270deg, rgba(0, 0, 0, 0.75), rgba(0, 0, 0, 0)); }
+.itg-bottom { z-index: 35; } /* 보기 설정 메뉴가 범례 위로 */
+.itg-more-menu { background: #000; }
