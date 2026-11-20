@@ -37,7 +37,9 @@
 /* 상단 내비 */
 .v2-nav { position: absolute; top: 14px; left: var(--gap); right: var(--gap); z-index: 5; display: flex; align-items: center; gap: 18px; }
 .v2-brand { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; color: var(--ink); text-decoration: none; }
-.v2-brand i { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--lime); color: var(--lime-ink); font-style: normal; font-size: 12px; }
+.v2-brand { align-items: center; font-size: 18px; letter-spacing: -0.03em; }
+.v2-logo { flex: none; filter: drop-shadow(0 2px 6px rgba(14, 165, 233, 0.35)); }
+.v2-brand small { font-size: 11px; font-weight: 500; color: var(--dim); letter-spacing: 0; }
 .v2-spacer { flex: 1; }
 
 .v2-bell { position: relative; display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: transparent; color: var(--ink); cursor: pointer; }
@@ -147,15 +149,16 @@
 /* 카드 안의 타일·선도 강조색을 따라간다 */
 .v2.light .v2-card { --tile: color-mix(in srgb, var(--lime) 8%, transparent); --line: color-mix(in srgb, var(--lime) 16%, transparent); }
 
-/* ---------- 색 고르기 ---------- */
-.v2-colors { display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 999px; background: var(--card); border: 1px solid var(--line);
-  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
-.v2-colors .dot { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.9); cursor: pointer; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15); }
-.v2-colors .dot.on { outline: 2px solid var(--ink); outline-offset: 1px; }
-.v2-colors .dot.auto { background: linear-gradient(135deg, #c6f432 50%, #8b5cf6 50%); }
-
-/* ---------- 강조색: 하늘색 (라이트 규칙 뒤에 둬서 우선) ---------- */
+/* ---------- 테마 색 = 하늘색 (다크·라이트 공통, 라이트 규칙 뒤에 둬서 우선) ---------- */
 .v2[data-accent='sky'] { --lime: #0ea5e9; --lime-ink: #fff; }
+/* 라이트 + 하늘색: 글자·그림자를 보라 대신 남색 계열로 */
+.v2.light[data-accent='sky'] { --ink: #0f2533; --dim: rgba(15, 37, 51, 0.55); }
+.v2.light[data-accent='sky'] .v2-card, .v2.light[data-accent='sky'] .v2-chat { box-shadow: 0 6px 20px rgba(15, 37, 51, 0.08), 0 1px 3px rgba(15, 37, 51, 0.05); }
+.v2.light[data-accent='sky'] .v2-bars span, .v2.light[data-accent='sky'] .v2-title h1 small { color: rgba(15, 37, 51, 0.75); }
+.v2.light[data-accent='sky'] .v2-bars i b { background: color-mix(in srgb, var(--lime) 35%, #0f2533); }
+.v2.light[data-accent='sky'] .campus-pane .cmp-badge { color: #0c4a6e; }
+.v2.light[data-accent='sky'] .campus-pane .cmp-tip { color: #0f2533; }
+.v2.light[data-accent='sky'] .campus-pane.bare .campus-tools button { color: #0c4a6e; }
 
 /* 지도 안 IT관 3D 자세히 보기: 왼쪽 패널·제목을 숨기고 3D 패널을 왼쪽에(AI 분석 창은 그대로, IT관 기준으로 답한다) */
 .v2.detail .v2-left, .v2.detail .v2-title { display: none; }
@@ -258,3 +261,25 @@
   .v2-time { position: static; margin: 12px; max-width: none; }
 }
 .v2-months i { cursor: pointer; }
+
+/* ---------- AI 분석 창: 위쪽 손잡이로 높이 조절, 최소화 ---------- */
+.v2-grip { position: absolute; left: 50%; top: 0; transform: translate(-50%, -50%); width: 64px; height: 14px; cursor: ns-resize; z-index: 2; touch-action: none; display: grid; place-items: center; }
+.v2-grip::before { content: ''; width: 40px; height: 4px; border-radius: 2px; background: var(--dim); opacity: 0.7; transition: opacity 0.15s, background 0.15s; }
+.v2-grip:hover::before, .v2-grip:focus-visible::before { background: var(--lime); opacity: 1; }
+.v2-grip:focus-visible { outline: none; }
+.v2-chat > header { align-items: center; }
+.v2-chat > header .v2-minbtn { margin-left: auto; }
+.v2-chat.min { top: auto !important; height: auto !important; }
+.v2-chat.min > header { border-bottom: 0; padding-bottom: 2px; }
+
+/* ---------- AI 분석: 질문 주제 · 음성 ---------- */
+.v2-topics { display: flex; gap: 4px; overflow-x: auto; scrollbar-width: none; padding-top: 6px; border-top: 1px solid var(--line); }
+.v2-topics button { flex: none; height: 24px; padding: 0 10px; border: 0; border-radius: 999px; background: var(--tile); font-size: 11px; cursor: pointer; color: var(--dim) !important; }
+.v2-topics button:hover { color: var(--ink) !important; }
+.v2-topics button.on { background: var(--lime); color: var(--lime-ink) !important; font-weight: 600; }
+.v2-sugg { max-height: 62px; overflow-y: auto; scrollbar-width: thin; }
+.v2-mic { flex: none; width: 38px; height: 38px; display: grid; place-items: center; border: 1px solid var(--line); border-radius: 50%; background: var(--tile); color: var(--ink); cursor: pointer; }
+.v2-mic:hover { border-color: var(--lime); color: var(--lime); }
+.v2-mic.on { background: #ef4444; border-color: #ef4444; color: #fff; animation: v2-mic 1.2s ease-out infinite; }
+@keyframes v2-mic { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); } 100% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); } }
+@media (prefers-reduced-motion: reduce) { .v2-mic.on { animation: none; } }
