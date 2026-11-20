@@ -77,7 +77,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   const overlay = useRef<HTMLDivElement>(null);
   const visible = useRef(1);
   const visibleTo = useRef(1);
-  const ground = useRef(1); // 바닥(지면·도로)은 자세히 보기에서도 남긴다
+  const ground = useRef(1); // 바닥(지면)은 자세히 보기에서도 남긴다(도로는 건물과 함께 사라짐)
   const ctl = useRef<CameraControls | null>(null);
 
   // IT관(102) 자리에는 실제 IT관 3D 모델(창마다 그 시각 사용량 색). 데이터 = /twin 대표 주(배포 설정)의 월요일 14시

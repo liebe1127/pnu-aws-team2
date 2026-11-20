@@ -455,6 +455,7 @@ function GroundRing({ color }: { color: string }) {
 /** 캠퍼스 지도 안 IT관 내부(층·방·라벨)만. 조명·배경·카메라는 지도 장면 것을 쓴다(/v2 자세히 보기). fade = 외관 불투명도(0이면 내부가 보임) */
 export function Interior(props: SceneProps & { fade: React.MutableRefObject<number> }) {
   const explode = useExplode(props.exploded);
+  const pal = props.pal ?? { ...SCENE.dark, mode: 'dark' as Mode };
   // 카메라: 지도의 CameraControls(makeDefault)를 그대로 움직인다. 건물 전체 → 층 → 방 (북동쪽에서)
   const controls = useThree((s) => s.controls) as CameraControls | null;
   useEffect(() => {
@@ -479,6 +480,10 @@ export function Interior(props: SceneProps & { fade: React.MutableRefObject<numb
       <group>
         {props.floors.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={props.fade} />)}
       </group>
+      {/* 바닥: /itgwan과 같은 희미한 격자 + 조준 원 */}
+      <gridHelper key={pal.mode} args={[60, 120, pal.grid, pal.grid]} position={[0, -0.01, 0]}
+        onUpdate={(g) => { const m = g.material as THREE.Material; m.transparent = true; m.opacity = 0.1; }} />
+      <GroundRing color={pal.edge} />
       <Labels props={props} explode={explode} />
     </>
   );
