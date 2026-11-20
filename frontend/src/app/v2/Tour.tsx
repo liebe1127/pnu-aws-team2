@@ -52,9 +52,9 @@ const STEPS: Step[] = [
   {
     icon: 'map', title: '지도 색으로 이상 찾기',
     body: '색 = 예상보다 얼마나 더 썼는지(파랑 정상 → 노랑 → 빨강 이상). 숫자는 건물 번호예요.',
-    cta: '102(IT관) 번호를 눌러 보세요', doneText: 'IT관 층·방 3D로 들어왔어요. 방 색·높이 = 그 시각 사용량',
+    cta: '102(IT관) 번호를 눌러 보세요', doneText: 'IT관 층·방 3D로 들어왔어요. 왼쪽에 건물 사용량과 이상 후보가 나와요',
     done: () => !!q('.cmp-detail'),
-    target: (d) => (d ? q('.cmp-d-floors') : badge('102')), light: (d) => d,
+    target: (d) => (d ? q('.cmp-d-alerts') ?? q('.cmp-d-kpi') ?? q('.cmp-detail') : badge('102')), light: (d) => d,
   },
   {
     icon: 'chat', title: 'AI에게 말로 묻기',
@@ -73,9 +73,9 @@ const STEPS: Step[] = [
   {
     icon: 'time', title: '시간을 돌려 눈으로 확인',
     body: '시간 막대를 새벽으로 끌면 다른 방은 꺼지는데 310호만 켜져 있어요 — 밤새 켜 둔 증거예요.',
-    cta: '막대를 왼쪽(0시 무렵)으로 끌어 보세요', doneText: '사용량이 시간에 따라 3D에 바로 반영돼요',
+    cta: '막대를 왼쪽(월요일 0시 무렵)으로 끌거나 ▶ 재생을 눌러 보세요', doneText: '사용량이 시간에 따라 3D에 바로 반영돼요',
     done: () => scrubbed,
-    target: () => q('.cmp-d-time') ?? q('.v2-time'), light: () => true,
+    target: () => q('.cmp-d-timebar') ?? q('.cmp-d-time') ?? q('.v2-time'), light: () => true,
   },
   {
     icon: 'bell', title: '알림, 그리고 다시 보기',
@@ -118,20 +118,24 @@ export default function Tour() {
     if (!open) return;
     scrubbed = false;
     setDone(false);
-    const onInput = (e: Event) => { if ((e.target as Element | null)?.closest?.('.cmp-d-time, .v2-time')) scrubbed = true; };
+    const onInput = (e: Event) => { if ((e.target as Element | null)?.closest?.('.cmp-d-timebar, .cmp-d-time, .v2-time')) scrubbed = true; };
     document.addEventListener('input', onInput, true);
-    let raf = 0, prev = '', wasDone = false;
+    document.addEventListener('click', onInput, true); // ▶ 재생·주 이동도 해 본 것으로
+    let raf = 0, prev = '-', wasDone = false, shown: Element | null = null;
     const s = STEPS[i];
     const tick = () => {
       const d = wasDone || !!s.done?.();
       if (d && !wasDone) { wasDone = true; setDone(true); }
-      const b = boxOf(s.target(d), i === 0 && !d);
+      const el = s.target(d);
+      // 결과가 패널 아래쪽에 있으면 보이게 한 번 스크롤
+      if (d && el && el !== shown) { shown = el; el.scrollIntoView({ block: 'nearest', behavior: 'smooth' }); }
+      const b = boxOf(el, i === 0 && !d);
       const k = b ? `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}` : '';
       if (k !== prev) { prev = k; setBox(b); }
       raf = requestAnimationFrame(tick);
     };
     tick();
-    return () => { cancelAnimationFrame(raf); document.removeEventListener('input', onInput, true); };
+    return () => { cancelAnimationFrame(raf); document.removeEventListener('input', onInput, true); document.removeEventListener('click', onInput, true); };
   }, [open, i]);
 
   useEffect(() => {
