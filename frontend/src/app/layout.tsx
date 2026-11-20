@@ -3,7 +3,9 @@ import '@fontsource/noto-sans-kr/400.css';
 import '@fontsource/noto-sans-kr/500.css';
 import '@fontsource/noto-sans-kr/600.css';
 import '@fontsource/noto-sans-kr/700.css';
+import './theme.css';
 import './globals.css';
+import { THEME_BOOT } from '@/components/ThemeToggle';
 
 export const metadata: Metadata = {
   title: '캠퍼스 에너지 AI 대시보드',
@@ -12,7 +14,11 @@ export const metadata: Metadata = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="ko">
+    <html lang="ko" suppressHydrationWarning>
+      <head>
+        {/* 그리기 전에 테마를 정해 깜빡임을 막는다 */}
+        <script dangerouslySetInnerHTML={{ __html: THEME_BOOT }} />
+      </head>
       <body>{children}</body>
     </html>
   );

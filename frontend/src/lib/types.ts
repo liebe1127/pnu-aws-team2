@@ -63,6 +63,8 @@ export interface MetaResponse {
   meters?: string[]; // 지금은 ['electricity'] 하나. 가스·수도가 오면 늘어난다
   buildings: BuildingMeta[];
   data_quality?: Record<string, number | Record<string, number>>;
+  has_weather?: boolean; // 기온 데이터가 있는 데이터셋인지
+  expected_basis?: string; // 예상 사용량 보정 기준 문구 (예: '학사일정(주말·휴일·방학)')
   error?: string;
 }
 

@@ -80,7 +80,7 @@ def _history_text(history: list) -> str:
 UNDERSTAND_SYS = """너는 캠퍼스 에너지 데이터 에이전트의 '질문 이해' 단계다. 사용자의 질문을 실행 계획 JSON으로 바꾼다.
 데이터: {dataset}(시간 단위, 기간 {period}, 기준일(오늘) = {today}). 캠퍼스(site)는 {sites}이고 지금 보고 있는 캠퍼스는 {site}다. 다른 캠퍼스를 말하면 args.site에 그 이름을 넣는다.
 IT관 호실(예: 310호, 903호)이나 'IT관 어느 방'을 물으면 room / twin_overview / room_ranking(사용량 순위) 도구를 쓴다(호실 데이터도 가상).
-캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 미터: electricity(전기), steam(증기=난방), chilledwater(냉수=냉방), hotwater(온수=난방), gas(가스).
+캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 이 데이터의 미터: {meters}. 목록에 없는 미터(냉방·난방 등)를 물으면 meter를 쓰지 말고 assumption에 '이 데이터는 {meters}만 있음'이라고 적는다.
 지금 캠퍼스({site}) 건물 이름: {buildings}
 
 사용 가능한 도구:
@@ -108,7 +108,7 @@ def understand(state: State) -> State:
         plan = fast_plan(q, state.get("history"), state.get("site"))
     if plan is None and config.LLM_PROVIDER in ("bedrock", "claude_cli"):
         site = state.get("site") or A.default_site()
-        sys = UNDERSTAND_SYS.format(today=config.TODAY, dataset=config.DATASET_NAME, period="~".join(config.PERIOD), buildings=_building_list(site, q, state.get("history")), site=site,
+        sys = UNDERSTAND_SYS.format(meters=", ".join(config.META.get("meters", ["electricity"])), today=config.TODAY, dataset=config.DATASET_NAME, period="~".join(config.PERIOD), buildings=_building_list(site, q, state.get("history")), site=site,
                                     sites=", ".join(sorted(A.buildings().site.unique())),
                                     tools="\n".join(f"- {k}: {v}" for k, v in INTENTS.items()), periods=PERIODS)
         try:
@@ -180,8 +180,16 @@ def normalize_plan(plan: dict, q: str, history: list | None, site: str | None = 
         else:
             a.pop("building_ids", None)
         a["site"] = cur_site  # 질문에 다른 캠퍼스 이름이 있으면 그것, 아니면 화면에서 고른 캠퍼스
+    # 데이터에 없는 미터(냉수 등)로 조회하면 0 kWh·'이상 없음'이 된다 → 있는 미터로 바꾸고 그 사실을 밝힌다
+    have = config.META.get("meters", ["electricity"])
+    missing = sorted({c["args"]["meter"] for c in calls if c["args"].get("meter") and c["args"]["meter"] not in have})
+    for c in calls:
+        if c["args"].get("meter") in missing:
+            c["args"].pop("meter")
     # 기간을 쓰지 않는 도구(호실·패턴 등)만 부르면 '지난주 기준' 같은 기간 가정은 틀린 말이 된다
     asm = plan.get("assumption") if any(c["tool"] in PERIOD_TOOLS for c in calls) else None
+    if missing:
+        asm = "; ".join(x for x in (asm, f"이 데이터에는 {', '.join(have)} 미터만 있어 그것으로 봤어요(냉방·난방을 따로 볼 수 없음)") if x)
     return {"intent": intent, "calls": calls, "assumption": asm}
 
 
@@ -431,7 +439,7 @@ COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분
 관리자는 화면을 훑어본다. 문단으로 쓰지 말고 아래 모양으로만 쓴다.
 
 모양 (줄바꿈 \\n으로 구분):
-  1줄: 결론 한 줄 (40자 안팎). 예: "Stewart 냉수 사용이 예상보다 148% 많았어요"
+  1줄: 결론 한 줄 (40자 안팎). 예: "제2공학관 5월 전기 사용이 예상보다 77% 많았어요"
   2~4줄: "- "로 시작하는 근거·원인 후보, 최대 3줄, 줄마다 45자 안팎. 예: "- 기온은 내려갔는데 냉방이 늘어남 (15.9℃→10.7℃)"
   가정(assumption)이 있으면 마지막 줄에 "(기준: ...)"
 

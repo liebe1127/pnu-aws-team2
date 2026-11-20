@@ -151,7 +151,8 @@ def period(name: str | None, start: str | None = None, end: str | None = None) -
 
 
 def _meter(m: str | None) -> str:
-    return m if m in METERS else "electricity"
+    have = config.META.get("meters") or ["electricity"]
+    return m if m in have else have[0]  # 데이터에 없는 미터는 쓰지 않는다(0 kWh 거짓 결과 방지)
 
 
 def _year_ago(d: date) -> date:
@@ -346,10 +347,10 @@ FROM energy_daily WHERE meter = '{meter}' {filt}
     t_now, t_before = df.temp.get("now"), df.temp.get("before")
     facts = {"scope": scope, "meter": _mk(meter), "period": _fmt_period(s, e), "compare_to": f"{vs_label} ({_fmt_period(s2, e2)})",
              "now_kwh": _r(now, 0), "before_kwh": _r(before, 0), "change_pct": _pct(now, before),
-             "avg_temp_now": _r(t_now), "avg_temp_before": _r(t_before)}
+             **({"avg_temp_now": _r(t_now), "avg_temp_before": _r(t_before)} if config.HAS_WEATHER else {})}
     w = [{"type": "kpi", "title": f"{scope} {_mk(meter)}", "size": "sm", "data": [
             {"label": "이번 기간", "value": _r(now, 0), "unit": "kWh", "delta_pct": _pct(now, before), "sub": f"{vs_label} 대비"},
-            {"label": "평균 기온", "value": _r(t_now), "unit": "℃", "sub": f"{vs_label} {_r(t_before)}℃"}]},
+            *([{"label": "평균 기온", "value": _r(t_now), "unit": "℃", "sub": f"{vs_label} {_r(t_before)}℃"}] if config.HAS_WEATHER else [])]},
          {"type": "bar", "title": f"{scope}: 이번 기간 vs {vs_label}", "size": "md", "x": "period", "y": "kwh", "unit": "kWh",
           "data": [{"period": f"{vs_label}", "kwh": _r(before, 0)}, {"period": "이번 기간", "kwh": _r(now, 0)}]}]
     return ToolResult(facts, w, [sql])
@@ -483,14 +484,16 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
     if meter == "steam" and excess_pct and excess_pct > 10 and dtemp > 2:
         causes.insert(0, {"type": "기온과 반대로 난방 증가", "evidence": f"평균 기온이 {_r(temp_base)}℃→{_r(temp_now)}℃로 올랐는데 증기(난방) 사용은 예상보다 {excess_pct}% 많음 — 보일러·난방 스케줄 점검 필요"})
     if exp_change is not None and abs(exp_change) >= 8 and (excess_pct is None or abs(excess_pct) < 10):
-        causes.append({"type": "기온·일정 영향(정상 범위)", "evidence": f"평균 기온 {_r(temp_now)}℃ (직전 4주 {_r(temp_base)}℃) — 변화의 대부분이 기온·학사일정으로 설명됨(모델 예상 변화 {exp_change:+}%)"})
-    if excess_pct is not None and excess_pct > 5 and not [c for c in causes if not c["type"].startswith("기온·일정")]:
+        causes.append({"type": "기온·일정 영향(정상 범위)" if config.HAS_WEATHER else "학사일정 영향(정상 범위)",
+                       "evidence": (f"평균 기온 {_r(temp_now)}℃ (직전 4주 {_r(temp_base)}℃) — " if config.HAS_WEATHER else "")
+                       + f"변화의 대부분이 {config.ADJ}으로 설명됨(모델 예상 변화 {exp_change:+}%)"})
+    if excess_pct is not None and excess_pct > 5 and not [c for c in causes if not c["type"].endswith("영향(정상 범위)")]:
         causes.append({"type": "전반적 증가", "evidence": f"하루 전체에 걸쳐 예상보다 {excess_pct}% 많음 — 사용 시간·인원 증가 또는 설비 효율 저하 점검"})
     ranges = _anomaly_ranges(cur)
     data = [{"date": r.date.date().isoformat(), "실제": _r(r.kwh), "예상": _r(r.expected_kwh)} for _, r in d.iterrows()]
     w = [{"type": "kpi", "title": f"{nm} {_mk(meter)} ({_fmt_period(s, e)})", "size": "sm", "data": [
             {"label": "실제", "value": _r(actual, 0), "unit": "kWh", "delta_pct": excess_pct, "sub": "예상 대비"},
-            {"label": "예상(기온·일정 보정)", "value": _r(expected, 0), "unit": "kWh"},
+            {"label": f"예상({config.ADJ} 보정)", "value": _r(expected, 0), "unit": "kWh"},
             {"label": "초과분 비용", "value": _krw(max(actual - expected, 0)) if meter == "electricity" else None,
              "unit": "원" if meter == "electricity" else "", "sub": "가정 단가" if meter == "electricity" else "전기만 환산"}]},
          {"type": "line", "title": f"{nm} 일별 {_mk(meter)}: 실제 vs 예상 (직전 4주 포함)", "size": "lg", "x": "date",
@@ -506,7 +509,9 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
              "actual_kwh": _r(actual, 0), "expected_kwh": _r(expected, 0), "excess_pct": excess_pct,
              "measured_days": int(len(measured)), "missing_days": missing_days,
              "anomaly_ranges": ranges, "by_meter": by_meter, "night_change_pct": night_chg, "day_change_pct": day_chg,
-             "hot_hours": hot_range, "avg_temp": _r(temp_now), "avg_temp_prev4w": _r(temp_base),
+             "hot_hours": hot_range, **({"avg_temp": _r(temp_now), "avg_temp_prev4w": _r(temp_base)} if config.HAS_WEATHER
+                                       else {"weather": "기온 데이터 없음 — 기온 영향은 판단하지 않는다"}),
+             "expected_basis": config.ADJ,
              "prev4w_daily_avg_kwh": _r(base.kwh.mean(), 0) if len(base) else None,
              "cause_candidates": causes or [{"type": "뚜렷한 이상 없음", "evidence": f"예상 대비 {excess_pct}%"}],
              "note": "설비별 데이터가 없어 원인은 '후보'로 제시"}
@@ -565,8 +570,9 @@ CLUSTER_DESC = {
     "24시간 가동형": "밤·주말에도 낮과 비슷하게 쓰는 건물(주로 실험·연구동)",
     "주간 강의형": "평일 낮에 집중되고 밤·주말엔 크게 줄어드는 건물",
     "냉방 민감형": "더운 날 사용량이 크게 느는 건물",
-    "주말 사용형": "주말에도 평일의 80% 이상 쓰는 건물",
-    "평일 중심형": "평일에 주로 쓰고 밤·주말에는 평일의 절반 안팎으로 줄어드는 건물",
+    "주말 사용형": "다른 묶음보다 주말 사용이 평일에 가까운 건물",
+    "평일 중심형": "다른 묶음보다 주말·밤 사용이 적은 편인 건물",
+    "야간 대기형": "다른 묶음보다 밤 사용(대기 전력) 비중이 큰 건물",
 }
 
 
@@ -709,45 +715,61 @@ def overview(site=None) -> ToolResult:
 
 
 # ---------------- 10. 브리핑 ----------------
+SUDDEN_PCT = 20  # 브리핑 후보: 직전 4주(평일 새벽·주간) 대비로도 이만큼 늘어야 '급증'. 서서히 흐르는 모델 오차를 거른다
+
+
+def _sudden(ex: "ToolResult") -> bool:
+    f = ex.facts
+    ch = max((v for v in (f.get("day_change_pct"), f.get("night_change_pct")) if v is not None), default=None)
+    return (f.get("excess_pct") or 0) >= 5 and ch is not None and ch >= SUDDEN_PCT
+
+
+def _month_win(d) -> dict:
+    first = pd.Timestamp(d).replace(day=1)
+    return {"start": first.date().isoformat(), "end": (first + pd.offsets.MonthEnd(0)).date().isoformat()}
+
+
 def briefing(site=None) -> ToolResult:
+    """오늘 볼 이상: 지난주 → 최근 30일 → 올해 이상이 난 달(급증이 큰 순) 중, 급증 기준까지 통과한 후보가 있는 첫 기간."""
     site = site_of(site)
     from concurrent.futures import ThreadPoolExecutor
 
-    # Athena는 쿼리마다 1~2초 고정 대기 → 서로 독립인 조회는 동시에 실행한다
-    with ThreadPoolExecutor(max_workers=4) as ex_:
-        win = {"period_name": "last_week"}
-        if not anomalies(period_name="last_week", top=1, site=site, reliable_only=True).facts["rows"]:
-            # 지난주에 이상이 없으면: 최근 30일 → 없으면 올해 가장 큰 이상이 난 '그 달'로 (기간 전체로 넓히면 %가 희석된다)
-            if anomalies(period_name="last_30d", top=1, site=site, reliable_only=True).facts["rows"]:
-                win = {"period_name": "last_30d"}
-            else:
-                y = anomalies(period_name="this_year", top=1, site=site, reliable_only=True).facts["rows"]
-                if y:
-                    bid = y[0]["building_id"]
-                    peak = _q(f"""SELECT date FROM energy_daily WHERE building_id = '{bid}' AND meter = '{y[0]['meter_key']}'
+    def evaluate(win):
+        rows = anomalies(top=6, site=site, reliable_only=True, **win).facts["rows"]
+        with ThreadPoolExecutor(max_workers=4) as ex_:
+            exs = list(ex_.map(lambda r: explain([r["building_id"]], meter=r["meter_key"], **win), rows))
+        return [(r, ex) for r, ex in zip(rows, exs) if _sudden(ex)][:3]
+
+    wins = [{"period_name": "last_week"}, {"period_name": "last_30d"}]
+    for r in anomalies(period_name="this_year", top=6, site=site, reliable_only=True).facts["rows"]:
+        peak = _q(f"""SELECT date FROM energy_daily WHERE building_id = '{r["building_id"]}' AND meter = '{r["meter_key"]}'
 ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
-                    first = pd.Timestamp(peak).replace(day=1)
-                    win = {"start": first.date().isoformat(), "end": (first + pd.offsets.MonthEnd(0)).date().isoformat()}
-        fa = ex_.submit(anomalies, top=6, site=site, reliable_only=True, **win)
-        fc = ex_.submit(campus, site=site, **win)
-        a = fa.result()
-        rows = a.facts["rows"]
-        fx = [ex_.submit(explain, [r["building_id"]], meter=r["meter_key"], **win) for r in rows]
-        c = fc.result()
-        exs = [f.result() for f in fx]
-    # 후보 = 이상일이 있으면서 '기간 전체'로도 예상보다 5% 이상 많은 것 (조사 카드와 같은 기준의 %를 쓴다)
-    picked = [(r, ex) for r, ex in zip(rows, exs) if (ex.facts.get("excess_pct") or 0) >= 5][:3]
+        mw = _month_win(peak)
+        if mw not in wins:
+            wins.append(mw)
+    win, picked = wins[0], []
+    for w_ in wins:
+        picked = evaluate(w_)
+        if picked:
+            win = w_
+            break
+    a = anomalies(top=6, site=site, reliable_only=True, **win)
+    c = campus(site=site, **win)
     rows = [r for r, _ in picked]
     a.facts["rows"] = rows
     a = anomalies(period_name="last_week", top=3, site=site, reliable_only=True) if not rows else _rewidget(a, rows)
     details = [{"building": r["building"], "meter": r["meter"], "excess_pct": ex.facts.get("excess_pct"),
-                "pct_basis": "분석 기간 전체, 기온·일정 보정 예상 대비",
+                "vs_prev4w_pct": max(v for v in (ex.facts.get("day_change_pct"), ex.facts.get("night_change_pct")) if v is not None),
+                "anomaly_ranges": ex.facts.get("anomaly_ranges"),
+                "pct_basis": f"분석 기간 전체, {config.ADJ} 보정 예상 대비 (직전 4주 대비로도 급증한 것만)",
                 "cause": [c_["type"] for c_ in ex.facts.get("cause_candidates", [])]} for r, ex in picked]
     w = [dict(x) for x in a.widgets[:1]] + c.widgets + [dict(x) for x in a.widgets[1:2]]
     # 후속 질문에 붙일 기간 말(지난주가 아니면 그 기간을 그대로 조사하게)
     hint = "" if win.get("period_name") == "last_week" else ("최근 30일" if win.get("period_name") == "last_30d"
                                                              else f"{int(win['start'][5:7])}월")
-    return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "count": len(details), "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
+    return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "count": len(details), "top3": details,
+                       "rule": f"예상 대비 5% 이상 + 직전 4주 대비 {SUDDEN_PCT}% 이상 급증", "campus_counts": c.facts["counts"]},
+                      w, a.sql + c.sql)
 
 
 TOOLS = {

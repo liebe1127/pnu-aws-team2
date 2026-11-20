@@ -6,7 +6,9 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { C, MAP } from './tokens';
+import { C, MAP, SCENE, type Mode } from './tokens';
+
+type Kind = 'alert' | 'data' | 'plain';
 
 export interface CampusBuilding { code: string | null; name: string; zone: number | null; levels: number | null; poly: number[][] }
 export interface CampusFile { source: string; bounds: number[]; buildings: CampusBuilding[]; roads: { w: number; kind: string; pts: number[][] }[] }
@@ -30,18 +32,19 @@ export function campusFrame(c: CampusFile) {
   return { center: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()) };
 }
 
-export default function Campus({ campus, status, visible, overlay, onPick }: {
+export default function Campus({ campus, status, visible, overlay, onPick, mode = 'dark' }: {
   campus: CampusFile; status: CampusStatus; visible: React.MutableRefObject<number>; // 0~1 불투명도
-  overlay: React.RefObject<HTMLDivElement | null>; onPick: (b: CampusBuilding) => void;
+  overlay: React.RefObject<HTMLDivElement | null>; onPick: (b: CampusBuilding) => void; mode?: Mode;
 }) {
+  const PM = SCENE[mode].map;
   const others = useMemo(() => campus.buildings.filter((b) => b.code !== '102' && b.poly.length >= 4), [campus]);
   // 건물: 세 묶음(일반·데이터 있음·이상)으로 병합. 삼각형 → 건물 찾기는 꼭짓점 오프셋 표로
   const groups = useMemo(() => {
-    const out: { geo: THREE.BufferGeometry; edges: THREE.EdgesGeometry; owners: { end: number; b: CampusBuilding }[]; color: string }[] = [];
-    const kinds: [string, (b: CampusBuilding) => boolean][] = [
-      [C.alert, (b) => !!b.code && status.alerts.has(b.code)],
-      [MAP.buildingData, (b) => !!b.code && status.data.has(b.code) && !status.alerts.has(b.code)],
-      [MAP.building, (b) => !b.code || (!status.data.has(b.code) && !status.alerts.has(b.code))],
+    const out: { geo: THREE.BufferGeometry; edges: THREE.EdgesGeometry; owners: { end: number; b: CampusBuilding }[]; color: Kind }[] = [];
+    const kinds: [Kind, (b: CampusBuilding) => boolean][] = [
+      ['alert', (b) => !!b.code && status.alerts.has(b.code)],
+      ['data', (b) => !!b.code && status.data.has(b.code) && !status.alerts.has(b.code)],
+      ['plain', (b) => !b.code || (!status.data.has(b.code) && !status.alerts.has(b.code))],
     ];
     for (const [color, pick] of kinds) {
       const list = others.filter(pick);
@@ -98,13 +101,14 @@ export default function Campus({ campus, status, visible, overlay, onPick }: {
   const casing = useMemo(() => ribbons(campus.roads.filter((r) => !FOOT.has(r.kind)), 2.4), [campus]); // eslint-disable-line react-hooks/exhaustive-deps
   const mats = useMemo(() => ({
     // HUD: 건물 = 거의 투명한 가산 혼합 덩어리 + 시안 윤곽선(이상 건물은 마젠타)
-    b: groups.map((x) => new THREE.MeshBasicMaterial({ color: x.color, vertexColors: true, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false })),
-    e: groups.map((x) => new THREE.LineBasicMaterial({ color: x.color === C.alert ? C.alert : MAP.edge, transparent: true, depthWrite: false })),
-    road: new THREE.MeshBasicMaterial({ color: MAP.road, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
-    casing: new THREE.MeshBasicMaterial({ color: MAP.roadEdge, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
-    ground: new THREE.MeshBasicMaterial({ color: MAP.ground, transparent: true }),
-    ring: new THREE.MeshBasicMaterial({ color: MAP.me, transparent: true, depthWrite: false, toneMapped: false }),
-  }), [groups]);
+    b: groups.map((x) => new THREE.MeshBasicMaterial({ color: x.color === 'alert' ? C.alert : x.color === 'data' ? PM.buildingData : PM.building, vertexColors: true, transparent: true,
+      blending: mode === 'dark' ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false })),
+    e: groups.map((x) => new THREE.LineBasicMaterial({ color: x.color === 'alert' ? C.alert : PM.edge, transparent: true, depthWrite: false })),
+    road: new THREE.MeshBasicMaterial({ color: PM.road, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    casing: new THREE.MeshBasicMaterial({ color: PM.roadEdge, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    ground: new THREE.MeshBasicMaterial({ color: PM.ground, transparent: true }),
+    ring: new THREE.MeshBasicMaterial({ color: PM.me, transparent: true, depthWrite: false, toneMapped: false }),
+  }), [groups, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { groups.forEach((g) => { g.geo.dispose(); g.edges.dispose(); }); roads.dispose(); casing.dispose(); }, [groups, roads, casing]);
 
   const frame = useMemo(() => campusFrame(campus), [campus]);
@@ -129,7 +133,7 @@ export default function Campus({ campus, status, visible, overlay, onPick }: {
       const e = document.createElement('span');
       const z = b.zone ?? 1;
       e.className = `cmp-badge${b.code === '102' ? ' me' : ''}${status.alerts.has(b.code!) ? ' alert' : ''}`;
-      e.style.setProperty('--zone', MAP.zone[z] ?? MAP.ink); // 구역 색은 배지 왼쪽 띠로만
+      e.style.setProperty('--zone', MAP.zone[z] ?? PM.ink); // 구역 색은 배지 왼쪽 띠로만
       e.textContent = b.code!;
       box.appendChild(e);
       return e;
@@ -145,8 +149,8 @@ export default function Campus({ campus, status, visible, overlay, onPick }: {
   useFrame(({ clock }) => {
     const o = visible.current;
     if (grp.current) grp.current.visible = o > 0.01;
-    mats.b.forEach((m, i) => { m.opacity = o * (groups[i].color === C.alert ? 0.55 : 0.4); });
-    mats.e.forEach((m, i) => { m.opacity = o * (groups[i].color === MAP.building ? 0.35 : 0.75); });
+    mats.b.forEach((m, i) => { m.opacity = o * (groups[i].color === 'alert' ? 0.55 : mode === 'light' ? 0.85 : 0.4); });
+    mats.e.forEach((m, i) => { m.opacity = o * (groups[i].color === 'plain' ? (mode === 'light' ? 0.5 : 0.35) : 0.75); });
     mats.road.opacity = o; mats.casing.opacity = o; mats.ground.opacity = o;
     const t = clock.elapsedTime;
     if (ring.current) {
