@@ -67,5 +67,5 @@ export interface Dashboard {
   dashboardId: string;
   name: string;
   questions: string[];
-  createdAt?: string;
+  createdAt?: number; // epoch 초
 }
