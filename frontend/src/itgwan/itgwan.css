@@ -20,7 +20,7 @@
   --panel-top: 76px;
   --controls-height: 112px;
   --legend-height: 108px;
-  position: fixed; inset: 0; background: var(--hud-bg); color: var(--hud-text);
+  position: fixed; inset: 0; z-index: 1000; background: var(--hud-bg); color: var(--hud-text); /* 대시보드 위를 덮는 3D 창 */
   font-family: 'Noto Sans KR', system-ui, sans-serif; font-size: 14px; line-height: 1.6; overflow: hidden;
 }
 .itg-root * { box-sizing: border-box; }

@@ -1,4 +1,4 @@
-import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from './types';
+import type { AskContext, AskResponse, Dashboard, HistoryItem, MetaResponse } from './types';
 import * as mock from '@/mock/data';
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
@@ -53,14 +53,15 @@ export async function getBriefing(userId: string): Promise<AskResponse> {
   return call<AskResponse>(`/briefing?userId=${encodeURIComponent(userId)}`);
 }
 
-export async function ask(question: string, userId: string, history: HistoryItem[]): Promise<AskResponse> {
+/** 모든 화면의 자연어 질문이 쓰는 하나뿐인 호출. 질문 문장은 바꾸지 않고, 화면 맥락(보고 있는 건물)은 context로 따로 보낸다 */
+export async function ask(question: string, userId: string, history: HistoryItem[], context?: AskContext): Promise<AskResponse> {
   if (MOCK) {
     await delay(700);
     return mock.askMock(question);
   }
   return call<AskResponse>('/ask', {
     method: 'POST',
-    body: JSON.stringify({ question, userId, history: history.slice(-6) }),
+    body: JSON.stringify({ question, userId, history: history.slice(-6), ...(context ? { context } : {}) }),
   });
 }
 

@@ -1,5 +1,5 @@
 'use client';
-// 첫 화면 왼쪽 창: 부산대 캠퍼스 3D 지도(IT관 포함). 건물 = 예상 대비 사용량 색(초록→노랑→빨강), 클릭 = 오른쪽에 그 건물 분석.
+// 첫 화면 왼쪽 창: 부산대 캠퍼스 3D 지도(IT관 포함). 건물 = 예상 대비 사용량 색(초록→노랑→빨강), 클릭 = 그 건물 간략 카드(대시보드가 그림).
 // 조작: 드래그 회전 · 휠 확대/축소 · 오른쪽 드래그 이동 + 버튼(전체 화면, 확대, 축소, 왼쪽/오른쪽 회전, 처음 위치).
 import { Canvas, useThree } from '@react-three/fiber';
 import { CameraControls } from '@react-three/drei';
@@ -40,7 +40,9 @@ function Rig({ campus, api }: { campus: CampusFile; api: React.MutableRefObject<
 }
 
 export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
-  rows: MapRow[]; dataCodes: Set<string>; selected: string | null; onPick: (name: string, code: string) => void;
+  rows: MapRow[]; dataCodes: Set<string>; selected: string | null;
+  /** 건물 클릭(사용량 데이터가 없는 건물·번호 없는 건물도). code = 지도 번호, 없으면 '' */
+  onPick: (name: string, code: string) => void;
 }) {
   const pal = useScene();
   const [campus, setCampus] = useState<CampusFile | null>(null);
@@ -96,10 +98,11 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
     const near = b.code === '102' ? 1.7 : 1.6; // IT관은 모델 전체(타워 포함)가 보이게
     void c.setLookAt(t.x + 10 * near, 16 * near, t.z + 14 * near, t.x, 0, t.z, true);
   };
+  // 모든 건물이 카드를 연다(데이터 없는 건물은 카드에 '사용량 데이터 없음'). 이름은 백엔드 이름 우선(질문에 그대로 쓰므로)
   const pick = (b: CampusBuilding) => {
     flyTo(b);
-    if (!b.code || !(dataCodes.has(b.code) || byCode.has(b.code))) return;
-    onPick(String(byCode.get(b.code)?.name ?? b.name), b.code);
+    const code = b.code ?? '';
+    onPick(String((code && byCode.get(code)?.name) || b.name || (code ? `${code}동` : '이름 없는 건물')), code);
   };
 
   const dolly = (k: number) => { const c = ctl.current; if (c) void c.dolly(c.distance * k, true); };
@@ -122,7 +125,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
     <section className={`campus-pane${full ? ' full' : ''}`} ref={wrap} aria-label="캠퍼스 3D 지도">
       <div className="campus-pane-head">
         <b>캠퍼스 지도</b>
-        <span>건물 색 = 예상 대비 사용량 · 클릭하면 오른쪽에 분석{selected ? ` · 선택: ${selected}` : ''}</span>
+        <span>건물 색 = 예상 대비 사용량 · 클릭하면 건물 카드{selected ? ` · 선택: ${selected}` : ''}</span>
       </div>
       {campus ? (
         <Canvas className="campus-canvas" camera={{ fov: 40, near: 0.5, far: 4000, position: [0, 200, 80] }} dpr={[1, 2]}>

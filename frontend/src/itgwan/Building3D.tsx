@@ -30,6 +30,8 @@ export interface SceneProps {
   alertRooms: Set<string>; // 이상으로 판정된 방(위치 표시)
   activeAlerts: Set<string>; // 지금 시각에 실제로 이상이 진행 중인 방(맥동·빨간 창)
   labels: { room: string; text: string }[];
+  /** 닫기 직전 true: drei Html 라벨을 Canvas보다 먼저 내린다(같이 내리면 React가 removeChild 오류를 낸다) */
+  hideLabels?: boolean;
   focus: { kind: 'building' } | { kind: 'floor'; level: number } | { kind: 'room'; id: string } | { kind: 'ext'; view: 'front' | 'rear' | 'corner' | 'zoom'; room?: string };
   mode: 'exterior' | 'interior';
   onPickRoom: (id: string) => void;
@@ -220,8 +222,8 @@ function Labels({ props, explode }: { props: SceneProps; explode: React.MutableR
   return (
     <>
       {/* drei Html: 목록의 첫 라벨이 그려지지 않는 현상이 있어(원인 미확정) 보이지 않는 빈 라벨을 맨 앞에 둔다 */}
-      <Html position={[0, -50, 0]} style={{ display: 'none' }}><span /></Html>
-      {props.labels.map(({ room, text }) => {
+      <Html position={[0, -50, 0]} style={{ visibility: 'hidden', pointerEvents: 'none' }}><span /></Html>
+      {(props.hideLabels ? [] : props.labels).map(({ room, text }) => {
         const it = idx.get(room);
         if (!it) return null;
         return <FloatingLabel key={room} room={it.r} level={it.level} text={text} explode={explode} alert={props.activeAlerts.has(room)} dim={props.alertRooms.has(room) && !props.activeAlerts.has(room)} left={props.selectedRoom === room} />;
