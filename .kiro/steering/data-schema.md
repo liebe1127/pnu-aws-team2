@@ -5,16 +5,36 @@ fileMatchPattern: ["data_prep/**/*", "backend/**/*.py", "prompts/**/*"]
 
 # Data Schema
 
-열 이름은 BDG2 샘플을 확인한 뒤 C가 이 파일을 갱신한다. 바꾸면 팀에 공유.
+열 이름은 C가 관리한다. 바꾸면 팀에 공유.
+
+## 원본 (BDG2 `data/meters/cleaned`, `weather`, `metadata`)
+- 기간 2016-01-01 ~ 2017-12-31, 1시간 간격, timestamp는 각 사이트 현지 시각
+- Education 건물 617개, 사이트 15개 (Rat 111, Lamb 83, Bear 67 ...). sqm 결측 없음
+- 미터별 Education 건물 수: electricity 604, chilledwater 234, steam 147, gas 100, hotwater 81, water 50, irrigation 4, solar 3
+- 원본은 wide 형식 (열 = building_id). long 형식으로 바꿔 결측 행은 버린다 → 약 2천만 행
+- building_id 형식: `<site>_<use>_<이름>` (예: `Rat_education_Angelica`)
 
 ## Athena 테이블 (S3 Parquet)
 | 테이블 | 단위 | 주요 컬럼 | 쓰는 항목 |
 |---|---|---|---|
-| `team2_energy` | 건물×시간×미터 | timestamp, building_id, meter, value, kwh_per_sqm, air_temp, primary_use, sqm, site_id, is_outlier | 1, 2, 3 |
-| `team2_energy_daily` | 건물×일×미터 | date, building_id, meter, total_kwh, kwh_per_sqm, avg_temp, is_holiday, is_weekend | 2, 3 |
+| `team2_energy` | 건물×시간×미터 | timestamp, building_id, site_id, meter, value, kwh_per_sqm, air_temp, primary_use, sub_use, sqm, is_outlier | 1, 2, 3 |
+| `team2_energy_daily` | 건물×일×미터 | date, building_id, site_id, meter, total_kwh, kwh_per_sqm, avg_temp, hours, is_holiday, is_weekend | 2, 3 |
+| `team2_building` | 건물 | building_id, site_id, sub_use, sqm, lat, lng, timezone, year_built, meters | 1, 5, 7 |
 | `team2_daily_model` | 건물×일 | building_id, date, actual_kwh, expected_kwh, residual, residual_z | 4 |
 | `team2_building_profile` | 건물 | building_id, slope_per_degc, base_load, cluster_id, primary_use, sqm | 4, 5 |
 | `team2_idu_status` (가상) | IDU×시간 | timestamp, idu_id, power_state, setpoint_c, indoor_temp_c, power_kwh, occupied | 7, 8 |
+
+### 컬럼 정의
+- `timestamp`: timestamp, 현지 시각. `date`: date (현지 날짜)
+- `meter`: electricity | chilledwater | steam | hotwater | gas | water | irrigation | solar
+- `value`: BDG2 cleaned 값 그대로. 단위 kWh (water, irrigation은 단위 확인 전 — 에너지 합계에 넣지 않는다)
+- `kwh_per_sqm` = value / sqm. `total_kwh`는 is_outlier 제외 합계
+- `air_temp`, `avg_temp`: 사이트 airTemperature (°C), 결측은 앞뒤 값으로 보간
+- `primary_use`: 모두 `Education`. `sub_use`: BDG2 sub_primaryspaceusage (College Classroom, College Laboratory, K-12 School ...)
+- `hours`: 그날 값이 있는 시간 수 (24 미만이면 일 합계가 작게 나온다)
+- `is_weekend`: 토·일. `is_holiday`: 사이트 국가(US/UK/IE) 공휴일. 방학은 포함하지 않는다
+- `is_outlier`: 건물×미터별 중앙값 기준으로 지나치게 큰 값 (BDG2 cleaned에도 시간당 20만 kWh 같은 값이 남아 있다). 기준은 data_prep 코드에 둔다
+- 파티션: `team2_energy`는 `meter`로 나눈다. 쿼리에 `meter` 조건을 꼭 넣는다 (Athena 스캔 1GB 상한)
 
 ## DynamoDB
 `team2-dashboards`: PK userId, SK dashboardId, name, questions, widgets
