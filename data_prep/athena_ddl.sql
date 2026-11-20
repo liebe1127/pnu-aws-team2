@@ -1,0 +1,55 @@
+-- team2 DB에 Athena 테이블 등록. <ACCOUNT_ID>를 바꿔서 workgroup team2-wg 에서 실행한다.
+-- 파일 위치: data_prep/output/<테이블> → s3://team2-data-<ACCOUNT_ID>/data/<테이블>/
+-- team2_energy는 partition projection을 써서 MSCK REPAIR 없이 meter 파티션을 인식한다.
+
+CREATE EXTERNAL TABLE IF NOT EXISTS team2.team2_energy (
+  `timestamp`  timestamp,
+  building_id  string,
+  site_id      string,
+  value        double,
+  kwh_per_sqm  double,
+  air_temp     double,
+  primary_use  string,
+  sub_use      string,
+  sqm          double,
+  is_outlier   boolean
+)
+PARTITIONED BY (meter string)
+STORED AS PARQUET
+LOCATION 's3://team2-data-<ACCOUNT_ID>/data/team2_energy/'
+TBLPROPERTIES (
+  'projection.enabled' = 'true',
+  'projection.meter.type' = 'enum',
+  'projection.meter.values' = 'electricity,chilledwater,steam,hotwater,gas',
+  'storage.location.template' = 's3://team2-data-<ACCOUNT_ID>/data/team2_energy/meter=${meter}/'
+);
+
+CREATE EXTERNAL TABLE IF NOT EXISTS team2.team2_energy_daily (
+  `date`       date,
+  building_id  string,
+  site_id      string,
+  meter        string,
+  total_kwh    double,
+  kwh_per_sqm  double,
+  avg_temp     double,
+  hours        bigint,
+  is_holiday   boolean,
+  is_weekend   boolean
+)
+STORED AS PARQUET
+LOCATION 's3://team2-data-<ACCOUNT_ID>/data/team2_energy_daily/';
+
+CREATE EXTERNAL TABLE IF NOT EXISTS team2.team2_building (
+  building_id  string,
+  site_id      string,
+  primary_use  string,
+  sub_use      string,
+  sqm          double,
+  lat          double,
+  lng          double,
+  timezone     string,
+  year_built   int,
+  meters       string
+)
+STORED AS PARQUET
+LOCATION 's3://team2-data-<ACCOUNT_ID>/data/team2_building/';

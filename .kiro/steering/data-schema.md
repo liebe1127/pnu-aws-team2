@@ -19,22 +19,25 @@ fileMatchPattern: ["data_prep/**/*", "backend/**/*.py", "prompts/**/*"]
 |---|---|---|---|
 | `team2_energy` | 건물×시간×미터 | timestamp, building_id, site_id, meter, value, kwh_per_sqm, air_temp, primary_use, sub_use, sqm, is_outlier | 1, 2, 3 |
 | `team2_energy_daily` | 건물×일×미터 | date, building_id, site_id, meter, total_kwh, kwh_per_sqm, avg_temp, hours, is_holiday, is_weekend | 2, 3 |
-| `team2_building` | 건물 | building_id, site_id, sub_use, sqm, lat, lng, timezone, year_built, meters | 1, 5, 7 |
+| `team2_building` | 건물 | building_id, site_id, primary_use, sub_use, sqm, lat, lng, timezone, year_built, meters | 1, 5, 7 |
 | `team2_daily_model` | 건물×일 | building_id, date, actual_kwh, expected_kwh, residual, residual_z | 4 |
 | `team2_building_profile` | 건물 | building_id, slope_per_degc, base_load, cluster_id, primary_use, sqm | 4, 5 |
 | `team2_idu_status` (가상) | IDU×시간 | timestamp, idu_id, power_state, setpoint_c, indoor_temp_c, power_kwh, occupied | 7, 8 |
 
 ### 컬럼 정의
 - `timestamp`: timestamp, 현지 시각. `date`: date (현지 날짜)
-- `meter`: electricity | chilledwater | steam | hotwater | gas | water | irrigation | solar
-- `value`: BDG2 cleaned 값 그대로. 단위 kWh (water, irrigation은 단위 확인 전 — 에너지 합계에 넣지 않는다)
+- `meter`: electricity | chilledwater | steam | hotwater | gas (에너지 미터만. water·irrigation·solar는 넣지 않는다)
+- `value`: BDG2 cleaned 값 그대로, 단위 kWh
 - `kwh_per_sqm` = value / sqm. `total_kwh`는 is_outlier 제외 합계
+- `meters` (team2_building): 그 건물에 있는 미터 목록, 쉼표 구분 (예: `electricity,chilledwater`)
 - `air_temp`, `avg_temp`: 사이트 airTemperature (°C), 결측은 앞뒤 값으로 보간
 - `primary_use`: 모두 `Education`. `sub_use`: BDG2 sub_primaryspaceusage (College Classroom, College Laboratory, K-12 School ...)
 - `hours`: 그날 값이 있는 시간 수 (24 미만이면 일 합계가 작게 나온다)
 - `is_weekend`: 토·일. `is_holiday`: 사이트 국가(US/UK/IE) 공휴일. 방학은 포함하지 않는다
-- `is_outlier`: 건물×미터별 중앙값 기준으로 지나치게 큰 값 (BDG2 cleaned에도 시간당 20만 kWh 같은 값이 남아 있다). 기준은 data_prep 코드에 둔다
+- `is_outlier`: 건물×미터별 99분위의 5배를 넘는 값 (BDG2 cleaned에도 시간당 22만 kWh 같은 값이 남아 있다). 기준은 `data_prep/build_energy.py`
 - 파티션: `team2_energy`는 `meter`로 나눈다. 쿼리에 `meter` 조건을 꼭 넣는다 (Athena 스캔 1GB 상한)
+- 규모: team2_energy 1,897만 행 (190MB), team2_energy_daily 80만 행 (11MB), team2_building 617행
+- 생성: `python data_prep/build_energy.py --bdg2 <BDG2 data 폴더>` → `data_prep/output/`. 테이블 등록 SQL은 `data_prep/athena_ddl.sql`
 
 ## DynamoDB
 `team2-dashboards`: PK userId, SK dashboardId, name, questions, widgets
