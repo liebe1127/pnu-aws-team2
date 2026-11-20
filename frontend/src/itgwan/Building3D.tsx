@@ -7,7 +7,8 @@ import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { Floor, Room, Usage } from './data';
 import { NON_METERED } from './data';
-import { C, WORLD, heatColor, hudShell } from './tokens';
+import { C, SCENE, WORLD, heatColor, hudShell, type Mode, type ScenePalette } from './tokens';
+import { useScene } from './sceneTheme';
 import Campus, { campusFrame, type CampusBuilding, type CampusFile, type CampusStatus } from './Campus';
 import Exterior from './Exterior';
 import { skyAt } from './sky';
@@ -40,6 +41,7 @@ export interface SceneProps {
   overlay?: React.RefObject<HTMLDivElement | null>;
   onCampusPick?: (b: CampusBuilding) => void;
   onAzimuth?: (deg: number) => void; // 방위계(카메라 방위, 북=0)
+  pal?: ScenePalette & { mode: Mode }; // 다크/라이트 장면 색(Building3D가 채운다)
 }
 
 const sstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
@@ -94,9 +96,10 @@ function FloorGroup({ floor, props, explode, fade }: { floor: Floor; props: Scen
     });
   }, [floor]);
   const edges = useMemo(() => shellGeo.map((g2) => new THREE.EdgesGeometry(g2, 30)), [shellGeo]);
+  const pal = props.pal ?? { ...SCENE.dark, mode: 'dark' as Mode };
   const hud = useMemo(() => ({
-    slab: hudShell(THREE, 0.35), slabDim: hudShell(THREE, 0.08), shell: hudShell(THREE, 0.15), shellDim: hudShell(THREE, 0.04),
-  }), []);
+    slab: hudShell(THREE, 0.35, pal.mode), slabDim: hudShell(THREE, 0.08, pal.mode), shell: hudShell(THREE, 0.15, pal.mode), shellDim: hudShell(THREE, 0.04, pal.mode),
+  }), [pal.mode]);
 
   return (
     <group ref={g}>
@@ -110,7 +113,7 @@ function FloorGroup({ floor, props, explode, fade }: { floor: Floor; props: Scen
         <group key={`g${i}`}>
           <mesh geometry={geo} material={dim ? hud.shellDim : hud.shell} />
           <lineSegments geometry={edges[i]}>
-            <lineBasicMaterial color={C.glass} transparent opacity={dim ? 0.08 : 0.4} depthWrite={false} />
+            <lineBasicMaterial color={pal.edge} transparent opacity={dim ? 0.08 : pal.edgeOpacity} depthWrite={false} />
           </lineSegments>
         </group>
       ))}
@@ -127,7 +130,8 @@ function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: b
   const sel = props.selectedRoom === room.id;
   const kw = props.usage.rooms[room.id]?.[props.hour] ?? 0;
   const t = metered ? Math.min(1, kw / props.norm) : 0;
-  const color = room.type === '외부' ? C.garden : room.type === '복도' ? C.slab : isCore ? C.core : heatColor(t);
+  const pal = props.pal ?? { ...SCENE.dark, mode: 'dark' as Mode };
+  const color = room.type === '외부' ? pal.garden : room.type === '복도' ? pal.slab : isCore ? pal.core : heatColor(t, pal.mode);
   const base = useMemo(() => new THREE.Color(color), [color]);
   const h = room.type === '복도' || room.type === '외부' ? 0.012 : isCore ? 0.03 : 0.05 + 0.32 * t;
   const target = useRef(h);
@@ -171,7 +175,7 @@ function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: b
         opacity={dim ? 0.1 : props.selectedRoom && !sel && !alert ? 0.18 : room.type === '복도' || room.type === '외부' ? 0.5 : 0.82}
         roughness={0.4} metalness={0.1} toneMapped={!alert} />
       {alert && !dim && !REDUCED_MOTION && <Sparks />}
-      {sel && <Edges scale={1.04} lineWidth={2} color="#ffffff" toneMapped={false} />}
+      {sel && <Edges scale={1.04} lineWidth={2} color={pal.select} toneMapped={false} />}
     </mesh>
   );
 }
@@ -355,6 +359,7 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
 }
 
 function Scene(props: SceneProps) {
+  const pal = props.pal ?? { ...SCENE.dark, mode: 'dark' as Mode };
   const explode = useExplode(props.exploded);
   const shown = props.floors;
   const ext = props.mode === 'exterior';
@@ -366,38 +371,42 @@ function Scene(props: SceneProps) {
   useFrame(() => {
     const o = props.scroll && props.campus ? campusOpacity(props.scroll.current) : 0;
     campusO.current = o;
-    if (scene.fog instanceof THREE.FogExp2) scene.fog.density = 0.015 * (1 - o) + 0.0012 * o;
+    if (scene.fog instanceof THREE.FogExp2) scene.fog.density = pal.fog * (1 - o) + 0.0012 * o;
   });
   const sky = useMemo(() => skyAt(props.hour % 24), [props.hour]);
   return (
     <>
-      <color attach="background" args={[C.stage]} />
-      <fogExp2 attach="fog" args={[C.stage, 0.015]} />
-      <ambientLight intensity={0.08} />
-      <directionalLight position={[6, 14, 8]} intensity={0.1} />
-      {/* 열화상 무드: 마젠타·주황 점광원 몇 개 */}
-      <pointLight position={[-6, 3, -5]} color="#ff7300" intensity={6} distance={18} decay={2} />
-      <pointLight position={[7, 5, 4]} color="#ff7300" intensity={6} distance={18} decay={2} />
-      <pointLight position={[0, 9, -8]} color="#ff7300" intensity={3} distance={16} decay={2} />
+      <color attach="background" args={[pal.stage]} />
+      <fogExp2 key={pal.mode} attach="fog" args={[pal.stage, pal.fog]} />
+      <ambientLight intensity={pal.ambient} />
+      <directionalLight position={[6, 14, 8]} intensity={pal.dir} />
+      {/* 다크: 주황 점광원 몇 개(무드). 라이트: 끔 */}
+      {pal.point > 0 && (
+        <>
+          <pointLight position={[-6, 3, -5]} color="#ff7300" intensity={pal.point} distance={18} decay={2} />
+          <pointLight position={[7, 5, 4]} color="#ff7300" intensity={pal.point} distance={18} decay={2} />
+          <pointLight position={[0, 9, -8]} color="#ff7300" intensity={pal.point / 2} distance={16} decay={2} />
+        </>
+      )}
       <group>
         {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={fade} />)}
       </group>
       <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
-        sky={sky} fade={fade} onPickRoom={props.onPickRoom} />
+        sky={sky} fade={fade} onPickRoom={props.onPickRoom} mode={pal.mode} />
       {/* 지면: 검정 원판 + 희미한 격자(계측 무대) + 바닥 조준 원 */}
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} onClick={(e) => { if ((!props.scroll || props.scroll.current >= FREE_AT) && e.delta <= 4) { e.stopPropagation(); props.onClearSelection?.(); } }}>
         <circleGeometry args={[60, 64]} />
-        <meshBasicMaterial color={C.stage} />
+        <meshBasicMaterial color={pal.stage} />
       </mesh>
-      <gridHelper args={[60, 120, C.grid, C.grid]} position={[0, -0.01, 0]}
+      <gridHelper key={pal.mode} args={[60, 120, pal.grid, pal.grid]} position={[0, -0.01, 0]}
         onUpdate={(g) => { const m = g.material as THREE.Material; m.transparent = true; m.opacity = 0.1; }} />
-      <GroundRing />
+      <GroundRing color={pal.edge} />
       <Labels props={props} explode={explode} />
       {props.campus && props.campusStatus && props.overlay && (
-        <Campus campus={props.campus} status={props.campusStatus} visible={campusO} overlay={props.overlay} onPick={(b) => props.onCampusPick?.(b)} />
+        <Campus campus={props.campus} status={props.campusStatus} visible={campusO} overlay={props.overlay} onPick={(b) => props.onCampusPick?.(b)} mode={pal.mode} />
       )}
       <CameraRig props={props} explode={explode} />
-      {props.bloom && (
+      {props.bloom && pal.mode === 'dark' && (
         <EffectComposer>
           <Bloom luminanceThreshold={0.55} luminanceSmoothing={0.25} intensity={1.15} mipmapBlur />
         </EffectComposer>
@@ -407,7 +416,7 @@ function Scene(props: SceneProps) {
 }
 
 /** 바닥 조준 원(눈금): 건물 둘레 시안 원 + 짧은 눈금 */
-function GroundRing() {
+function GroundRing({ color }: { color: string }) {
   const geo = useMemo(() => {
     const pts: number[] = [];
     const R = 7.4;
@@ -422,16 +431,17 @@ function GroundRing() {
   }, []);
   return (
     <lineSegments geometry={geo} position={[0, 0.005, 0]}>
-      <lineBasicMaterial color={C.glass} transparent opacity={0.35} />
+      <lineBasicMaterial color={color} transparent opacity={0.35} />
     </lineSegments>
   );
 }
 
 export default function Building3D(props: SceneProps) {
+  const pal = useScene();
   return (
     <Canvas shadows={props.shadows} dpr={[1, 1.75]} camera={{ position: [10.5, 0.45, -13.2], fov: 40, near: 0.4, far: 1600 }}
       gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={(e) => { if (e.type === 'click' && (!props.scroll || props.scroll.current >= FREE_AT)) props.onClearSelection?.(); }}>
-      <Scene {...props} />
+      <Scene {...props} pal={pal} />
     </Canvas>
   );
 }

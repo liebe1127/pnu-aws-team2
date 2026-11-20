@@ -1,26 +1,18 @@
 'use client';
 
-import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import AnswerCard, { type Entry } from '@/components/AnswerCard';
-import EvidencePanel from '@/components/EvidencePanel';
-import { IconBoard, IconBookmark, IconBrief, IconDb, IconInfo, IconSearch, IconTrash } from '@/components/Icons';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import AnswerCard, { periodWord, type Entry } from '@/components/AnswerCard';
+import { IconBookmark, IconBrief, IconSearch, IconTrash } from '@/components/Icons';
+import ThemeToggle from '@/components/ThemeToggle';
 import { fmt } from '@/components/Widget';
-import { pctColor } from '@/lib/campus-status';
+import { HEAT_GRADIENT, pctColor, PCT_RANGE } from '@/lib/campus-status';
 import * as api from '@/lib/api';
-import { CAMPUS_NAME, DEFAULT_METER, meterLabel } from '@/lib/campus';
-import type { AskResponse, Dashboard, HistoryItem, MetaResponse, WidgetSpec } from '@/lib/types';
-
+import { CAMPUS_NAME } from '@/lib/campus';
+import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from '@/lib/types';
 
 const USERS = ['u1', 'u2', 'u3'];
-// 데이터 품질 키 → 한국어 (A: 86a6bd4, data/meta.json 의 data_quality 키)
-const DQ_LABEL: Record<string, string> = {
-  rows: '통합 행 수',
-  buildings: '건물 수',
-  missing_raw: '원본 결측',
-  missing_filled: '결측 보간',
-  outliers_spike: '급등값 표시',
-  outliers_zero_run: '연속 0 구간 표시',
-};
+const FALLBACK_BASIS = '학사일정(주말·휴일·방학)';
+
 interface Candidate {
   name: string;
   code: string;
@@ -28,9 +20,18 @@ interface Candidate {
   excess: number;
 }
 
-export default function Home() {
-  const [userId, setUserId] = useState('u1');
+/** 저장본 다시 열기 결과 */
+interface Reopen {
+  name: string;
+  total: number;
+  failed: string[];
+}
 
+/** "제2공학관(재료관) 5월 왜 많이 썼어?" → 건물 이름 */
+const targetOf = (q: string) => q.match(/^(.+?)(?:\s+\d{1,2}월|\s+최근 30일)?\s+(?:전기\s+)?왜 많이 썼어\?$/)?.[1] ?? null;
+
+export default function DashboardPage() {
+  const [userId, setUserId] = useState('u1');
   const [meta, setMeta] = useState<MetaResponse | null>(null);
   const [brief, setBrief] = useState<AskResponse | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -38,30 +39,28 @@ export default function Home() {
   const [picked, setPicked] = useState<string | null>(null);
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [sessionQs, setSessionQs] = useState<string[]>([]);
+  const [savedQs, setSavedQs] = useState<string[]>([]);
   const [dashboards, setDashboards] = useState<Dashboard[]>([]);
-  const [openDash, setOpenDash] = useState<string | null>(null);
+  const [reopen, setReopen] = useState<Reopen | null>(null);
   const [input, setInput] = useState('');
   const [dashName, setDashName] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
-  const [metaError, setMetaError] = useState(false);
   const [briefError, setBriefError] = useState(false);
   const [failedQuestion, setFailedQuestion] = useState<string | null>(null);
   const [elapsed, setElapsed] = useState(0);
-  const [toast, setToast] = useState<string | null>(null);
+  const [toast, setToast] = useState<{ text: string; ok?: boolean } | null>(null);
   const [dqOpen, setDqOpen] = useState(false);
-  const resultRef = useRef<HTMLDivElement>(null);
-  const [resultNotice, setResultNotice] = useState('');
   const mainRef = useRef<HTMLDivElement>(null);
   const histRef = useRef(history);
   histRef.current = history;
   const busyRef = useRef(false);
 
-  const showError = useCallback((e: unknown) => {
-    setToast(e instanceof Error ? e.message : String(e));
-    setTimeout(() => setToast(null), 6000);
+  const say = useCallback((text: string, ok = false) => {
+    setToast({ text, ok });
+    setTimeout(() => setToast(null), ok ? 2500 : 6000);
   }, []);
+  const showError = useCallback((e: unknown) => say(e instanceof Error ? e.message : String(e)), [say]);
 
-  // 사용자 복원
   useEffect(() => {
     const saved = localStorage.getItem('team2.userId');
     if (saved) setUserId(saved);
@@ -76,7 +75,6 @@ export default function Home() {
     refreshDashboards(userId);
   }, [userId, refreshDashboards]);
 
-  // 경과 시간 (실제 경과만 표시)
   useEffect(() => {
     if (!busy) return;
     const t0 = Date.now();
@@ -103,24 +101,23 @@ export default function Home() {
     [showError],
   );
 
+  /** 질문 → 결과 카드(맨 위, 첫 화면 크게). 모든 조사는 저장 대상(현재 질문)에 들어간다 */
   const runAsk = useCallback(
-    async (q: string, opts: { record?: boolean; reveal?: boolean } = {}) => {
+    async (q: string) => {
       const question = q.trim();
       if (!question || busyRef.current) return false;
       let ok = false;
       setFailedQuestion(null);
-      setResultNotice('');
-      await run(`「${question}」 AI 응답 대기`, async () => {
+      await run(`「${question}」 AI 분석 중`, async () => {
         const res = await api.ask(question, userId, histRef.current);
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         setEntries((prev) => [{ id, question, res }, ...prev]);
-        setHistory((h) =>
-          [...h, { role: 'user' as const, content: question }, { role: 'assistant' as const, content: res.answer }].slice(-6),
-        );
+        setHistory((h) => [...h, { role: 'user' as const, content: question }, { role: 'assistant' as const, content: res.answer }].slice(-6));
         setSelectedId(id);
-        setResultNotice('분석이 완료되었습니다.');
-        if (opts.reveal !== false) requestAnimationFrame(() => resultRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
-        if (opts.record !== false) setSessionQs((qs) => (qs.includes(question) ? qs : [...qs, question]));
+        setSessionQs((qs) => (qs.includes(question) ? qs : [...qs, question]));
+        const t = targetOf(question);
+        if (t) setPicked(t);
+        mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         ok = true;
       }).catch(() => setFailedQuestion(question));
       return ok;
@@ -128,160 +125,141 @@ export default function Home() {
     [userId, run],
   );
 
-  const retryMeta = () => {
-    setMetaError(false);
-    void api.getMeta().then(setMeta).catch((e) => { setMetaError(true); showError(e); });
-  };
-  const retryBriefing = () => {
+  const loadBriefing = useCallback(() => {
     setBriefError(false);
-    retryMeta();
-    void run('브리핑 준비 중', async () => {
-      setBrief(await api.getBriefing(userId));
-    }).catch(() => setBriefError(true));
-  };
+    api.getMeta().then(setMeta).catch(showError);
+    return run('브리핑 준비 중', async () => setBrief(await api.getBriefing(userId))).catch(() => setBriefError(true));
+  }, [run, userId, showError]);
 
-  // 처음 열 때: 메타 + 브리핑, 첫 후보 자동 조사
   useEffect(() => {
-    let alive = true;
-    api.getMeta().then((m) => {
-      if (alive) setMeta(m);
-    }).catch((e) => { if (alive) { setMetaError(true); showError(e); } });
-    run('브리핑 준비 중', async () => {
-      const b = await api.getBriefing(userId);
-      if (alive) setBrief(b);
-    }).catch(() => { if (alive) setBriefError(true); });
-    return () => {
-      alive = false;
-    };
+    void loadBriefing();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
   const candidates: Candidate[] = useMemo(() => {
     const bar = brief?.widgets.find((w) => w.type === 'bar' && w.y === 'excess_kwh');
     return (bar?.data || []).slice(0, 3).map((d) => ({
-      name: String(d.label),
-      code: String(d.code ?? ''),
-      month: String(d.month ?? ''),
-      excess: Number(d.excess_kwh),
+      name: String(d.label), code: String(d.code ?? ''), month: String(d.month ?? ''), excess: Number(d.excess_kwh),
     }));
   }, [brief]);
-  const campusMap: WidgetSpec | null = useMemo(() => brief?.widgets.find((w) => w.type === 'campus_map') || null, [brief]);
-  const period = useMemo(() => {
-    const [a, b] = meta?.period ?? [];
-    const m = a && b ? `${a}~${b}`.match(/(\d{4})-(\d{2})-(\d{2})~(\d{4})-(\d{2})-(\d{2})/) : null;
-    return m ? `${m[2]}.${m[3]}–${m[5]}.${m[6]}` : '';
-  }, [meta]);
-  // 브리핑이 실제로 본 기간(백엔드 KPI 카드의 sub 에 "YYYY-MM-DD ~ YYYY-MM-DD"로 온다)
+  const campusRows = useMemo(() => brief?.widgets.find((w) => w.type === 'campus_map')?.data ?? [], [brief]);
+  /** 브리핑이 본 기간: KPI sub 의 "YYYY-MM-DD ~ YYYY-MM-DD" */
   const briefPeriod = useMemo(() => {
     const k = brief?.widgets.find((w) => w.type === 'kpi');
-    const m = String(k?.data?.[0]?.sub ?? '').match(/\d{4}-(\d{2})-(\d{2})\s*~\s*\d{4}-(\d{2})-(\d{2})/);
-    return m ? `${m[1]}.${m[2]}–${m[3]}.${m[4]}` : '';
+    const m = String(k?.data?.[0]?.sub ?? '').match(/(\d{4}-\d{2}-\d{2})\s*~\s*(\d{4}-\d{2}-\d{2})/);
+    return m ? periodWord(m[1], m[2]) : '';
   }, [brief]);
+  const basisLabel = meta?.expected_basis || FALLBACK_BASIS;
 
+  const questionFor = useCallback(
+    (name: string) => brief?.suggestions?.find((s) => s.startsWith(`${name} `) && s.endsWith('왜 많이 썼어?')) ?? `${name} 왜 많이 썼어?`,
+    [brief],
+  );
   const pick = useCallback(
-    (name: string, reveal = true) => {
+    (name: string) => {
       if (busyRef.current) return;
       setPicked(name);
-      // 브리핑이 지난주가 아닌 기간(예: 5월)을 봤으면 백엔드 추천 질문에 그 기간이 붙어 있다 → 같은 기간으로 조사
-      const q = brief?.suggestions?.find((s) => s.startsWith(`${name} `) && s.endsWith('왜 많이 썼어?')) ?? `${name} 왜 많이 썼어?`;
+      const q = questionFor(name);
       const found = entries.find((e) => e.question === q);
       if (found) {
-        // 이미 조사한 후보: 그 카드를 맨 위로
-        setEntries((prev) => [found, ...prev.filter((e) => e.id !== found.id)]);
         setSelectedId(found.id);
-        requestAnimationFrame(() => resultRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' }));
+        mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
         return;
       }
-      runAsk(q, { record: false, reveal });
+      void runAsk(q);
     },
-    [entries, runAsk, brief],
+    [entries, runAsk, questionFor],
   );
 
-  // 캠퍼스 지도(첫 화면)에서 건물을 눌러 들어오면 ?q=질문 → 브리핑과 함께 그 질문을 바로 조사
+  // 캠퍼스 지도에서 건물을 눌러 들어오면 ?q=질문 → 브리핑이 끝난 뒤 그 질문을 조사
   const urlQ = useMemo(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('q')?.trim() ?? ''), []);
-  // 요청은 한 번에 하나(run)라서, 브리핑이 끝난(성공·실패) 뒤에 실행한다
   const urlQDone = useRef(false);
   useEffect(() => {
     if (!urlQ || urlQDone.current || !(brief || briefError)) return;
     urlQDone.current = true;
-    const m = urlQ.match(/^(.+?) 왜 많이 썼어\?$/);
-    if (m) setPicked(m[1]);
-    // 새로고침 때 같은 질문이 다시 돌지 않게 주소에서 q 제거
     window.history.replaceState(null, '', window.location.pathname);
     const t = setTimeout(() => runAsk(urlQ), 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brief, briefError]);
 
-  // 브리핑이 오면 1순위 후보를 바로 조사 (지도에서 고른 건물이 있으면 그 조사를 우선)
+  // 브리핑이 오면 1순위 후보를 바로 조사
   useEffect(() => {
     if (!(brief && candidates[0] && entries.length === 0 && !picked && !urlQ)) return;
-    const t = setTimeout(() => pick(candidates[0].name, false), 0); // 브리핑 요청이 끝난 뒤 실행
+    const t = setTimeout(() => pick(candidates[0].name), 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [brief]);
-
-  const scrollToBriefing = () => {
-    const main = mainRef.current;
-    if (!main) return;
-    if (main.scrollHeight > main.clientHeight && getComputedStyle(main).overflowY !== 'visible') {
-      main.scrollTo({ top: 0, behavior: 'smooth' });
-    } else {
-      main.scrollIntoView({ block: 'start', behavior: 'smooth' });
-    }
-  };
 
   const onSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (busy || !input.trim()) return;
     const q = input;
     const ok = await runAsk(q);
-    if (ok) setInput((current) => current === q ? '' : current); // 분석 중 작성한 다음 질문은 보존
+    if (ok) setInput((cur) => (cur === q ? '' : cur));
   };
 
-  const onSave = async () => {
-    const name = dashName.trim() || `내 대시보드 ${dashboards.length + 1}`;
-    if (sessionQs.length === 0) return showError(new Error('저장할 질문이 없습니다. 먼저 질문해 주세요.'));
+  const onSaveSession = async () => {
+    const name = dashName.trim() || `내 분석 ${dashboards.length + 1}`;
+    if (sessionQs.length === 0) return;
     try {
       await api.saveDashboard(userId, name, sessionQs);
       setDashName('');
+      setSavedQs((s) => [...new Set([...s, ...sessionQs])]);
       refreshDashboards(userId);
+      say(`「${name}」 저장 (질문 ${sessionQs.length}개)`, true);
     } catch (e) {
       showError(e);
     }
   };
-  const onPin = async (q: string) => {
+  /** 결과 카드의 '이 조사 저장': 그 조사까지의 대화(대상·기간 맥락)를 함께 저장해 다시 열 때 같은 대상이 유지된다 */
+  const onSaveEntry = async (en: Entry, name: string) => {
+    const upto = sessionQs.indexOf(en.question);
+    const qs = upto >= 0 ? sessionQs.slice(Math.max(0, upto - 2), upto + 1) : [en.question];
     try {
-      await api.saveDashboard(userId, `고정: ${q.slice(0, 20)}`, [q]);
+      await api.saveDashboard(userId, name, qs);
+      setSavedQs((s) => [...new Set([...s, en.question])]);
       refreshDashboards(userId);
+      say(`「${name}」 저장`, true);
     } catch (e) {
       showError(e);
     }
   };
+  /** 저장본 다시 열기: 저장 순서대로 대화 이력을 이어 보내고(후속 질문 맥락), 끝나면 그 이력을 이어 쓴다 */
   const onOpen = async (d: Dashboard) => {
     if (busyRef.current) return;
-    setOpenDash(d.name);
-    // "왜 많이 썼어?"처럼 앞 질문에 기대는 후속 질문이 있어 저장 순서대로 대화 이력을 이어 보낸다
-    // (동시 실행(7dff8cf)은 빠르지만 후속 질문의 맥락을 잃는다 — 검수 지적)
-    await run(`대시보드 「${d.name}」 다시 조회 중`, async () => {
-      const slots: (Entry | null)[] = d.questions.map(() => null);
-      const base = `${Date.now()}`;
+    await run(`「${d.name}」 다시 조회 중`, async () => {
+      const got: Entry[] = [];
+      const failed: string[] = [];
       const hist: HistoryItem[] = [];
+      const base = `${Date.now()}`;
       for (const [i, q] of d.questions.entries()) {
         try {
           const res = await api.ask(q, userId, hist.slice(-6));
-          slots[i] = { id: `${base}-${i}`, question: q, res };
+          got.unshift({ id: `${base}-${i}`, question: q, res });
           hist.push({ role: 'user', content: q }, { role: 'assistant', content: res.answer });
-          setEntries(slots.filter((x): x is Entry => x !== null));
-        } catch (e) {
-          showError(e);
+          setEntries([...got]);
+        } catch {
+          failed.push(q);
         }
       }
-      const first = slots.find((x): x is Entry => x !== null);
-      if (first) setSelectedId(first.id);
+      setHistory(hist.slice(-6));
+      setSessionQs(d.questions.filter((q) => !failed.includes(q)));
+      setSavedQs((s) => [...new Set([...s, ...d.questions])]);
+      const t = d.questions.map(targetOf).find(Boolean);
+      if (t) setPicked(t);
+      if (got[0]) setSelectedId(got[0].id);
+      setReopen({ name: d.name, total: d.questions.length, failed });
     }).catch(() => {});
   };
+  const retryFailed = async () => {
+    if (!reopen) return;
+    const left: string[] = [];
+    for (const q of reopen.failed) if (!(await runAsk(q))) left.push(q);
+    setReopen({ ...reopen, failed: left });
+  };
   const onDelete = async (d: Dashboard) => {
+    if (!window.confirm(`「${d.name}」을(를) 삭제할까요? (질문 ${d.questions.length}개)`)) return;
     try {
       await api.deleteDashboard(userId, d.dashboardId);
       refreshDashboards(userId);
@@ -290,48 +268,41 @@ export default function Home() {
     }
   };
 
-  const list = entries;
-  const selected = list.find((e) => e.id === selectedId) || list[0] || null;
+  const focus = entries.find((e) => e.id === selectedId) || entries[0] || null;
+  const others = entries.filter((e) => e !== focus);
   const dq = meta?.data_quality || {};
-
-
   const campus = meta?.campus || meta?.name || CAMPUS_NAME;
-  const context = picked ? `${picked} · ${meterLabel(DEFAULT_METER)}${period ? ` · ${period}` : ''}` : campus;
+  const today = meta?.today?.replace(/-/g, '.') ?? '';
+  const pending = !focus && (busy || (!brief && !briefError));
 
   return (
-    <div className="app">
+    <div className="app hud-app">
       <header className="topbar">
         <div className="brand">캠퍼스 에너지</div>
-        <a className="brand-link" href="../" title="부산대 캠퍼스 지도 → IT관(102동) 호실 단위 3D">← 캠퍼스 지도</a>
-        <a className="brand-link" href="../?room=310#it">IT관 310호 찾기 →</a>
-        {meta && (
-          <span className="site-pick">
-            <span>{campus}</span>
-            <span>· 기준일 {meta.today.replace(/-/g, '.')}</span>
-          </span>
-        )}
+        <a className="brand-link" href="../" title="부산대 캠퍼스 지도 → IT관(102동) 3D">← 캠퍼스·IT관 3D</a>
+        {today && <span className="hud-badge">기준일 {today} · 사후 분석</span>}
+        <span className="hud-badge mark" title={campus}>{api.MOCK ? '시연 데이터' : '가상 데이터 · 팀 생성'}</span>
         <span className="spacer" />
-        {api.MOCK && <span className="badge warn">시연 데이터</span>}
         <label className="user-pick">
           <span className="sr">사용자</span>
           <select value={userId} onChange={(e) => setUserId(e.target.value)} aria-label="사용자">
             {USERS.map((u) => <option key={u} value={u}>{u}</option>)}
           </select>
         </label>
+        <ThemeToggle />
       </header>
 
       <aside className="nav" aria-label="탐색">
-        <button className="nav-item on" onClick={scrollToBriefing}>
-          <IconBrief /> 오늘의 브리핑
+        <button className="nav-item on" onClick={() => mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' })}>
+          <IconBrief /> 브리핑
         </button>
-        <a className="nav-item" href="#saved"><IconBoard /> 내 대시보드</a>
         <hr />
         <p className="nav-title" id="saved">저장한 분석</p>
         <ul className="saved">
-          {dashboards.length === 0 && <li className="muted small">저장한 분석이 없습니다</li>}
+          {dashboards.length === 0 && <li className="muted small">아직 없음</li>}
           {dashboards.map((d) => (
             <li key={d.dashboardId}>
-              <button className="link" onClick={() => onOpen(d)} title={`질문 ${d.questions.length}개를 지금 데이터로 다시 실행`}>
+              <button className="link" onClick={() => onOpen(d)} disabled={!!busy} title={`질문 ${d.questions.length}개를 지금 데이터로 다시 조회`}>
                 <IconBookmark size={16} /> <span>{d.name}</span>
               </button>
               <button className="icon-btn" onClick={() => onDelete(d)} aria-label={`${d.name} 삭제`}><IconTrash size={15} /></button>
@@ -339,126 +310,102 @@ export default function Home() {
           ))}
         </ul>
         <div className="save">
-          <input placeholder="대시보드 이름" value={dashName} onChange={(e) => setDashName(e.target.value)} aria-label="대시보드 이름" />
-          <button className="btn small" onClick={onSave} disabled={sessionQs.length === 0}>
-            현재 질문 {sessionQs.length}개 저장
+          <input placeholder="이름 (선택)" value={dashName} onChange={(e) => setDashName(e.target.value)} aria-label="저장 이름" />
+          <button className="btn outline small" onClick={onSaveSession} disabled={sessionQs.length === 0} title="열면 저장된 질문을 지금 데이터로 다시 조회합니다">
+            지금까지 {sessionQs.length}개 저장
           </button>
-          <p className="muted small">열면 저장된 질문을 지금 데이터로 다시 조회합니다.</p>
         </div>
         <hr />
-        <div className="dq">
-          <button className="nav-title row" onClick={() => setDqOpen((v) => !v)} aria-expanded={dqOpen}>
-            데이터 통합 현황 <IconInfo size={16} />
-          </button>
-          <p className="small">
-            {fmt(dq.rows)}행 · {fmt(dq.buildings)}개 건물
-          </p>
-          {dqOpen && (
-            <dl className="small">
-              <dt>기간</dt><dd>{meta?.period?.join(' ~ ')}</dd>
-
-              {Object.entries(DQ_LABEL).map(([k, label]) =>
-                dq[k] === undefined ? null : (
-                  <Fragment key={k}>
-                    <dt>{label}</dt><dd>{fmt(dq[k] as number)}{k === 'rows' || k === 'buildings' ? '' : '건'}</dd>
-                  </Fragment>
-                ),
-              )}
-
-            </dl>
-          )}
-        </div>
+        <button className="nav-title row" onClick={() => setDqOpen((v) => !v)} aria-expanded={dqOpen}>데이터 {dqOpen ? '−' : '+'}</button>
+        <p className="dq-line num">{fmt(dq.rows)}행 · {fmt(dq.buildings)}개 건물</p>
+        {dqOpen && (
+          <dl className="small dq">
+            <dt>기간</dt><dd>{meta?.period?.join(' ~ ')}</dd>
+            <dt>예상 보정</dt><dd>{basisLabel}</dd>
+            <dt>기온</dt><dd>{meta?.has_weather === false ? '없음(미반영)' : '반영'}</dd>
+          </dl>
+        )}
       </aside>
 
-      <main className="main campus" ref={mainRef}>
-        {openDash && (
-          <p className="banner">
-            대시보드 「{openDash}」의 질문을 지금 데이터로 다시 실행했습니다.
-            <button className="link" onClick={() => setOpenDash(null)}>닫기</button>
+      <main className="main" ref={mainRef}>
+        {reopen && (
+          <p className="banner" role="status">
+            「{reopen.name}」 {reopen.total}개 중 {reopen.total - reopen.failed.length}개 다시 조회
+            {reopen.failed.length > 0 && <span className="fail">· 실패 {reopen.failed.length}개</span>}
+            {reopen.failed.length > 0 && <button className="btn outline small" onClick={retryFailed} disabled={!!busy}>실패한 질문 다시</button>}
+            <button className="link" onClick={() => setReopen(null)}>닫기</button>
           </p>
         )}
-        <>
-            <section className="map-hero brief-hero card" aria-label="오늘의 브리핑: 우선 조사 건물과 주의 건물">
-              <WatchList rows={campusMap?.data ?? []} picked={picked} busy={!!busy} loading={!brief && !briefError} failed={briefError} onPick={pick} />
-              <div className="side">
-                <header>
-                  <h1>{!brief ? '캠퍼스 사용량 브리핑' : candidates.length === 0 ? '우선 조사 대상 없음' : `우선 조사 ${candidates.length}곳`}</h1>
-                  <span className="muted small" style={{ display: 'block' }}>
-                    {briefPeriod ? `${briefPeriod} · ` : ''}기온·학사일정 보정 예상보다 많이 쓴 건물
-                  </span>
-                  {period && <span className="brief-period">가상 데이터 · {period}</span>}
-                </header>
-                {brief ? (
-                  <>
-                    {candidates[0] && (
-                      <div className="callout">
-                        <IconInfo size={22} />
-                        <div>
-                          <span className="callout-label">먼저 확인할 건물</span>
-                          <b>{candidates[0].name}</b>
-                          {/* 브리핑 첫 줄(기간·건수)은 제목과 겹치므로 첫 근거 줄만 */}
-                          <p title={brief.answer}>{(brief.answer.split('\n').find((l) => /^[-·•]\s/.test(l.trim())) || brief.answer.split('\n')[0]).replace(/^\s*[-·•]\s*/, '')}</p>
-                        </div>
-                      </div>
-                    )}
-                    <p className="muted small" title="지도 '주의'는 약한 이상까지 포함한 더 넓은 기준이라 우선 조사 수와 다를 수 있습니다">
-                      전체 {meta?.buildings.length ?? '—'}개 건물 · 오른쪽 '주의 건물'은 더 넓은 기준이라 수가 다를 수 있습니다
-                    </p>
-                    <div className="cands" aria-label="우선 조사 건물">
-                      {candidates.map((c, i) => (
-                        <button
-                          key={c.code || c.name}
-                          className={`cand ${picked === c.name ? 'on' : ''}`}
-                          onClick={() => pick(c.name)}
-                          disabled={!!busy}
-                          aria-pressed={picked === c.name}
-                        >
-                          <span className="n">{String(i + 1).padStart(2, '0')}</span>
-                          <span className="nm">{c.name}{c.month ? ` · ${Number(c.month.slice(5))}월` : ''}</span>
-                          <span className="v">+{fmt(c.excess)} kWh</span>
-                        </button>
-                      ))}
-                      {candidates.length === 0 && <p className="muted">분석 기간에 뚜렷한 이상이 없습니다.</p>}
-                    </div>
-                    <p className="muted small">수치 = 이상일에 보정 예상보다 더 쓴 양</p>
-                  </>
-                ) : (
-                  briefError ? (
-                    <div className="load-error" role="alert">
-                      <b>브리핑을 불러오지 못했습니다.</b>
-                      <p>연결을 확인한 뒤 다시 시도해 주세요.</p>
-                      <button className="btn outline small" onClick={retryBriefing} disabled={!!busy}>다시 불러오기</button>
-                    </div>
-                  ) : <div className="skeleton" role="status" aria-busy="true"><span className="skeleton-line" /><span className="skeleton-line short" />브리핑을 준비하고 있습니다…</div>
-                )}
-              </div>
-            </section>
-            {busy && <div className="loading" role="status"><span className="spinner" /><span>{busy} · {elapsed}초{elapsed >= 8 && <small>처음 연결할 때는 서버 준비와 AI 분석에 시간이 걸릴 수 있습니다.</small>}</span></div>}
-            {failedQuestion && !busy && <div className="load-error retry-question" role="alert"><div><b>분석 응답을 받지 못했습니다.</b><p>{failedQuestion}</p></div><button className="btn outline small" onClick={() => runAsk(failedQuestion)}>다시 분석</button></div>}
-            <div ref={resultRef} className="analysis-results" aria-label="분석 결과" aria-busy={!!busy}>
-            {resultNotice && <p className="muted small" role="status">{resultNotice}</p>}
-            {list.map((en) => (
-              <AnswerCard
-                key={en.id}
-                entry={en}
-                busy={!!busy}
-                onAsk={(q) => runAsk(q)}
-                onPin={onPin}
-                selected={selected?.id === en.id}
-                onSelect={() => setSelectedId(en.id)}
-              />
-            ))}
+
+        <div className="focus-row">
+          {focus ? (
+            <AnswerCard
+              key={focus.id}
+              entry={focus}
+              focus
+              busy={!!busy}
+              basisLabel={basisLabel}
+              onAsk={(q) => runAsk(q)}
+              onSave={onSaveEntry}
+              saved={savedQs.includes(focus.question)}
+            />
+          ) : briefError ? (
+            <div className="hud-card card load-error" role="alert">
+              <b>브리핑을 불러오지 못했습니다.</b>
+              <p>처음 연결이면 서버가 깨어나는 중일 수 있습니다.</p>
+              <button className="btn outline small" onClick={() => loadBriefing()} disabled={!!busy}>다시 불러오기</button>
             </div>
-          </>
+          ) : (
+            <div className="hud-card card focus skeleton" role="status" aria-busy={!!pending}>
+              <p className="headline"><b>{candidates[0] ? `${candidates[0].name}${briefPeriod ? ` · ${briefPeriod}` : ''}` : '오늘 볼 이상을 고르는 중'}</b></p>
+              <span className="skeleton-line" /><span className="skeleton-line" /><span className="skeleton-line short" />
+              {busy ? `${busy} · ${elapsed}초` : '브리핑 준비 중'}
+            </div>
+          )}
+          <WatchList
+            candidates={candidates}
+            rows={campusRows}
+            picked={picked}
+            busy={!!busy}
+            loading={!brief && !briefError}
+            period={briefPeriod}
+            basis={basisLabel}
+            onPick={pick}
+          />
+        </div>
+
+        {busy && focus && (
+          <div className="loading" role="status"><span className="spinner" /><span>{busy} · {elapsed}초{elapsed >= 8 && <small>처음 연결이면 서버 준비에 시간이 걸릴 수 있습니다.</small>}</span></div>
+        )}
+        {failedQuestion && !busy && (
+          <div className="load-error retry-question" role="alert">
+            <div><b>응답을 받지 못했습니다.</b><p>{failedQuestion}</p></div>
+            <button className="btn outline small" onClick={() => runAsk(failedQuestion)}>다시 분석</button>
+          </div>
+        )}
+
+        {others.length > 0 && <p className="more-title">이전 결과 {others.length}개</p>}
+        {others.map((en) => (
+          <AnswerCard
+            key={en.id}
+            entry={en}
+            busy={!!busy}
+            basisLabel={basisLabel}
+            onAsk={(q) => runAsk(q)}
+            onSave={onSaveEntry}
+            saved={savedQs.includes(en.question)}
+            onSelect={() => { setSelectedId(en.id); mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' }); }}
+          />
+        ))}
 
         <form className="composer" onSubmit={onSubmit}>
-          <span className="ctx" title={context}>자유 질문 · {context}</span>
+          <span className="ctx">{picked ? `이어서 묻기 · ${picked}` : '자유 질문'}</span>
           <label className="field">
             <IconSearch />
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={`${picked || '건물'} 사용이 왜 늘었어?`}
+              placeholder={picked ? `${picked} 비슷한 건물이랑 비교해 줘` : '지난주 전기 사용량 Top 5'}
               onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }}
               aria-label="질문 입력"
             />
@@ -467,55 +414,54 @@ export default function Home() {
         </form>
       </main>
 
-      {(
-        <EvidencePanel
-          res={selected?.res || brief}
-          traceLabel={selected ? selected.question : '브리핑'}
-        />
-      )}
-
-      {toast && <div className="toast" role="alert">{toast}</div>}
+      {toast && <div className={`toast ${toast.ok ? 'ok' : ''}`} role={toast.ok ? 'status' : 'alert'}>{toast.text}</div>}
     </div>
   );
 }
 
-/** 주의 건물 목록(지도 대신): 브리핑 campus_map 행 중 주의·이상, 예상 대비 % 큰 순. 색 칩 = 초록→노랑→빨강 척도 */
-function WatchList({ rows, picked, busy, loading, failed, onPick }: {
-  rows: Record<string, unknown>[]; picked: string | null; busy: boolean; loading: boolean; failed: boolean; onPick: (name: string) => void;
+/** 오른쪽 목록: 우선 조사(◆, 급증 기준) + 주의 건물. 색 = 보정 예상 대비 % (초록→노랑→빨강) */
+function WatchList({ candidates, rows, picked, busy, loading, period, basis, onPick }: {
+  candidates: Candidate[]; rows: Record<string, unknown>[]; picked: string | null; busy: boolean; loading: boolean;
+  period: string; basis: string; onPick: (name: string) => void;
 }) {
-  const list = rows
-    .filter((r) => r.level === 'warn' || r.level === 'alert')
-    .map((r) => ({ name: String(r.name), code: String(r.building_code ?? r.building_id ?? ''), pct: typeof r.value === 'number' ? r.value : null, alert: r.level === 'alert' }))
-    .sort((a, b) => (b.pct ?? -1e9) - (a.pct ?? -1e9));
-  const normal = rows.filter((r) => r.level === 'normal').length;
+  const pri = new Set(candidates.map((c) => c.name));
+  const byName = new Map(rows.map((r) => [String(r.name), r]));
+  const warn = rows
+    .filter((r) => (r.level === 'warn' || r.level === 'alert') && !pri.has(String(r.name)))
+    .map((r) => ({ name: String(r.name), code: String(r.building_code ?? r.building_id ?? ''), pct: typeof r.value === 'number' ? r.value : null }));
+  const items = [
+    ...candidates.map((c) => {
+      const r = byName.get(c.name);
+      return { name: c.name, code: c.code || String(r?.building_code ?? ''), pct: typeof r?.value === 'number' ? (r.value as number) : null, pri: true, excess: c.excess };
+    }),
+    ...warn.sort((a, b) => (b.pct ?? -1e9) - (a.pct ?? -1e9)).map((w) => ({ ...w, pri: false, excess: null as number | null })),
+  ];
   return (
-    <div className="watch" aria-label="주의 건물">
-      <header>
-        <h2>주의 건물 {rows.length > 0 && <><b>{list.length}</b>곳</>}</h2>
-        {rows.length > 0 && <span className="muted small">정상 {normal}곳 · 색 = 보정 예상 대비 사용량</span>}
-      </header>
+    <aside className="watch" aria-label="우선 조사·주의 건물">
+      <h2>우선 조사 <b className="num">{candidates.length}</b> · 주의 <b className="num">{warn.length}</b></h2>
+      <p className="rule">{period ? `${period} · ` : ''}예상({basis} 보정) 대비. ◆ = 직전 4주 대비로도 급증</p>
       {loading ? (
         <div className="skeleton" role="status" aria-busy="true"><span className="skeleton-line" /><span className="skeleton-line short" /></div>
-      ) : rows.length === 0 ? (
-        <p className="muted">{failed ? '브리핑을 다시 불러오면 주의 건물을 확인할 수 있습니다.' : '이번 응답에 건물별 판정이 없습니다. 건물 이름으로 질문해 주세요.'}</p>
-      ) : list.length === 0 ? (
-        <p className="muted">이번 기간 주의 단계 건물이 없습니다.</p>
+      ) : items.length === 0 ? (
+        <p className="muted small">이 기간 뚜렷한 이상 없음</p>
       ) : (
         <ul>
-          {list.map((b) => (
+          {items.map((b) => (
             <li key={b.code || b.name}>
-              <button className={`watch-row ${picked === b.name ? 'on' : ''}`} onClick={() => onPick(b.name)} disabled={busy} aria-pressed={picked === b.name}
-                title="누르면 원인 조사">
-                <i style={{ background: b.pct !== null ? pctColor(b.pct) : 'var(--line)' }} aria-hidden />
+              <button className={`watch-row ${picked === b.name ? 'on' : ''}`} onClick={() => onPick(b.name)} disabled={busy} aria-pressed={picked === b.name} title="누르면 원인 조사">
+                <i style={{ background: b.pct !== null ? pctColor(b.pct) : 'var(--hud-line)' }} aria-hidden />
                 <span className="code">{b.code}</span>
                 <span className="nm">{b.name}</span>
                 <span className="v">{b.pct !== null ? `${b.pct > 0 ? '+' : ''}${b.pct.toFixed(1)}%` : '—'}</span>
-                {b.alert && <span className="tag">이상</span>}
+                {b.pri && <span className="pri">◆ 우선 조사{b.excess ? ` · 초과 ${fmt(b.excess)} kWh` : ''}</span>}
               </button>
             </li>
           ))}
         </ul>
       )}
-    </div>
+      <div className="watch-legend" aria-label="색 척도">
+        <span className="num">{PCT_RANGE[0]}%</span><em style={{ background: HEAT_GRADIENT }} /><span className="num">+{PCT_RANGE[1]}%</span>
+      </div>
+    </aside>
   );
 }
