@@ -143,6 +143,15 @@ def _pct(a, b):
     return None if not b else round((a - b) / b * 100, 1)
 
 
+def _pct_vs_expected(actual, expected):
+    """예상 대비 %. 예상이 실제의 5% 미만이면(예상≈0, 계량 시작·고장 의심) % 대신 None."""
+    if expected is None or actual is None or pd.isna(expected) or pd.isna(actual):
+        return None
+    if expected <= 0 or expected < 0.05 * abs(actual):
+        return None
+    return _pct(actual, expected)
+
+
 def _krw(kwh: float) -> int:
     return int(round(kwh * config.PRICE_KRW_PER_KWH, -3))
 
@@ -308,23 +317,30 @@ FROM energy_daily WHERE meter = '{meter}' {filt}
 
 
 # ---------------- 4. 이상 탐지 ----------------
-def anomalies(start=None, end=None, period_name=None, meter=None, building_ids=None, top=5, z=3.0, site=None) -> ToolResult:
+def anomalies(start=None, end=None, period_name=None, meter=None, building_ids=None, top=5, z=3.0, site=None,
+              reliable_only=False) -> ToolResult:
     s, e = period(period_name, start, end)
     site = site_of(site)
     mfilt = f"AND d.meter = '{meter}'" if meter in METERS else ""
     bfilt = f"AND d.building_id IN ({_ids_sql(building_ids)})" if building_ids else f"AND b.site = '{site}'"
     top = max(1, min(int(top or 5), 20))
+    limit = top * 3 if reliable_only else top
     sql = f"""SELECT b.name, d.building_id, d.meter, COUNT(*) FILTER (WHERE d.residual_z > {z}) AS anomaly_days,
   ROUND(MAX(d.residual_z), 1) AS max_z, ROUND(SUM(GREATEST(d.residual, 0)) FILTER (WHERE d.residual_z > {z}), 0) AS excess_kwh,
   ROUND(SUM(d.expected_kwh) FILTER (WHERE d.residual_z > {z}), 0) AS expected_kwh
 FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.date BETWEEN DATE '{s}' AND DATE '{e}' {mfilt} {bfilt}
 GROUP BY b.name, d.building_id, d.meter HAVING COUNT(*) FILTER (WHERE d.residual_z > {z}) > 0
-ORDER BY excess_kwh DESC LIMIT {top}"""
+ORDER BY excess_kwh DESC LIMIT {limit}"""
     df = db.q(sql)
     rows = [{"building": r["name"], "building_id": r.building_id, "meter": METER_KO[r.meter], "anomaly_days": int(r.anomaly_days),
              "max_z": _r(r.max_z), "excess_kwh": _r(r.excess_kwh, 0),
-             "excess_pct": _pct((r.excess_kwh or 0) + (r.expected_kwh or 0), r.expected_kwh)} for _, r in df.iterrows()]
+             "excess_pct": _pct_vs_expected((r.excess_kwh or 0) + (r.expected_kwh or 0), r.expected_kwh),
+             "note": None if _pct_vs_expected((r.excess_kwh or 0) + (r.expected_kwh or 0), r.expected_kwh) is not None
+             else "예상값이 거의 0 — 계량 시작·고장 의심"} for _, r in df.iterrows()]
+    if reliable_only:  # 예상≈0(계량 시작·고장 의심) 행은 브리핑 후보에서 뺀다
+        rows = [r for r in rows if r["excess_pct"] is not None]
+    rows = rows[:top]
     w = []
     if rows:
         w.append({"type": "kpi", "title": "이상 요약", "size": "sm", "data": [
@@ -401,7 +417,7 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
     temp_now, temp_base = cur.avg_temp.mean(), base.avg_temp.mean()
     base_actual = base.kwh.mean() * len(cur) if len(base) else None
     exp_change = _pct(expected, base.expected_kwh.mean() * len(cur)) if len(base) else None
-    excess_pct = _pct(actual, expected)
+    excess_pct = _pct_vs_expected(actual, expected)
     dtemp = (temp_now - temp_base) if len(base) else 0
     if meter == "chilledwater" and excess_pct and excess_pct > 10 and dtemp < -2:
         causes.insert(0, {"type": "기온과 반대로 냉방 증가", "evidence": f"평균 기온이 {_r(temp_base)}℃→{_r(temp_now)}℃로 내려갔는데 냉수(냉방) 사용은 예상보다 {excess_pct}% 많음 — 냉동기 운전 스케줄·밸브 점검 필요"})
@@ -620,7 +636,7 @@ def briefing(site=None) -> ToolResult:
 
     # Athena는 쿼리마다 1~2초 고정 대기 → 서로 독립인 조회는 동시에 실행한다
     with ThreadPoolExecutor(max_workers=4) as ex_:
-        fa = ex_.submit(anomalies, period_name="last_week", top=3, site=site)
+        fa = ex_.submit(anomalies, period_name="last_week", top=3, site=site, reliable_only=True)
         fc = ex_.submit(campus, period_name="last_week", site=site)
         a = fa.result()
         rows = a.facts["rows"]

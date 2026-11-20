@@ -53,9 +53,18 @@ export interface BuildingMeta {
   y_pct?: number;
 }
 
+export interface SiteInfo {
+  site: string;
+  buildings: number;
+  meters: string[];
+  region?: string;
+}
+
 export interface MetaResponse {
   today: string;
   site: string;
+  default_site?: string;
+  sites?: SiteInfo[];
   period: [string, string];
   meters: string[];
   buildings: BuildingMeta[];
