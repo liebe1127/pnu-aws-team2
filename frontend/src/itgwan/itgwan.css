@@ -60,7 +60,7 @@
 .itg-week { display: flex; align-items: center; gap: 6px; position: relative; }
 .itg-week button { width: 32px; height: 32px; display: grid; place-items: center; background: var(--hud-bg); border: 1px solid var(--hud-line); color: var(--hud-cyan); }
 .itg-week label { display: flex; align-items: center; gap: 10px; height: 32px; padding: 0 10px; border: 1px solid var(--hud-line); background: var(--hud-bg); white-space: nowrap; }
-.itg-week input[type='date'] { background: transparent; border: 0; color: var(--hud-muted); font-size: 12px; color-scheme: dark; width: 116px; }
+.itg-week input[type='date'] { background: transparent; border: 0; color: var(--hud-muted); font-size: 12px; color-scheme: dark; width: 116px; } /* 라이트는 아래에서 덮음 */
 .itg-week small { position: absolute; top: 36px; left: 40px; background: var(--hud-panel); padding: 2px 8px; font-size: 11px; color: var(--hud-muted); }
 
 /* Left summary rail */
@@ -396,3 +396,18 @@
 .cmp-trend-lead:hover { background: color-mix(in srgb, var(--hud-alert) 12%, transparent); }
 .cmp-trend-lead:focus-visible { outline: 2px solid var(--hud-accent); outline-offset: 2px; }
 @media (max-width: 900px) { .cmp-trend { width: calc(100% - 24px); left: 12px; top: 64px; } }
+/* 호실 패널: 버튼은 결론·확인할 것 바로 아래 (1280×720에서도 스크롤 없이 보이게) */
+.itg-room-actions { display: grid; grid-template-columns: 1fr; gap: 6px; margin: 0 0 12px; }
+.itg-room-actions .itg-why, .itg-room-actions .itg-memo { margin: 0; }
+.itg-room .itg-check { margin: 4px 0 10px; }
+@media (max-height: 760px) { .itg-room h2 { font-size: 18px; margin: 2px 0 6px; } .itg-room-actions .itg-why { min-height: 40px; } }
+/* 라이트 대비 */
+[data-theme='light'] .itg-week input[type='date'] { color-scheme: light; color: var(--hud-text); }
+.itg-mbar i.cold { opacity: 0.75 !important; }
+/* IT관 호실 사례 버튼: 주 행동(먼저 확인)과 구분되는 보조 스타일 */
+.cmp-cta.case { background: var(--hud-panel); color: var(--hud-text); border: 1px solid var(--hud-orange); }
+.cmp-cta.case:hover { background: var(--hud-soft); }
+/* 라이트: 외관 꼬리표·조준 표식이 흰 바탕에 묻히지 않게 */
+[data-theme='light'] .hud-target span { background: #ffffff; border-bottom-width: 2px; font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18); }
+[data-theme='light'] .hud-target .leader, [data-theme='light'] .hud-target .cross::before, [data-theme='light'] .hud-target .cross::after { height: 2px; }
+[data-theme='light'] .hud-target .cross::before { width: 2px; height: 14px; }
