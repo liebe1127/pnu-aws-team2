@@ -73,6 +73,27 @@ def _building_list(site: str, q: str = "", history: list | None = None) -> str:
     return names + (f"\n질문에 나온 건물 상세: {detail}" if detail else "")
 
 
+BLOCK_TEXTS = ("요청을 처리할 수 없습니다", "표시할 수 없는 내용이 있어 막았습니다")  # infra/07_guardrail.sh 입력·출력 차단 문구
+
+
+def _is_block(text) -> bool:
+    return any(t in str(text or "") for t in BLOCK_TEXTS)
+
+
+def _clean_history(history: list | None) -> list:
+    """차단된 질문과 그 답은 이력에서 뺀다. 가드레일은 이력까지 검사하므로 남겨 두면 뒤의 정상 질문도 계속 막힌다."""
+    h = [m for m in (history or []) if isinstance(m, dict)]
+    out = []
+    for i, m in enumerate(h):
+        nxt = h[i + 1] if i + 1 < len(h) else None
+        if m.get("role") == "user" and nxt and nxt.get("role") == "assistant" and _is_block(nxt.get("content")):
+            continue
+        if m.get("role") == "assistant" and _is_block(m.get("content")):
+            continue
+        out.append(m)
+    return out[-6:]
+
+
 def _history_text(history: list) -> str:
     h = (history or [])[-6:]
     return "\n".join(f"{m.get('role')}: {str(m.get('content'))[:300]}" for m in h) or "(없음)"
@@ -464,6 +485,8 @@ COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분
 - 여러 건물을 한 범주로 묶어 말하지 않는다(예: '모두 공대'). 결과 행의 use 값이 모두 같을 때만.
 - 절감·비용은 '가정 시나리오'라고 쓰고 가정(시간·일수·단가)을 기준 줄에 쓴다.
 - 이상 구간(anomaly_ranges)이 있으면 결론 또는 근거에 그 날짜를 쓴다. 대표 확인 주(start~end)는 '이상이 몰린 기간'이라고 쓰지 않는다.
+- 목록 결과에 count(전체)와 shown(표시)이 다르면 "전체 N곳 중 상위 M곳"으로 쓴다. 표시 개수를 전체처럼 쓰지 않는다.
+- precomputed=true인 결과는 배포 때 미리 계산한 값이다. 지금 새로 분석한 것처럼 쓰지 않는다.
 - 결과에 error가 있으면 그 내용(데이터 없음·비교 불가)을 결론으로 쓰고 0이나 추정값을 만들지 않는다.
 - 브리핑(intent=briefing)은 "<facts.period> 먼저 볼 이상은 N건" 식으로 쓴다. N = facts.count(= top3 길이) 그대로. 캠퍼스 경고·주의 건물 수를 N에 더하지 않는다. 요청 개수·부족한 개수는 언급하지 않는다.
 JSON만 출력: {"answer": "...", "suggestions": ["후속 질문1", "후속 질문2", "후속 질문3"]}
@@ -658,11 +681,12 @@ def ask(question: str, history: list | None = None, site: str | None = None) -> 
 
     h = langfuse_handler()
     cfg = {"callbacks": [h], "run_name": "team2-ask"} if h else {}
-    out = _graph.invoke({"question": question.strip()[:500], "history": history or [], "trace": [],
+    out = _graph.invoke({"question": question.strip()[:500], "history": _clean_history(history), "trace": [],
                          "site": A.site_of(site)}, config=cfg)
     flush()
     return {"answer": out.get("answer", ""), "widgets": out.get("widgets", []), "trace": out.get("trace", []),
-            "intent": out.get("intent"), "suggestions": out.get("suggestions", []), "focus": out.get("focus")}
+            "intent": out.get("intent"), "suggestions": out.get("suggestions", []), "focus": out.get("focus"),
+            **({"blocked": True} if out.get("blocked") else {})}
 
 
 _briefing_cache = OrderedDict()
