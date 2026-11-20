@@ -89,8 +89,8 @@ export function findAnomalies(floors: Floor[], u: Usage): Anomaly[] {
       key, kind: g[0].kind, floor: f.floor, rooms: g.map((h) => h.id), pct, extraKwh: extra,
       title: `${names} ${g.length > 1 ? f.room.type : f.room.name} · ${kindKo} +${pct}%`,
       detail: g[0].kind === 'night'
-        ? `0~6시 사용이 같은 유형 방 중앙값의 ${Math.round(pct / 100 + 1)}배 — 장비·조명 미차단 의심, 주간 초과 ${extra.toLocaleString()} kWh`
-        : `토·일 9~18시 사용이 같은 유형 방 중앙값의 ${Math.round(pct / 100 + 1)}배 — 수업 없는 날 공조 가동 의심, 초과 ${extra.toLocaleString()} kWh`,
+        ? `관측: 0~6시 사용이 같은 유형 방 면적당 중앙값의 ${Math.round(pct / 100 + 1)}배, 초과 ${extra.toLocaleString()} kWh / 확인할 것: 야간 장비·조명 가동 여부`
+        : `관측: 토·일 9~18시 사용이 같은 유형 방 면적당 중앙값의 ${Math.round(pct / 100 + 1)}배, 초과 ${extra.toLocaleString()} kWh / 확인할 것: 수업 없는 날 공조 가동 일정`,
       hour: g[0].kind === 'night' ? 3 * 24 + 3 : 5 * 24 + 14, // 목 03시 / 토 14시
     });
   }

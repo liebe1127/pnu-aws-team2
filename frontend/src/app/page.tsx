@@ -159,7 +159,8 @@ export default function Home() {
   const pick = useCallback(
     (name: string) => {
       setPicked(name);
-      const q = `${name} 왜 많이 썼어?`;
+      // 브리핑이 지난주가 아닌 기간(예: 5월)을 봤으면 백엔드 추천 질문에 그 기간이 붙어 있다 → 같은 기간으로 조사
+      const q = brief?.suggestions?.find((s) => s.startsWith(`${name} `) && s.endsWith('왜 많이 썼어?')) ?? `${name} 왜 많이 썼어?`;
       const found = entries.find((e) => e.question === q);
       if (found) {
         // 이미 조사한 후보: 그 카드를 맨 위로
@@ -169,7 +170,7 @@ export default function Home() {
       }
       runAsk(q, { record: false });
     },
-    [entries, runAsk],
+    [entries, runAsk, brief],
   );
 
   // 브리핑이 오면 1순위 후보를 바로 조사

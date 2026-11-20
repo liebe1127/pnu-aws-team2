@@ -22,6 +22,7 @@ printf 'from backend.handler import lambda_handler as handler  # noqa: F401\n' >
 # 기준일·데이터 품질 등 메타 JSON (분석 데이터 자체는 Athena)
 mkdir -p "$BUILD/backend/meta"
 cp "$ROOT_DIR/data/meta.json" "$BUILD/backend/meta/"
+[ -f "$ROOT_DIR/data/twin_anomalies.json" ] && cp "$ROOT_DIR/data/twin_anomalies.json" "$BUILD/backend/meta/"  # IT관 트윈: 팀이 심은 이상·기준일
 if [ -d "$ROOT_DIR/prompts" ]; then
   rsync -a --exclude '.gitkeep' "$ROOT_DIR/prompts/" "$BUILD/prompts/"
 fi

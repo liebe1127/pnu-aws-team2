@@ -400,6 +400,40 @@ export function CampusMap({
   );
 }
 
+// IT관 한 층 평면도 (가상). 방 = 0~1 비율 x,y,w,h. 선택 방 = 테두리, 이상 = 빨강
+function FloorplanWidget({ w, onAsk }: { w: WidgetSpec; onAsk: (q: string) => void }) {
+  const hl = (w.highlight as { room_id?: string } | null)?.room_id;
+  const vals = w.data.map((d) => Number(d.value) || 0);
+  const max = Math.max(1, ...vals);
+  return (
+    <div style={{ position: 'relative', width: '100%', aspectRatio: '2.4 / 1', background: 'var(--muted, #f4f4f5)', borderRadius: 6 }}>
+      {w.data.map((d) => {
+        const id = String(d.room_id);
+        const alert = d.level === 'alert';
+        const t = (Number(d.value) || 0) / max;
+        return (
+          <button
+            key={id}
+            type="button"
+            title={`${id} ${d.name ?? ''} · ${d.value ?? '-'} kWh`}
+            onClick={() => onAsk(`IT관 ${id}호 왜 그래?`)}
+            style={{
+              position: 'absolute', left: `${Number(d.x) * 100}%`, top: `${Number(d.y) * 100}%`,
+              width: `${Number(d.w) * 100}%`, height: `${Number(d.h) * 100}%`,
+              background: alert ? 'rgba(220,38,38,0.75)' : `rgba(0,91,170,${0.12 + 0.55 * t})`,
+              border: id === hl ? '2px solid #f97316' : '1px solid rgba(255,255,255,0.8)',
+              fontSize: 10, color: t > 0.5 || alert ? '#fff' : '#111', overflow: 'hidden', padding: 0, cursor: 'pointer',
+              fontVariantNumeric: 'tabular-nums',
+            }}
+          >
+            {id}
+          </button>
+        );
+      })}
+    </div>
+  );
+}
+
 function rank(d: Record<string, unknown>) {
   return d.level === 'alert' ? 2 : d.level === 'warn' ? 1 : 0;
 }
@@ -413,6 +447,7 @@ export default function Widget({ w, onAsk }: { w: WidgetSpec; onAsk: (q: string)
   else if (w.type === 'line') body = <LineWidget w={w} />;
   else if (w.type === 'table') body = <TableWidget w={w} />;
   else if (w.type === 'campus_map') body = <CampusMap w={w} onAsk={(q) => onAsk(q)} />;
+  else if (w.type === 'floorplan') body = <FloorplanWidget w={w} onAsk={onAsk} />;
   else body = <div className="empty">지원하지 않는 위젯: {String(w.type)}</div>;
   return (
     <div className={`w ${size} ${w.type}`}>

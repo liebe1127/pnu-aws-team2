@@ -1,55 +1,33 @@
 {
-  "name": "BDG2 Education 건물",
-  "source": "BDG2 (data_prep/raw)",
-  "today": "2017-12-18",
-  "site": "Bull",
-  "default_site": "Bull",
+  "name": "부산대 장전캠퍼스 (가상)",
+  "source": "표준 CSV (data_prep/raw/pnu/csv)",
+  "today": "2026-10-31",
+  "site": "장전캠퍼스",
+  "default_site": "장전캠퍼스",
   "sites": [
-    "Bear",
-    "Bobcat",
-    "Bull",
-    "Cockatoo",
-    "Crow",
-    "Eagle",
-    "Fox",
-    "Hog",
-    "Lamb",
-    "Moose",
-    "Panther",
-    "Peacock",
-    "Rat",
-    "Robin",
-    "Wolf"
+    "장전캠퍼스"
   ],
   "period": [
-    "2016-01-01",
-    "2017-12-31"
+    "2026-01-01",
+    "2026-10-31"
   ],
   "meters": [
-    "electricity",
-    "steam",
-    "chilledwater",
-    "hotwater",
-    "gas"
+    "electricity"
   ],
-  "unit_note": "kWh(증기·냉수·온수·가스는 열량 환산값으로 가정). 단위가 다른 건물×미터는 제외",
+  "unit_note": "가상 데이터 (전남대 실측 월 사용량 + 부산대 2026 학사일정·기온·연면적 기반) · 단위 kWh(시간 합계)",
   "data_quality": {
-    "rows": 19158048,
-    "buildings": 600,
-    "missing_raw": 913638,
-    "missing_filled": 32018,
-    "outliers_spike": 98527,
-    "outliers_zero_run": 281395,
-    "dropped_bad_unit": {
-      "chilledwater": 23,
-      "gas": 3,
-      "hotwater": 19
-    }
+    "rows": 466944,
+    "buildings": 64,
+    "missing_raw": 0,
+    "missing_filled": 0,
+    "outliers_spike": 0,
+    "outliers_zero_run": 0,
+    "dropped_bad_unit": {}
   },
   "clusters": {
-    "24시간 가동형": 263,
-    "냉방 민감형": 213,
-    "주간 강의형": 71,
-    "평일 중심형": 53
+    "냉방 민감형": 32,
+    "주말 사용형": 28,
+    "24시간 가동형": 2,
+    "주간 강의형": 2
   }
 }

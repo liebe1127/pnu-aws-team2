@@ -11,7 +11,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "data"
 DST = SRC / "athena"
 SQL = ROOT / "infra" / "athena"
-TABLES = ["energy_hourly", "energy_daily", "buildings", "load_shape", "model_coefs"]
+TABLES = ["energy_hourly", "energy_daily", "buildings", "load_shape", "model_coefs",
+          "it_rooms", "it_room_hourly", "it_room_daily", "it_room_monthly"]  # IT관 호실(있을 때만)
 HIVE_RESERVED = {"date", "timestamp", "hour", "value", "floor", "store", "month", "order", "user"}
 
 

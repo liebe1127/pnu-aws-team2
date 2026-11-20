@@ -51,3 +51,268 @@ def _week(d0: date, n: int) -> dict:
             rooms.setdefault(str(room_id), [0.0] * hours)[k] = round(float(kwh), 3)
     return {"start": t0.strftime("%Y-%m-%dT%H:%M"), "hours": hours, "rooms": rooms, "virtual": True,
             "source": "가상 데이터 (팀 생성: 부산대 학사일정·시간표·도면 기반)"}
+
+
+# ================= 호실 상세 · 이상 목록 · 에이전트 도구 (D) =================
+
+
+import json
+from datetime import date, timedelta
+
+import numpy as np
+import pandas as pd
+
+from .. import config, db
+from .analytics import ToolResult, _pct, _r
+
+LEVEL = {"idle": 0, "normal": 1, "warn": 2, "alert": 3}
+TERM_MONTHS_EXCLUDE = {"방학"}  # 학기 최고 달 비교에서 뺄 학기 구분
+
+
+def _ok_id(room_id) -> str:
+    rid = str(room_id or "").strip().replace("호", "")
+    if rid not in set(rooms().room_id):
+        raise ValueError(f"IT관에 {rid}호가 없습니다")
+    return rid
+
+
+def _d(s) -> date:
+    try:
+        t = pd.Timestamp(s)
+    except (ValueError, TypeError) as e:
+        raise TwinError(f"날짜 형식이 틀렸습니다: {s}") from e
+    if pd.isna(t):
+        raise TwinError(f"날짜 형식이 틀렸습니다: {s}")
+    return t.date()
+
+
+def _day_in(s) -> date:
+    """조회용 날짜: 형식 오류 = TwinError(400), 데이터 기간 밖 = ValueError(404)."""
+    d = _d(s)
+    if d < PERIOD[0] or d > PERIOD[1]:
+        raise ValueError(f"{d} 데이터가 없습니다 (기간 {PERIOD[0]} ~ {PERIOD[1]})")
+    return d
+
+
+@lru_cache(maxsize=1)
+def _term_of() -> dict:
+    """월 → 그 달 '날짜 수'가 가장 많은 학기 구분 (DISTINCT로 빈도를 지우지 않는다)."""
+    t = db.q("""SELECT SUBSTR(CAST(date AS VARCHAR), 1, 7) AS month, term, COUNT(DISTINCT date) AS n
+FROM it_room_daily GROUP BY SUBSTR(CAST(date AS VARCHAR), 1, 7), term""")
+    return t.sort_values("n").groupby("month").term.last().to_dict()
+
+
+_rooms: pd.DataFrame | None = None
+
+
+def rooms() -> pd.DataFrame:
+    global _rooms
+    if _rooms is None:
+        _rooms = db.q("SELECT room_id, floor, name, use, x, y, w, h, area_sqm FROM it_rooms ORDER BY floor, room_id")
+        _rooms["room_id"] = _rooms.room_id.astype(str)
+    return _rooms
+
+
+def meta() -> dict:
+    p = config.DATA_DIR / "twin_anomalies.json"
+    return json.loads(p.read_text()) if p.exists() else {}
+
+
+def label() -> str:
+    return meta().get("label") or "가상 데이터"
+
+
+def twin_today() -> date:
+    return _d(meta().get("today") or config.TODAY)
+
+
+def _hourly(start: date, end_excl: date, room_id: str | None = None) -> pd.DataFrame:
+    rf = f"AND room_id = '{room_id}'" if room_id else ""
+    sql = f"""SELECT room_id, ts, kwh FROM it_room_hourly
+WHERE ts >= TIMESTAMP '{start} 00:00:00' AND ts < TIMESTAMP '{end_excl} 00:00:00' {rf}"""
+    h = db.q(sql)
+    h["room_id"] = h.room_id.astype(str)
+    return h
+
+
+def _usual(h_hist: pd.DataFrame) -> pd.DataFrame:
+    """같은 요일·시각의 평균(최근 4주) → room_id, dow, hour, usual."""
+    if h_hist.empty:
+        return pd.DataFrame(columns=["room_id", "dow", "hour", "usual"])
+    x = h_hist.assign(dow=h_hist.ts.dt.day_of_week, hour=h_hist.ts.dt.hour)
+    return x.groupby(["room_id", "dow", "hour"], as_index=False).kwh.mean().rename(columns={"kwh": "usual"})
+
+
+def _level(kwh: np.ndarray, usual: np.ndarray, peak: np.ndarray) -> np.ndarray:
+    """규칙 하나: 방 평소 최대의 3% 미만 = 미사용, 평소의 1.8배 이상이면서 0.3 kWh 이상 많음 = 이상, 1.3배 = 주의."""
+    u = np.nan_to_num(usual, nan=0.0)
+    lv = np.full(len(kwh), LEVEL["normal"])
+    lv[kwh < 0.03 * np.maximum(peak, 1e-6)] = LEVEL["idle"]
+    lv[(kwh > 1.3 * u) & (kwh - u > 0.15)] = LEVEL["warn"]
+    lv[(kwh > 1.8 * u) & (kwh - u > 0.3)] = LEVEL["alert"]
+    return lv
+
+
+def room_detail(room_id, day=None) -> dict:
+    """GET /twin/room — 하루 24시간 실제 vs 평소 + 월 맥락(이 달 vs 학기 최고 달, 같은 용도 중앙값)."""
+    rid = _ok_id(room_id)
+    d = _day_in(day) if day else twin_today()
+    r = rooms().set_index("room_id").loc[rid]
+    h = _hourly(d - timedelta(days=28), d + timedelta(days=1), rid)
+    cur, hist = h[h.ts >= pd.Timestamp(d)], h[h.ts < pd.Timestamp(d)]
+    hist = hist[hist.ts.dt.day_of_week == d.weekday()]
+    usual = hist.groupby(hist.ts.dt.hour).kwh.mean()
+    hourly = [{"hour": int(t.hour), "kwh": _r(v, 3), "usual_kwh": _r(usual.get(t.hour, np.nan), 3)}
+              for t, v in cur.set_index("ts").kwh.items()]
+    day_kwh, usual_kwh = float(cur.kwh.sum()), float(usual.sum()) if len(usual) else None
+    dd = db.q(f"SELECT class_hours, day_type, term FROM it_room_daily WHERE room_id = '{rid}' AND date = DATE '{d}'")
+    mo = month_context(rid, d.strftime("%Y-%m"))
+    return {"room_id": rid, "name": r["name"], "use": r.use, "floor": int(r.floor), "virtual": True, "label": label(),
+            "date": d.isoformat(),
+            "summary": {"day_kwh": _r(day_kwh, 2), "usual_kwh": _r(usual_kwh, 2), "vs_usual_pct": _pct(day_kwh, usual_kwh),
+                        "class_hours": _r(dd.class_hours.iloc[0]) if len(dd) else None,
+                        "day_type": dd.day_type.iloc[0] if len(dd) else None, "term": dd.term.iloc[0] if len(dd) else None},
+            "hourly": hourly, "month": mo}
+
+
+def month_context(rid: str, month: str) -> dict:
+    m = db.q(f"""SELECT m.room_id, m.month, m.kwh, m.class_hours, r.use FROM it_room_monthly m
+JOIN it_rooms r ON r.room_id = m.room_id""")
+    m["room_id"] = m.room_id.astype(str)
+    me = m[m.room_id == rid]
+    if me.empty or month not in set(me.month):
+        return {}
+    term_of = _term_of()
+    in_term = me[me.month.map(lambda x: term_of.get(x, "") not in TERM_MONTHS_EXCLUDE)]
+    tm = in_term.loc[in_term.kwh.idxmax()] if len(in_term) else None
+    cur = me[me.month == month].iloc[0]
+    use = cur.use
+    peers = m[(m.month == month) & (m.use == use) & (m.room_id != rid)].kwh
+    return {"month": month, "term": term_of.get(month), "kwh": _r(cur.kwh, 1), "class_hours": _r(cur.class_hours),
+            "term_max_month": None if tm is None else tm.month, "term_max_kwh": None if tm is None else _r(tm.kwh, 1),
+            "vs_term_max_pct": None if tm is None else _pct(cur.kwh, tm.kwh),
+            "peers_use": use, "peers_n": int(len(peers)), "peers_median_kwh": _r(peers.median(), 1) if len(peers) else None}
+
+
+def anomalies(top: int = 8) -> list[dict]:
+    """GET /twin/anomalies — 방학 달인데 학기 최고 달보다 많이 쓴 방(수업 0시간) + 같은 용도 대비 과다. 점수순."""
+    try:
+        top = max(1, min(int(top), 50))
+    except (TypeError, ValueError) as e:
+        raise TwinError("top은 1~50 정수입니다") from e
+    return [dict(a) for a in _all_anomalies()[:top]]
+
+
+@lru_cache(maxsize=1)  # 데이터가 바뀌지 않으므로 한 번만 계산
+def _all_anomalies() -> tuple:
+    m = db.q("SELECT m.room_id, m.month, m.kwh, m.class_hours, r.use, r.name, r.floor, r.area_sqm FROM it_room_monthly m JOIN it_rooms r ON r.room_id = m.room_id")
+    m["room_id"] = m.room_id.astype(str)
+    m["term"] = m.month.map(_term_of())
+    term_max = m[m.term != "방학"].groupby("room_id").kwh.max()
+    teaching = set(m[(m.term != "방학") & (m.class_hours.fillna(0) > 0)].room_id)  # 학기에 수업이 있는 방만
+    # 같은 달·같은 용도 방들의 '면적당' 중앙값(큰 방이 크다는 이유로 이상이 되지 않게)
+    m["kpa"] = m.kwh / m.area_sqm.where(m.area_sqm > 0)
+    peer_med = m.groupby(["month", "use"]).kpa.transform("median")
+    out = []
+    for _, r in m.iterrows():
+        tmax = term_max.get(r.room_id)
+        # 같은 달 같은 용도 방들보다도 많아야 한다(겨울 난방처럼 모든 방이 함께 오른 건 제외)
+        if (r.room_id in teaching and r.term == "방학" and tmax and r.kwh > 1.2 * tmax and (r.class_hours or 0) == 0
+                and (pd.isna(r.kpa) or pd.isna(peer_med.loc[_]) or r.kpa > 1.3 * peer_med.loc[_])):
+            pct = _pct(r.kwh, tmax)
+            out.append({"room_id": r.room_id, "floor": int(r.floor), "name": r["name"], "use": r.use, "month": r.month,
+                        "title": f"{r.room_id} {r['name']} · 방학 {int(r.month[5:])}월 +{pct:.0f}%",
+                        "story": f"방학({int(r.month[5:])}월, 수업 0시간)인데 학기 중 최고 달보다 {pct:.0f}% 많이 사용",
+                        "metric": "월 kWh vs 학기 최고 달", "value": _r(r.kwh, 1), "baseline": _r(tmax, 1), "pct": pct,
+                        "score": float(pct)})
+    out.sort(key=lambda x: -x["score"])
+    inj = {a.get("room_id") for a in meta().get("injected", []) if a.get("level") == "room"}
+    if out:  # 주별 일 사용량을 한 번에 읽는다(방마다 조회하지 않음)
+        ids = ", ".join(f"'{x}'" for x in {a["room_id"] for a in out})
+        daily = db.q(f"SELECT room_id, date, kwh FROM it_room_daily WHERE room_id IN ({ids})")
+        daily["room_id"], daily["date"] = daily.room_id.astype(str), pd.to_datetime(daily.date)
+    for a in out:
+        a["injected"] = a["room_id"] in inj  # 팀이 주입한 시나리오인지(발표 설명용)
+        y, mth = map(int, a["month"].split("-"))
+        first = date(y, mth, 1)
+        # 그 달 안에서 '평소 대비'가 가장 큰 주의 월요일 → 3D가 여는 주
+        a["start"] = _peak_week(daily[daily.room_id == a["room_id"]], first).isoformat()
+        a["end"] = (pd.Timestamp(first) + pd.offsets.MonthEnd(0)).date().isoformat()
+        a.pop("score")
+    return tuple(out)
+
+
+def _peak_week(d: pd.DataFrame, first: date) -> date:
+    last = (pd.Timestamp(first) + pd.offsets.MonthEnd(0)).date()
+    d = d[(d.date >= pd.Timestamp(first)) & (d.date <= pd.Timestamp(last))]
+    if d.empty:
+        return first - timedelta(days=first.weekday())
+    wk = d.groupby(d.date - pd.to_timedelta(d.date.dt.day_of_week, unit="D")).kwh.sum()
+    return wk.idxmax().date()
+
+
+# ---------- 에이전트 도구 ----------
+def explain_room(room_id=None, date=None, month=None) -> ToolResult:
+    try:
+        rid = _ok_id(room_id)
+    except ValueError as e:
+        return ToolResult({"error": str(e)})
+    mine = [a for a in anomalies(50) if a["room_id"] == rid]  # 점수순
+    if date:
+        month = str(date)[:7]
+    if not month and mine:
+        month = mine[0]["month"]
+    hit = next((a for a in mine if a["month"] == month), None)  # 요청한 달의 이상만 붙인다
+    try:
+        d = _day_in(date) if date else (_d(hit["start"]) if hit else (_day_in(f"{month}-15") if month else twin_today()))
+        det = room_detail(rid, d)
+    except ValueError as e:
+        return ToolResult({"error": str(e)})
+    mo = det["month"]
+    s = det["summary"]
+    data = [{"hour": f"{x['hour']}시", "실제": x["kwh"], "평소": x["usual_kwh"]} for x in det["hourly"]]
+    w = [{"type": "kpi", "title": f"IT관 {rid} {det['name']} (가상)", "size": "sm", "data": [
+            {"label": f"{mo.get('month', '')} 사용량", "value": mo.get("kwh"), "unit": "kWh",
+             "delta_pct": mo.get("vs_term_max_pct"), "sub": f"학기 최고 달({mo.get('term_max_month')}) 대비"},
+            {"label": "그 달 수업", "value": mo.get("class_hours"), "unit": "시간", "sub": mo.get("term") or ""},
+            {"label": f"{det['date']} 하루", "value": s["day_kwh"], "unit": "kWh", "delta_pct": s["vs_usual_pct"], "sub": "같은 요일 최근 4주 대비"}]},
+         {"type": "line", "title": f"{rid} {det['date']} 시간별: 실제 vs 평소", "size": "md", "x": "hour", "y": ["실제", "평소"],
+          "unit": "kWh", "data": data},
+         floorplan_widget(det["floor"], rid, det["date"])]
+    facts = {"room": f"{rid} {det['name']}", "use": det["use"], "floor": det["floor"], "label": det["label"],
+             "date": det["date"], "day": s, "month": mo,
+             "anomaly": hit, "note": "가상 데이터. 설비 데이터가 없어 원인은 후보로 제시"}
+    r = ToolResult(facts, w, ["(it_room_hourly · it_room_daily · it_room_monthly 집계)"])
+    r.focus = {"room_id": rid, "floor": det["floor"], "date": det["date"]}
+    return r
+
+
+def twin_overview(month=None) -> ToolResult:
+    an = anomalies(5)
+    w = [{"type": "table", "title": "IT관 호실 이상 (가상)", "size": "lg", "x": "room_id",
+          "y": ["room_id", "name", "month", "value", "baseline", "pct"], "data": an}]
+    if an:
+        w.insert(0, floorplan_widget(an[0]["floor"], an[0]["room_id"], an[0]["start"]))
+    r = ToolResult({"label": label(), "anomalies": an, "rooms": int(len(rooms()))}, w, ["(it_room_monthly 집계)"])
+    if an:
+        r.focus = {"room_id": an[0]["room_id"], "floor": an[0]["floor"], "date": an[0]["start"]}
+    return r
+
+
+def floorplan_widget(floor: int, highlight: str | None, day) -> dict:
+    """spec WidgetSpec floorplan: 층 방 도형(0~1 비율 x,y,w,h) + 그날 사용량."""
+    rr = rooms()
+    rr = rr[rr.floor == int(floor)]
+    d = _d(day)
+    dd = db.q(f"SELECT room_id, kwh FROM it_room_daily WHERE date = DATE '{d}'")
+    dd["room_id"] = dd.room_id.astype(str)
+    k = dd.set_index("room_id").kwh
+    bad = {a["room_id"] for a in anomalies(50) if a["month"] == d.strftime("%Y-%m")}  # 선택 ≠ 이상: 실제 판정만
+    data = [{"room_id": r.room_id, "name": r["name"], "use": r.use, "x": r.x, "y": r.y, "w": r.w, "h": r.h,
+             "value": _r(k.get(r.room_id, np.nan), 1), "level": "alert" if r.room_id in bad else "normal"}
+            for _, r in rr.iterrows()]
+    return {"type": "floorplan", "title": f"IT관 {floor}층 (가상) · {d}", "size": "lg", "floor": int(floor), "data": data,
+            "highlight": {"room_id": highlight} if highlight else None}
+
+
+TOOLS = {"room": explain_room, "twin_overview": twin_overview}

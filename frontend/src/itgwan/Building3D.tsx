@@ -1,15 +1,16 @@
 'use client';
 // IT관 3D: 층 슬랩 + 방 블록(사용량 히트맵) + 유리 외피 + 이상 방 맥동 발광 + 층 분해
-import { Canvas, useFrame } from '@react-three/fiber';
-import { CameraControls, ContactShadows, Environment, Html } from '@react-three/drei';
-import { Bloom, EffectComposer, N8AO, Vignette } from '@react-three/postprocessing';
-import { useEffect, useMemo, useRef } from 'react';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
+import { CameraControls, Edges, Html } from '@react-three/drei';
+import { Bloom, EffectComposer } from '@react-three/postprocessing';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import type { Floor, Room, Usage } from './data';
 import { NON_METERED } from './data';
-import { C, WORLD, heatColor } from './tokens';
+import { C, WORLD, heatColor, hudShell } from './tokens';
+import Campus, { campusFrame, type CampusBuilding, type CampusFile, type CampusStatus } from './Campus';
 import Exterior from './Exterior';
-import { skyAt, type SkyState } from './sky';
+import { skyAt } from './sky';
 
 const S = WORLD.scale;
 const CX = 50 * S;
@@ -31,7 +32,19 @@ export interface SceneProps {
   focus: { kind: 'building' } | { kind: 'floor'; level: number } | { kind: 'room'; id: string } | { kind: 'ext'; view: 'front' | 'rear' | 'corner' | 'zoom'; room?: string };
   mode: 'exterior' | 'interior';
   onPickRoom: (id: string) => void;
+  // 첫 화면 스크롤 서사: 진행도 0(캠퍼스) → 1(IT관 자유 조작). 없으면 바로 IT관
+  scroll?: React.MutableRefObject<number>;
+  campus?: CampusFile | null;
+  campusStatus?: CampusStatus;
+  overlay?: React.RefObject<HTMLDivElement | null>;
+  onCampusPick?: (b: CampusBuilding) => void;
+  onAzimuth?: (deg: number) => void; // 방위계(카메라 방위, 북=0)
 }
+
+const sstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Math.max(0, (x - e0) / (e1 - e0))); return t * t * (3 - 2 * t); };
+/** 스크롤 진행도 → 캠퍼스 불투명도(0.42~0.68 사이에 사라짐) */
+export const campusOpacity = (p: number) => 1 - 0.5 * sstep(0.2, 0.36, p) - 0.5 * sstep(0.45, 0.66, p); // 하강하며 반투명 → 사라짐
+export const FREE_AT = 0.985;
 
 function shapeOf(poly: number[][]) {
   const s = new THREE.Shape();
@@ -80,24 +93,23 @@ function FloorGroup({ floor, props, explode, fade }: { floor: Floor; props: Scen
     });
   }, [floor]);
   const edges = useMemo(() => shellGeo.map((g2) => new THREE.EdgesGeometry(g2, 30)), [shellGeo]);
+  const hud = useMemo(() => ({
+    slab: hudShell(THREE, 0.35), slabDim: hudShell(THREE, 0.08), shell: hudShell(THREE, 0.15), shellDim: hudShell(THREE, 0.04),
+  }), []);
 
   return (
     <group ref={g}>
       {slabGeo.map((geo, i) => (
-        <mesh key={`s${i}`} geometry={geo} position={[0, 0, 0]} receiveShadow={props.shadows}>
-          <meshStandardMaterial color={C.slab} transparent opacity={dim ? 0.18 : 1} />
-        </mesh>
+        <mesh key={`s${i}`} geometry={geo} material={dim ? hud.slabDim : hud.slab} />
       ))}
       {floor.rooms.map((r) => (
         <RoomBlock key={r.id} room={r} props={props} dim={dim} />
       ))}
       {shellGeo.map((geo, i) => (
         <group key={`g${i}`}>
-          <mesh geometry={geo}>
-            <meshStandardMaterial color={C.glass} transparent opacity={dim ? 0.015 : 0.05} depthWrite={false} side={THREE.DoubleSide} />
-          </mesh>
+          <mesh geometry={geo} material={dim ? hud.shellDim : hud.shell} />
           <lineSegments geometry={edges[i]}>
-            <lineBasicMaterial color={C.glass} transparent opacity={dim ? 0.06 : 0.35} />
+            <lineBasicMaterial color={C.glass} transparent opacity={dim ? 0.08 : 0.4} depthWrite={false} />
           </lineSegments>
         </group>
       ))}
@@ -115,6 +127,7 @@ function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: b
   const kw = props.usage.rooms[room.id]?.[props.hour] ?? 0;
   const t = metered ? Math.min(1, kw / props.norm) : 0;
   const color = room.type === '외부' ? C.garden : room.type === '복도' ? C.slab : isCore ? C.core : heatColor(t);
+  const base = useMemo(() => new THREE.Color(color), [color]);
   const h = room.type === '복도' || room.type === '외부' ? 0.012 : isCore ? 0.03 : 0.05 + 0.32 * t;
   const target = useRef(h);
   target.current = h;
@@ -126,15 +139,17 @@ function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: b
       mesh.current.position.y = WORLD.slab / 2 + mesh.current.scale.y / 2;
     }
     if (mat.current) {
+      // 사용량 색이 곧 자체 발광(조명은 거의 없음). 이상 = 마젠타 맥동(흰색으로 날리지 않게 약하게).
+      // 선택은 발광이 아니라 흰 외곽선(Edges)으로만 표시 → 고른 방의 사용량 색이 그대로 보인다
       if (alert && !dim) {
         const p = 0.5 + 0.5 * Math.sin(clock.elapsedTime * 3.2);
-        mat.current.emissive.set(C.alert);
-        mat.current.emissiveIntensity = 0.6 + 2.6 * p; // Bloom이 잡는 밝기
-      } else if (sel) {
-        mat.current.emissive.set(C.accent);
-        mat.current.emissiveIntensity = 0.9;
+        mat.current.color.set(C.alert);
+        mat.current.emissive.set(C.alert).lerp(WHITE, sel ? 0 : 0.2 * p);
+        mat.current.emissiveIntensity = sel ? 0.9 : 0.9 + 1.1 * p;
       } else {
-        mat.current.emissiveIntensity = 0;
+        mat.current.color.copy(base);
+        mat.current.emissive.copy(base);
+        mat.current.emissiveIntensity = metered && !isCore ? 0.75 : 0.35;
       }
     }
   });
@@ -144,16 +159,44 @@ function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: b
     <mesh
       ref={mesh}
       position={[(room.x + room.w / 2) * S - CX, 0.1, (room.y + room.h / 2) * S - CZ]}
-      scale={[Math.max(0.01, (room.w - pad) * S), 0.05, Math.max(0.01, (room.h - pad) * S)]}
+      scale={[Math.max(0.01, (room.w - pad) * S * 1.02), 0.05, Math.max(0.01, (room.h - pad) * S * 1.02)]}
       castShadow={props.shadows}
       onClick={(e) => { if (!metered || dim) return; e.stopPropagation(); props.onPickRoom(room.id); }}
       onPointerOver={(e) => { if (metered && !dim) { e.stopPropagation(); document.body.style.cursor = 'pointer'; } }}
       onPointerOut={() => { document.body.style.cursor = ''; }}
     >
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial ref={mat} color={color} transparent={dim} opacity={dim ? 0.12 : 1} roughness={0.55} metalness={0.05}
+      <meshStandardMaterial ref={mat} color={color} transparent opacity={dim ? 0.1 : room.type === '복도' || room.type === '외부' ? 0.5 : 0.82} roughness={0.4} metalness={0.1}
         toneMapped={!alert} />
+      {alert && !dim && <Sparks />}
+      {sel && <Edges scale={1.04} lineWidth={2} color="#ffffff" toneMapped={false} />}
     </mesh>
+  );
+}
+
+const WHITE = new THREE.Color('#ffffff');
+/** 이상 방 주변 미세 파티클(방 상자 좌표계 안, 적은 수) */
+function Sparks() {
+  const pts = useRef<THREE.Points>(null);
+  const geo = useMemo(() => {
+    const n = 36;
+    const a = new Float32Array(n * 3);
+    for (let i = 0; i < n; i++) { a[i * 3] = Math.random() - 0.5; a[i * 3 + 1] = Math.random() * 1.5 - 0.5; a[i * 3 + 2] = Math.random() - 0.5; }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(a, 3));
+    return g;
+  }, []);
+  useFrame((_, dt) => {
+    const p = pts.current;
+    if (!p) return;
+    const a = p.geometry.attributes.position as THREE.BufferAttribute;
+    for (let i = 0; i < a.count; i++) { let y = a.getY(i) + dt * 0.35; if (y > 1.4) y = -0.5; a.setY(i, y); }
+    a.needsUpdate = true;
+  });
+  return (
+    <points ref={pts} geometry={geo}>
+      <pointsMaterial color={C.alert} size={0.035} sizeAttenuation transparent opacity={0.85} depthWrite={false} blending={THREE.AdditiveBlending} toneMapped={false} />
+    </points>
   );
 }
 
@@ -170,19 +213,20 @@ function Labels({ props, explode }: { props: SceneProps; explode: React.MutableR
       {props.labels.map(({ room, text }) => {
         const it = idx.get(room);
         if (!it) return null;
-        return <FloatingLabel key={room} room={it.r} level={it.level} text={text} explode={explode} alert={props.activeAlerts.has(room)} dim={props.alertRooms.has(room) && !props.activeAlerts.has(room)} />;
+        return <FloatingLabel key={room} room={it.r} level={it.level} text={text} explode={explode} alert={props.activeAlerts.has(room)} dim={props.alertRooms.has(room) && !props.activeAlerts.has(room)} left={props.selectedRoom === room} />;
       })}
     </>
   );
 }
 
-function FloatingLabel({ room, level, text, explode, alert, dim }: { room: Room; level: number; text: string; explode: React.MutableRefObject<number>; alert: boolean; dim?: boolean }) {
+// left: 고른 방은 오른쪽에 방 패널이 열리므로 라벨을 왼쪽으로 뻗게 한다(가려지지 않게)
+function FloatingLabel({ room, level, text, explode, alert, dim, left }: { room: Room; level: number; text: string; explode: React.MutableRefObject<number>; alert: boolean; dim?: boolean; left?: boolean }) {
   const g = useRef<THREE.Group>(null);
   useFrame(() => { if (g.current) g.current.position.y = floorY(level, explode.current) + 0.5; });
   return (
     <group ref={g} position={[(room.x + room.w / 2) * S - CX, 0, (room.y + room.h / 2) * S - CZ]}>
-      <Html center distanceFactor={9} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
-        <div className={`itg-tag ${alert ? 'alert' : ''} ${dim ? 'dim' : ''}`}>{dim && <i className="tag-dot" />}{text}</div>
+      <Html distanceFactor={9} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
+        <div className={`itg-tag hud-target ${alert ? 'alert' : ''} ${dim ? 'dim' : ''} ${left ? 'left' : ''}`}><i className="cross" /><i className="leader" /><span>{text}</span></div>
       </Html>
     </group>
   );
@@ -209,9 +253,22 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
         const f = props.floors.find((fl) => fl.rooms.some((r) => r.id === id));
         const r = f?.rooms.find((rr) => rr.id === id);
         if (f && r) {
-          const x = (r.x + r.w / 2) * S - CX;
+          // 방이 닿은 외벽(가장 가까운 면) 쪽에서 비스듬히 본다 — 정면에 창이 없는 방(예: 310 서쪽 끝)도 창이 보이게
+          const xs = f.outline.map((p) => p[0]);
+          const ys = f.outline.map((p) => p[1]);
+          const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+          const faces = [
+            { d: r.y - y0, n: [0, -1], t: [1, 0], p: [r.x + r.w / 2, y0] },
+            { d: x1 - (r.x + r.w), n: [1, 0], t: [0, 1], p: [x1, r.y + r.h / 2] },
+            { d: r.x - x0, n: [-1, 0], t: [0, -1], p: [x0, r.y + r.h / 2] },
+            { d: y1 - (r.y + r.h), n: [0, 1], t: [-1, 0], p: [r.x + r.w / 2, y1] },
+          ].sort((a, b) => a.d - b.d)[0];
+          const px = faces.p[0] * S - CX;
+          const pz = faces.p[1] * S - CZ;
           const y = floorY(f.level, 1) + WORLD.floorH / 2;
-          c.setLookAt(x + 3.2, y - 0.6, -8.4, x + 0.6, y, -1.2, true);
+          const [nx, nz] = faces.n;
+          const [tx, tz] = faces.t;
+          c.setLookAt(px + nx * 6.8 + tx * 3.2, y - 0.6, pz + nz * 6.8 + tz * 3.2, px - nx * 0.6 + tx * 0.6, y, pz - nz * 0.6 + tz * 0.6, true);
         }
       }
       if (props.focus.view === 'rear') c.setLookAt(5.4, 0.7, 11.2, -0.6, 2.7, 0.6, true);
@@ -239,24 +296,58 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
     }
     void explode;
   }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  // 스크롤 단계: 진행도로 정한 카메라 길(캠퍼스 위 → IT관 북동쪽 하강 → 3/4 외관)을 부드럽게 따라간다
+  const frame = useMemo(() => (props.campus ? campusFrame(props.campus) : null), [props.campus]);
+  const keys = useMemo(() => {
+    const front = { pos: new THREE.Vector3(10.5, 0.45, -13.2), tgt: new THREE.Vector3(1.4, 3.5, -0.6) };
+    if (!frame) return [front];
+    const d = Math.max(frame.size.z / 0.72, frame.size.x / (0.72 * 1.6)) * 0.86;
+    const c0 = frame.center.clone();
+    return [
+      { pos: c0.clone().add(new THREE.Vector3(0, d * 0.94, d * 0.34)), tgt: c0 },
+      { pos: new THREE.Vector3(22, 34, -46), tgt: new THREE.Vector3(0, 2, 0) },
+      front,
+    ];
+  }, [frame]);
+  const cur = useRef<{ pos: THREE.Vector3; tgt: THREE.Vector3 } | null>(null);
+  const wasFree = useRef(true);
+  useEffect(() => { if (cc.current) cc.current.mouseButtons.wheel = 0; }, []); // 휠 = 페이지 스크롤(위로 굴리면 캠퍼스로 복귀)
+  useFrame((_, dt) => {
+    const c = cc.current;
+    if (c && props.onAzimuth) props.onAzimuth(((-c.azimuthAngle * 180) / Math.PI + 360) % 360); // 카메라가 +Z(남)에서 볼 때 azimuth 0 = 북쪽을 봄
+    const sp = props.scroll;
+    if (!c || !sp) return;
+    const p = sp.current;
+    const free = p >= FREE_AT;
+    if (free) {
+      if (!wasFree.current) {
+        // 스크롤로 내려와 자유 조작이 시작되면 3/4 외관 구도로 마저 옮겨 준다(빠르게 내려오면 중간에서 멈추지 않게)
+        c.enabled = true; wasFree.current = true;
+        const f = keys[keys.length - 1];
+        if (props.focus.kind === 'ext' && props.focus.view === 'front') c.setLookAt(f.pos.x, f.pos.y, f.pos.z, f.tgt.x, f.tgt.y, f.tgt.z, true);
+      }
+      return;
+    }
+    if (wasFree.current) {
+      c.enabled = false; wasFree.current = false;
+      const pos = new THREE.Vector3(); const tgt = new THREE.Vector3();
+      c.getPosition(pos); c.getTarget(tgt);
+      cur.current = { pos, tgt };
+    }
+    // 0 → 0.35 → 0.7(이후 고정)
+    const stops = keys.length === 3 ? [0, 0.35, 0.7] : [0];
+    let i = 0;
+    while (i < stops.length - 2 && p > stops[i + 1]) i++;
+    const a = keys[Math.min(i, keys.length - 1)];
+    const b = keys[Math.min(i + 1, keys.length - 1)];
+    const t = stops.length > 1 ? sstep(stops[i], stops[i + 1], p) : 1;
+    const want = { pos: a.pos.clone().lerp(b.pos, t), tgt: a.tgt.clone().lerp(b.tgt, t) };
+    const k = cur.current!;
+    const f = 1 - Math.exp(-dt * 5);
+    k.pos.lerp(want.pos, f); k.tgt.lerp(want.tgt, f);
+    c.setLookAt(k.pos.x, k.pos.y, k.pos.z, k.tgt.x, k.tgt.y, k.tgt.z, false);
+  });
   return <CameraControls ref={cc} makeDefault minDistance={2} maxDistance={30} smoothTime={0.6} />;
-}
-
-const SKY_VERT = `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
-const SKY_FRAG = `uniform vec3 top; uniform vec3 horizon; uniform vec3 ground; varying vec3 vW;
-void main(){ float h = normalize(vW).y; vec3 c = h > 0.0 ? mix(horizon, top, pow(min(1.0, h * 1.6), 0.7)) : mix(horizon, ground, min(1.0, -h * 4.0)); gl_FragColor = vec4(c, 1.0); }`;
-
-function SkyDome({ sky, visible }: { sky: SkyState; visible: boolean }) {
-  const mat = useMemo(() => new THREE.ShaderMaterial({
-    vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
-    uniforms: { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, ground: { value: new THREE.Color('#1a1e22') } },
-  }), []);
-  useEffect(() => {
-    mat.uniforms.top.value.copy(sky.top);
-    mat.uniforms.horizon.value.copy(sky.horizon);
-    mat.uniforms.ground.value.copy(sky.horizon).multiplyScalar(0.35);
-  }, [sky, mat]);
-  return <mesh visible={visible} material={mat} renderOrder={-1}><sphereGeometry args={[60, 32, 16]} /></mesh>;
 }
 
 function Scene(props: SceneProps) {
@@ -265,62 +356,76 @@ function Scene(props: SceneProps) {
   const ext = props.mode === 'exterior';
   const fade = useRef(ext ? 1 : 0);
   useFrame((_, dt) => { fade.current += ((ext ? 1 : 0) - fade.current) * Math.min(1, dt * 3.2); });
+  // HUD: 검정 무대 + 지수 안개(캠퍼스 단계는 멀리 보므로 안개를 거의 끈다)
+  const campusO = useRef(props.scroll && props.campus ? campusOpacity(props.scroll.current) : 0);
+  const { scene } = useThree();
+  useFrame(() => {
+    const o = props.scroll && props.campus ? campusOpacity(props.scroll.current) : 0;
+    campusO.current = o;
+    if (scene.fog instanceof THREE.FogExp2) scene.fog.density = 0.015 * (1 - o) + 0.0012 * o;
+  });
   const sky = useMemo(() => skyAt(props.hour % 24), [props.hour]);
-  const sunPos = sky.sunDir.clone().multiplyScalar(30);
   return (
     <>
-      <color attach="background" args={[ext ? sky.horizon.getStyle() : C.stage]} />
-      <fog attach="fog" args={[ext ? sky.horizon.getStyle() : C.stage, ext ? 30 : 22, ext ? 70 : 48]} />
-      <SkyDome sky={sky} visible={ext} />
-      <ambientLight intensity={ext ? 0.18 + 0.3 * sky.daylight : 0.45} />
-      <hemisphereLight args={[ext ? sky.top : new THREE.Color('#bcd4e6'), ext ? new THREE.Color('#2a2622') : new THREE.Color('#0a0f14'), ext ? 0.25 + 0.6 * sky.daylight : 0.5]} />
-      <directionalLight position={ext ? [sunPos.x, sunPos.y, sunPos.z] : [6, 14, 8]} color={ext ? sky.sunColor : '#ffffff'}
-        intensity={ext ? sky.sunI : 1.15} castShadow={props.shadows} shadow-mapSize={[2048, 2048]}
-        shadow-camera-left={-9} shadow-camera-right={9} shadow-camera-top={9} shadow-camera-bottom={-9} />
-      {/* 외관 보조광: 사진처럼 정면(북쪽)도 밝게 — 하늘에서 오는 확산광 근사 */}
-      {ext && <directionalLight position={[8, 6, -14]} color={sky.horizon} intensity={0.2 + 0.55 * sky.daylight} />}
-      {/* 밤: 달빛 림라이트(북서쪽 위) — 실루엣이 보이게 */}
-      {ext && <directionalLight position={[-10, 14, -6]} color="#9DB8E8" intensity={0.4 * (1 - sky.daylight)} />}
-      {/* 유리 반사용 환경맵: 하늘 돔을 오프라인으로 큐브맵화(외부 HDR 없음). 시각이 바뀌면 다시 굽는다 */}
-      {ext && (
-        <Environment key={`env${Math.round((props.hour % 24) * 2)}`} frames={1} resolution={64}>
-          <SkyDome sky={sky} visible />
-        </Environment>
-      )}
+      <color attach="background" args={[C.stage]} />
+      <fogExp2 attach="fog" args={[C.stage, 0.015]} />
+      <ambientLight intensity={0.08} />
+      <directionalLight position={[6, 14, 8]} intensity={0.1} />
+      {/* 열화상 무드: 마젠타·주황 점광원 몇 개 */}
+      <pointLight position={[-6, 3, -5]} color="#ff007f" intensity={6} distance={18} decay={2} />
+      <pointLight position={[7, 5, 4]} color="#ff7300" intensity={6} distance={18} decay={2} />
+      <pointLight position={[0, 9, -8]} color="#ff007f" intensity={3} distance={16} decay={2} />
       <group>
         {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={fade} />)}
       </group>
       <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
         sky={sky} fade={fade} onPickRoom={props.onPickRoom} />
-      {/* 지면: 외관은 아스팔트 + 건물 둘레 보도, 내부는 무대 원판 + 격자 */}
-      <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} receiveShadow={props.shadows}>
-        <circleGeometry args={[ext ? 40 : 11, 64]} />
-        <meshStandardMaterial color={ext ? '#46494C' : '#0E151C'} roughness={0.95} />
+      {/* 지면: 검정 원판 + 희미한 격자(계측 무대) + 바닥 조준 원 */}
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]}>
+        <circleGeometry args={[60, 64]} />
+        <meshBasicMaterial color={C.stage} />
       </mesh>
-      {ext && (
-        <mesh rotation-x={-Math.PI / 2} position={[0, -0.012, 0]}>
-          <planeGeometry args={[12.4, 5.6]} />
-          <meshStandardMaterial color="#9A968F" roughness={0.9} />
-        </mesh>
-      )}
-      {ext && <ContactShadows position={[0, -0.005, 0]} scale={16} blur={2.4} far={3} opacity={0.55} resolution={512} frames={1} />}
-      {!ext && <gridHelper args={[22, 44, '#1B2733', '#121B24']} position={[0, -0.01, 0]} />}
+      <gridHelper args={[60, 120, C.grid, C.grid]} position={[0, -0.01, 0]}
+        onUpdate={(g) => { const m = g.material as THREE.Material; m.transparent = true; m.opacity = 0.1; }} />
+      <GroundRing />
       <Labels props={props} explode={explode} />
+      {props.campus && props.campusStatus && props.overlay && (
+        <Campus campus={props.campus} status={props.campusStatus} visible={campusO} overlay={props.overlay} onPick={(b) => props.onCampusPick?.(b)} />
+      )}
       <CameraRig props={props} explode={explode} />
       {props.bloom && (
         <EffectComposer>
-          {ext ? <N8AO aoRadius={0.5} intensity={1.4} distanceFalloff={0.6} halfRes /> : <></>}
-          <Bloom luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={ext ? 0.9 + 0.8 * (1 - sky.daylight) : 1.1} mipmapBlur />
-          <Vignette offset={0.3} darkness={ext ? 0.35 : 0.55} />
+          <Bloom luminanceThreshold={0.55} luminanceSmoothing={0.25} intensity={1.15} mipmapBlur />
         </EffectComposer>
       )}
     </>
   );
 }
 
+/** 바닥 조준 원(눈금): 건물 둘레 시안 원 + 짧은 눈금 */
+function GroundRing() {
+  const geo = useMemo(() => {
+    const pts: number[] = [];
+    const R = 7.4;
+    for (let i = 0; i < 128; i++) {
+      const a0 = (i / 128) * Math.PI * 2, a1 = ((i + 1) / 128) * Math.PI * 2;
+      pts.push(Math.cos(a0) * R, 0, Math.sin(a0) * R, Math.cos(a1) * R, 0, Math.sin(a1) * R);
+      if (i % 4 === 0) { const r2 = i % 16 === 0 ? R - 0.45 : R - 0.2; pts.push(Math.cos(a0) * R, 0, Math.sin(a0) * R, Math.cos(a0) * r2, 0, Math.sin(a0) * r2); }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pts, 3));
+    return g;
+  }, []);
+  return (
+    <lineSegments geometry={geo} position={[0, 0.005, 0]}>
+      <lineBasicMaterial color={C.glass} transparent opacity={0.35} />
+    </lineSegments>
+  );
+}
+
 export default function Building3D(props: SceneProps) {
   return (
-    <Canvas shadows={props.shadows} dpr={[1, 1.75]} camera={{ position: [10.5, 0.45, -13.2], fov: 40, near: 0.1, far: 140 }}
+    <Canvas shadows={props.shadows} dpr={[1, 1.75]} camera={{ position: [10.5, 0.45, -13.2], fov: 40, near: 0.4, far: 1600 }}
       gl={{ antialias: true, preserveDrawingBuffer: true }}>
       <Scene {...props} />
     </Canvas>

@@ -78,14 +78,14 @@ LLM을 부르지 않는 조회 API. 데이터는 모두 가상(`"virtual": true`
  "data": [{"building": "제2공학관(재료관)", "kwh": 110186}],
  "highlight": null, "note": null}
 ```
-- `type`: `kpi` | `bar` | `line` | `table` | `campus_map`
+- `type`: `kpi` | `bar` | `line` | `table` | `campus_map` | `floorplan`
 - `size`: `sm`(1칸) | `md`(2칸) | `lg`(전체 폭). `order`: 작은 수가 먼저.
 - `y`: 문자열 또는 배열 (line 여러 series, 예: `["실제", "예상"]`)
 - `highlight`: line에서 강조할 x 구간 `{"from": "2026-05", "to": "2026-05", "label": "이상 구간"}` (x 값과 같은 형식의 문자열. 월 단위면 "YYYY-MM")
 - `kpi`: `data` = `[{"label": "지난주 사용량", "value": 1234.5, "unit": "kWh", "delta_pct": 12.3, "sub": "작년 같은 주 대비"}]` (카드 여러 개 가능)
 - `table`: `data` 행 배열, 열 순서 = `y` 배열(없으면 키 순서)
 - `campus_map`: `data` = `[{"building_code", "name", "value", "kwh", "level": "normal|warn"}]`. 프론트가 3D 지도에서 `building_code` 로 건물을 찾는다 (좌표는 프론트 `campus-layout.ts` 가 가짐). `level`: `normal`(회색) / `warn`(노랑). `alert` 는 쓰지 않는다(오면 warn 으로 취급). `value` = 앞뒤 달 평균 대비 최대 증가율 %, `kwh` = 최근 월 사용량
-- `floorplan` (트윈 초안): `floor`, `data` = `[{"room_id", "shape", "use", "value", "level"}]`, `highlight` = `{"room_id"}`. 방 위치 질문("어느 방이야?")에 쓴다
+- `floorplan` (트윈, 구현됨): `floor`, `data` = `[{"room_id", "name", "use", "x", "y", "w", "h", "value", "level"}]` (x·y·w·h = 층 안 0~1 비율, `level` = 그 달 실제 이상 판정), `highlight` = `{"room_id"}`. 방 위치 질문("어느 방이야?")에 쓴다
 - 선택 규칙: 시간 흐름 = line, 항목 간 비교 = bar, 상세 수치 = table, 핵심 숫자 = kpi, 캠퍼스 전체 = campus_map
 
 ## 에러

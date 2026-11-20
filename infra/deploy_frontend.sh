@@ -11,7 +11,7 @@ cd "$ROOT_DIR/frontend"
 if command -v pnpm >/dev/null; then pnpm install --silent; else npm install --silent; fi
 # 화면은 NEXT_PUBLIC_API_URL 로 API 주소를 읽는다 (빌드 시점에 박힘)
 # IT관 3D(/itgwan): 팀 가상 데이터(/twin)의 한 주와 발표 연출 방. 기본 = 8월 방학 주간 + 310 SW실습실(C 이상 시나리오 A1)
-ITGWAN_WEEK="${ITGWAN_WEEK:-2026-08-03}"
+ITGWAN_WEEK="${ITGWAN_WEEK:-2026-08-24}"
 ITGWAN_FOCUS_ROOM="${ITGWAN_FOCUS_ROOM:-310}"
 NEXT_PUBLIC_API_URL="$API_URL" NEXT_PUBLIC_MOCK= \
 NEXT_PUBLIC_ITGWAN_DATA_URL="${API_URL}twin?start=${ITGWAN_WEEK}&days=7" \

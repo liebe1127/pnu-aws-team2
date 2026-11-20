@@ -6,25 +6,29 @@
 //  - Pascal Editor(editor.pascal.app): 랜딩만 캡처됨(편집기 화면 미확인) → 층(level) 단위 구조만 참고
 // 시그니처 요소: 층 분해(exploded) + 이상 방 맥동 발광(Bloom). 나머지는 절제.
 
+// HUD 테마(2026-11-20 방향 변경): 열화상·LiDAR 계측 화면. 검정 바탕 + 시안 선 + 주황 조준선, 이상 = 마젠타→흰 발광
 export const C = {
-  stage: '#0A0F14', // 무대 배경(거의 검정에 가까운 청회색)
-  panel: 'rgba(14, 20, 27, 0.86)',
-  line: '#223040',
-  text: '#E8EEF3',
-  sub: '#8C9BAA',
-  glass: '#9FC3D6', // 유리 외피·외곽선
-  slab: '#16202A', // 층 바닥판·복도
-  core: '#33414F', // EV·계단·화장실(낮고 밝게 — 덩어리로 보이지 않게)
-  accent: '#5FD3E8', // 선택·포커스(한 색만)
-  alert: '#FF4F45', // 이상
-  garden: '#1F4A33', // 외부정원(5층) — 블록 대신 낮은 초록 바닥
+  stage: '#000000',
+  panel: 'rgba(0, 0, 0, 0.85)',
+  line: 'rgba(0, 245, 255, 0.25)',
+  text: '#00f5ff',
+  sub: '#4f8e95',
+  glass: '#00f3ff', // 외곽선(EdgesGeometry)
+  shell: '#0b1a30', // 투명 외피·슬래브
+  slab: '#0b1a30',
+  core: '#0d2a40',
+  grid: '#0a192f',
+  accent: '#00f5ff', // 선택
+  mark: '#ff7300', // 조준선·IT관 강조(주황)
+  alert: '#ff007f', // 이상(마젠타 → 흰 발광)
+  garden: '#06281f',
 } as const;
 
-// 히트맵 순차 5단계(낮음→높음). 어두운 무대에서 밝기로 읽히게 청록→호박색.
-export const HEAT = ['#1D4655', '#21707A', '#36A895', '#E8B84A', '#F47B30'] as const;
+// 열화상 순차(낮음→높음): 파랑 → 시안 → 주황. 이상은 별도(마젠타→흰).
+export const HEAT = ['#0000ff', '#0060ff', '#00ffcc', '#ffaa00'] as const;
 
 export const FONT = {
-  family: '"Noto Sans KR", system-ui, sans-serif',
+  family: 'ui-monospace, "JetBrains Mono", "D2Coding", "Noto Sans KR", monospace',
   num: 'tabular-nums',
   size: { cap: 11, body: 13, h3: 15, h2: 18, kpi: 30 },
 } as const;
@@ -48,3 +52,20 @@ function hex(h: string): number[] {
   const n = parseInt(h.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 }
+
+// 캠퍼스 지도 단계(첫 화면): 네이버 지도처럼 차분한 지도 톤 + 강조만 색. 구역 색 = 부산대 공식 캠퍼스맵 배지 색
+export const MAP = {
+  ground: '#000000',
+  building: '#0b1a30',
+  buildingData: '#123456', // 사용량 데이터가 있는 건물(64개)
+  edge: '#00f3ff', // 건물 윤곽선
+  road: '#0a3a44', // 도로(어두운 시안 선)
+  roadEdge: '#062026',
+  ink: '#00f5ff',
+  me: '#ff7300', // IT관 강조
+  zone: { 1: '#d6181f', 2: '#eb572a', 3: '#ffc900', 4: '#07834d', 5: '#4dbcbd', 6: '#0091db', 7: '#8048a0' } as Record<number, string>,
+} as const;
+
+/** HUD 외피 재질(건물·슬래브 공통): 거의 투명한 짙은 남색 + 가산 혼합 */
+export const hudShell = (THREE: typeof import('three'), opacity = 0.15) =>
+  new THREE.MeshPhysicalMaterial({ color: 0x0b1a30, transparent: true, opacity, roughness: 0.1, metalness: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
