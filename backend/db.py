@@ -43,8 +43,20 @@ SCHEMA_DOC = """\
 _FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|create|alter|copy|attach|detach|install|load|pragma|set|call|export|import)\b", re.I)
 
 
+_uses: str | None = None
+
+
 def schema_doc() -> str:
-    return SCHEMA_DOC.replace("{dialect}", "Amazon Athena(Trino)" if config.QUERY_ENGINE == "athena" else "DuckDB")
+    """LLM용 표 설명. buildings.use 실제 값 목록을 붙인다('공학'처럼 없는 값을 지어내 0건이 나오지 않게)."""
+    global _uses
+    if _uses is None:
+        try:
+            u = static_q("SELECT use, COUNT(*) AS n FROM buildings GROUP BY use ORDER BY n DESC", ANALYTICS_TABLES)
+            _uses = ", ".join(f"'{x}'" for x in u["use"].astype(str))
+        except Exception:  # noqa: BLE001
+            _uses = ""
+    doc = SCHEMA_DOC.replace("{dialect}", "Amazon Athena(Trino)" if config.QUERY_ENGINE == "athena" else "DuckDB")
+    return doc + (f"buildings.use 실제 값(이 중에서만 고른다, 부분 일치는 LIKE): {_uses}\n" if _uses else "")
 
 
 class QueryError(Exception):
