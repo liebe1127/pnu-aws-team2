@@ -254,7 +254,8 @@ export const COL_KO: Record<string, string> = {
   weekend_ratio: '주말/평일', kwh_per_sqm_year: '최근 1년 kWh/m²', desc: '설명', address: '지번', building_name: '건물명',
   stores: '상가 수', main_category: '주 업종', main: '업종', term_kwh: '학기 월평균 kWh', break_kwh: '방학 월평균 kWh',
   break_change_pct: '방학 증감 %', peer_median_pct: '업종 중앙값 %', excess_vs_peers: '이웃 대비 %p',
-  store: '상호', subcategory: '업종', floor: '층', rows: '행 수', buildings: '건물 수', site: '캠퍼스',
+  store: '상호', subcategory: '업종', floor: '층', rows: '행 수', buildings: '건물 수',
+  month: '월', kwh: '사용량 kWh', kwh_per_sqm: 'kWh/m²', code: '번호',
 };
 
 const signed = new Set(['break_change_pct', 'peer_median_pct', 'excess_vs_peers', 'excess_pct']);
@@ -344,7 +345,7 @@ export function CampusMap({
   aspect?: number;
 }) {
   const dense = w.data.length > 80;
-  // 좌표가 한 점에 몰려 있으면(BDG2는 site당 좌표 하나) 이름순 격자로 가상 배치한다
+  // 좌표가 한 점에 몰려 있으면 이름순 격자로 가상 배치한다 (2D 폴백용)
   const pos = virtualLayout(w.data);
   const tops = [...w.data]
     .filter((d) => d.level === 'alert')
@@ -370,7 +371,7 @@ export function CampusMap({
           const q = String(d.ask ?? `${d.name} 지난주 왜 많이 썼어?`);
           return (
             <g key={i} className="pt" onClick={onAsk ? () => onAsk(q, d) : undefined} style={{ cursor: onAsk ? 'pointer' : 'default' }}>
-              <title>{`${d.name} · ${fmt(d.value, 1)}${d.category ? ' · ' + d.category : ''}${d.meter ? ' · ' + d.meter : ''}`}</title>
+              <title>{`${d.name} · ${fmt(d.value, 1)}${d.category ? ' · ' + d.category : ''}`}</title>
               {(level === 'alert' || isSel) && (
                 <circle cx={x} cy={y} r={r + (dense ? 0.7 : 1)} fill="none" stroke={isSel ? '#172B4D' : color} strokeWidth={dense ? 0.22 : 0.3} />
               )}
@@ -454,7 +455,7 @@ export default function Widget({ w, onAsk }: { w: WidgetSpec; onAsk: (q: string)
       {body}
       {w.note && <div className="note">{w.note}</div>}
       {w.type === 'campus_map' && !`${w.note ?? ''}${w.title ?? ''}`.includes('가상') && (
-        <div className="note">핀 위치는 가상 배치입니다 (건물 좌표가 없는 데이터).</div>
+        <div className="note">핀 위치는 가상 배치입니다.</div>
       )}
     </div>
   );

@@ -379,12 +379,18 @@ ORDER BY excess_kwh DESC LIMIT {limit}"""
             {"label": f"최대 초과 {rows[0]['building']}", "value": rows[0]["excess_kwh"], "unit": "kWh",
              "delta_pct": rows[0]["excess_pct"], "sub": f"{rows[0]['meter']} · 예상 대비"}]})
         w.append({"type": "bar", "title": "예상보다 더 쓴 양 (이상일 합계)", "size": "md", "x": "label", "y": "excess_kwh", "unit": "kWh",
-                  "data": [{"label": f"{r['building']}·{r['meter']}", "excess_kwh": r["excess_kwh"]} for r in rows]})
+                  "data": _bar_rows(rows, str(s))})
         w.append({"type": "table", "title": "이상 목록", "size": "lg", "x": "building",
                   "y": ["building", "meter", "anomaly_days", "max_z", "excess_kwh", "excess_pct"], "data": rows})
     facts = {"site": site, "period": _fmt_period(s, e), "threshold_z": z, "count": len(rows), "rows": rows,
              "method": "기온(난방도·냉방도)·주말·휴일·방학으로 보정한 예상 사용량 대비 잔차 z>3"}
     return ToolResult(facts, w, [sql])
+
+
+def _bar_rows(rows: list, period: str) -> list:
+    """막대 행(api-contract v3): label=건물 이름(전기 외 미터만 덧붙임), code=건물 번호, month=기간 시작 달."""
+    return [{"label": r["building"] if r.get("meter") in (None, "전기") else f"{r['building']}·{r['meter']}",
+             "code": r.get("building_id"), "month": str(period)[:7], "excess_kwh": r["excess_kwh"]} for r in rows]
 
 
 def _rewidget(a: ToolResult, rows: list) -> ToolResult:
@@ -394,7 +400,7 @@ def _rewidget(a: ToolResult, rows: list) -> ToolResult:
             {"label": f"최대 초과 {rows[0]['building']}", "value": rows[0]["excess_kwh"], "unit": "kWh",
              "sub": f"{rows[0]['meter']} · 이상일 합계"}]},
          {"type": "bar", "title": "예상보다 더 쓴 양 (이상일 합계)", "size": "md", "x": "label", "y": "excess_kwh", "unit": "kWh",
-          "data": [{"label": f"{r['building']}·{r['meter']}", "excess_kwh": r["excess_kwh"]} for r in rows]}]
+          "data": _bar_rows(rows, a.facts.get("period", ""))}]
     return ToolResult(a.facts, w, a.sql)
 
 
@@ -648,7 +654,7 @@ WHERE b.site_id = '{site}'"""
         pct = _pct_vs_expected(r.act, r.exp)
         ex = pct if pct is not None else 0
         lvl = "alert" if z > 3 and ex >= 15 else "warn" if z > 2 and ex >= 5 else "normal"
-        data.append({"building_id": r.building_id, "name": r["name"], "x_pct": r.x_pct, "y_pct": r.y_pct,
+        data.append({"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "x_pct": r.x_pct, "y_pct": r.y_pct,
                      "value": _r(pct), "level": lvl if not pd.isna(r.max_z) else "normal", "cluster": r.cluster,
                      "meter": METER_KO.get(r.worst_meter, "") if isinstance(r.worst_meter, str) else ""})
     cnt = {k: sum(1 for d in data if d["level"] == k) for k in ("alert", "warn", "normal")}

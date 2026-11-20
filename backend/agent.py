@@ -114,7 +114,9 @@ def understand(state: State) -> State:
     plan = normalize_plan(plan, q, state.get("history"), state.get("site"))
     state["plan"] = plan
     state["intent"] = plan["intent"]
-    _t(state, "understand", src, q, f"intent={plan['intent']} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
+    bids = sorted({b for c in plan["calls"] for b in (c.get("args") or {}).get("building_ids") or []})
+    tgt = "".join(f" building={b}" for b in bids)  # 근거 패널이 '대상'으로 읽는다
+    _t(state, "understand", src, q, f"intent={plan['intent']}{tgt} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
     return state
 
 

@@ -1,7 +1,7 @@
 'use client';
 
 import type { AskResponse, WidgetSpec } from '@/lib/types';
-import Widget, { BarWidget, deltaTone, fmt, LineWidget } from './Widget';
+import Widget, { deltaTone, fmt, LineWidget } from './Widget';
 import { IconBookmark } from './Icons';
 
 export interface Entry {
@@ -81,17 +81,11 @@ function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
   const expected = kpi?.data.find((d) => String(d.label).startsWith('예상'));
   const cost = kpi?.data.find((d) => String(d.label).includes('비용') && d.value !== null && d.value !== undefined);
   const delta = typeof actual?.delta_pct === 'number' ? (actual.delta_pct as number) : null;
-  const meterBar = rest.find((w) => w.type === 'bar' && w.x === 'meter');
   const { body, basis } = splitBasis(res.answer || '');
   const facts: string[] = [];
   if (m) facts.push(`분석 기간 ${m[2]} ~ ${m[3]}`);
   if (main?.highlight && main.highlight.label === '이상 구간') facts.push(`이상 구간 ${main.highlight.from} ~ ${main.highlight.to}`);
-  if (meterBar)
-    facts.push(
-      '미터별 예상 대비 ' +
-        meterBar.data.map((d) => `${d.meter} ${Number(d.excess_pct) > 0 ? '+' : ''}${Number(d.excess_pct).toFixed(1)}%`).join(' · '),
-    );
-  if (expected) facts.push('예상 = 기온(난방도·냉방도)·주말·휴일·방학으로 보정한 사용량');
+  if (expected) facts.push('예상 = 기준 사용량 (mock: 앞뒤 달 평균)');
   return (
     <article className={`card investigate ${selected ? 'is-selected' : ''}`} onClick={onSelect}>
       <header className="card-head">
@@ -146,15 +140,9 @@ function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
           <p className="muted small">설비 데이터가 없어 원인은 후보로만 제시합니다.{basis ? ` 기준: ${basis}` : ''}</p>
         </div>
       </div>
-      {rest.filter((w) => w !== meterBar).length > 0 && (
+      {rest.length > 0 && (
         <div className="grid two">
-          {rest.filter((w) => w !== meterBar).map((w) => <Widget key={w.id} w={w} onAsk={onAsk} />)}
-          {meterBar && (
-            <div className="w sm bar">
-              <h3>{meterBar.title}</h3>
-              <BarWidget w={meterBar} />
-            </div>
-          )}
+          {rest.map((w) => <Widget key={w.id} w={w} onAsk={onAsk} />)}
         </div>
       )}
       <Followups res={res} onAsk={onAsk} onPin={onPin} />
