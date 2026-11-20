@@ -1,0 +1,90 @@
+{
+ "building": "",
+ "source": "도면 사진 → 비전 LLM 추출 (data_prep/floorplan_extract.py)",
+ "coords": "층 외곽선 상자 기준 비율 0~1 (x 오른쪽, y 아래쪽). 실제 m 축척은 없음",
+ "notes": [
+  "자동 추출 — overlay_<층>.png 로 사람이 확인한 뒤 쓴다",
+  "복도·계단·EV는 방으로 넣지 않았다",
+  "confidence < 0.4 인 방은 번호·경계가 불확실"
+ ],
+ "floors": [
+  {
+   "floor": 3,
+   "aspect": 2.15,
+   "rooms": [
+    {
+     "room_id": "3.01",
+     "floor": 3,
+     "name": "온실 (Tomatonuts)",
+     "use": "기타",
+     "x": 0.002,
+     "y": 0.004,
+     "w": 0.329,
+     "h": 0.428,
+     "in_timetable": false,
+     "confidence": 0.9
+    },
+    {
+     "room_id": "3.02",
+     "floor": 3,
+     "name": "온실 (MuGrow)",
+     "use": "기타",
+     "x": 0.334,
+     "y": 0.004,
+     "w": 0.329,
+     "h": 0.428,
+     "in_timetable": false,
+     "confidence": 0.9
+    },
+    {
+     "room_id": "3.03",
+     "floor": 3,
+     "name": "온실 (Agrifusion)",
+     "use": "기타",
+     "x": 0.665,
+     "y": 0.004,
+     "w": 0.333,
+     "h": 0.428,
+     "in_timetable": false,
+     "confidence": 0.9
+    },
+    {
+     "room_id": "3.06",
+     "floor": 3,
+     "name": "온실 (Reference)",
+     "use": "기타",
+     "x": 0.002,
+     "y": 0.563,
+     "w": 0.329,
+     "h": 0.428,
+     "in_timetable": false,
+     "confidence": 0.9
+    },
+    {
+     "room_id": "3.07",
+     "floor": 3,
+     "name": "온실 (IDEAS)",
+     "use": "기타",
+     "x": 0.334,
+     "y": 0.563,
+     "w": 0.329,
+     "h": 0.428,
+     "in_timetable": false,
+     "confidence": 0.9
+    },
+    {
+     "room_id": "3.08",
+     "floor": 3,
+     "name": "온실 (Trigger)",
+     "use": "기타",
+     "x": 0.665,
+     "y": 0.563,
+     "w": 0.333,
+     "h": 0.428,
+     "in_timetable": false,
+     "confidence": 0.9
+    }
+   ]
+  }
+ ]
+}
