@@ -56,7 +56,7 @@ def schema_doc() -> str:
         except Exception:  # noqa: BLE001
             _uses = ""
     doc = SCHEMA_DOC.replace("{dialect}", "Amazon Athena(Trino)" if config.QUERY_ENGINE == "athena" else "DuckDB")
-    return doc + (f"buildings.use 실제 값(이 중에서만 고른다, 부분 일치는 LIKE): {_uses}\n" if _uses else "")
+    return doc + (f"buildings.use 실제 값(단과대 구분. 이 값 그대로 use = '공대' 처럼 정확히 비교하고 LIKE를 쓰지 않는다): {_uses}\n" if _uses else "")
 
 
 class QueryError(Exception):
