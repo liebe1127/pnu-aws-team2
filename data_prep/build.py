@@ -65,7 +65,8 @@ def clean(long: pd.DataFrame, buildings: pd.DataFrame) -> tuple[pd.DataFrame, di
     long["value"] = g.value.transform(lambda s: s.interpolate(limit=3, limit_area="inside"))
     filled = raw_missing - int(long.value.isna().sum())
 
-    sqm = long.building_id.map(buildings.set_index("building_id").sqm).replace(0, np.nan)
+    sqm = long.building_id.map(buildings.set_index("building_id").sqm)
+    sqm = sqm.where(sqm > 0)  # 면적 미상·0 → 단위 검사 생략
     over = long.value / sqm > MAX_KWH_PER_SQM_H
     bad_share = over.groupby([long.building_id, long.meter]).mean()
     bad = bad_share[bad_share > BAD_UNIT_SHARE].index
@@ -140,6 +141,7 @@ FEATS = ["hdd", "cdd", "is_weekend", "is_holiday", "is_break"]
 HEATING = {"steam", "hotwater", "gas"}
 COOLING = {"chilledwater"}
 MIN_DAYS = 60  # 건물×미터 모델에 필요한 최소 측정일
+HAS_WEATHER = True  # main()에서 입력에 맞춰 바꾼다
 
 
 def fit_expected(d: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -153,11 +155,14 @@ def fit_expected(d: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
         # 단, 난방(증기·온수·가스)은 겨울에만, 냉방은 여름에만 쓰는 게 정상이라 '쓰는 계절' 날짜에서만 본다
         pos = g.loc[ok & (g.kwh > 0), "kwh"]
         typical = pos.quantile(0.9) if len(pos) else 0.0
-        season = ok & (g.hdd > 3) if meter in HEATING else ok & (g.cdd > 3) if meter in COOLING else ok
-        if season.sum() < 20:
-            season = ok
-        if (g.loc[season, "kwh"] < 0.02 * typical).mean() > 0.6:
-            continue
+        if meter in HEATING | COOLING and not HAS_WEATHER:
+            pass  # 기온이 없으면 '쓰는 계절'을 알 수 없어 계절 미터는 제거 판정을 하지 않는다
+        else:
+            season = ok & (g.hdd > 3) if meter in HEATING else ok & (g.cdd > 3) if meter in COOLING else ok
+            if season.sum() < 20:
+                season = ok
+            if (g.loc[season, "kwh"] < 0.02 * typical).mean() > 0.6:
+                continue
         X = g[FEATS].astype(float).values
         model = HuberRegressor(max_iter=500).fit(X[ok], g.loc[ok, "kwh"].values)
         g["expected_kwh"] = np.clip(model.predict(X), 0, None)
@@ -204,6 +209,12 @@ def profiles(long: pd.DataFrame, d: pd.DataFrame, coefs: pd.DataFrame, b: pd.Dat
     feat = feat.join(prof).replace([np.inf, -np.inf], np.nan).dropna()
 
     cols = ["weekend_ratio", "night_ratio", "cool_sens", "heat_sens"] + list(prof.columns)
+    if feat.empty:  # 전기 프로필이 하나도 없으면 묶음 없이 진행
+        feat["cluster_id"], feat["cluster"] = pd.Series(dtype=float), pd.Series(dtype=object)
+        out = b.drop(columns=["country"]).set_index("building_id").join(
+            feat[["weekend_ratio", "night_ratio", "cool_sens", "heat_sens", "cluster_id", "cluster"]], how="left")
+        out["elec_kwh_year"] = np.nan; out["kwh_per_sqm_year"] = np.nan; out["base_load_kw"] = np.nan
+        return out.reset_index(), prof.reset_index()
     Xs = StandardScaler().fit_transform(feat[cols].clip(feat[cols].quantile(0.01), feat[cols].quantile(0.99), axis=1))
     Xs[:, :4] *= 2.0  # 해석 가능한 요약 특징에 가중
     km = KMeans(n_clusters=min(4, len(feat)), n_init=20, random_state=7).fit(Xs)
@@ -211,7 +222,8 @@ def profiles(long: pd.DataFrame, d: pd.DataFrame, coefs: pd.DataFrame, b: pd.Dat
     feat["cluster"] = name_clusters(feat)
 
     out = b.drop(columns=["country"]).set_index("building_id").join(
-        feat[["weekend_ratio", "night_ratio", "cool_sens", "heat_sens", "cluster_id", "cluster"]], how="inner")
+        feat[["weekend_ratio", "night_ratio", "cool_sens", "heat_sens", "cluster_id", "cluster"]], how="left")
+    # 전기 프로필이 없는 건물(가스만 있음·전기 측정 부족)도 남긴다 — 패턴 묶음만 비어 있다
     last = d.date.max()
     annual = d[(d.meter == "electricity") & (d.date > last - pd.Timedelta(days=365))].groupby("building_id").kwh.sum()
     out["elec_kwh_year"] = annual  # 최근 1년 전기
@@ -282,6 +294,10 @@ def main() -> None:
 
     ds = adapters.load(args.input, None if args.use == "all" else args.use)
     cfg, b, long = ds.config, ds.buildings, ds.long
+    global HAS_WEATHER
+    HAS_WEATHER = bool(cfg.get("has_weather", True))
+    if long.empty:
+        raise SystemExit("미터 데이터가 없습니다 (buildings.csv의 building_id와 meters.csv가 맞는지 확인)")
     print(f"입력: {ds.source} · 건물 {len(b)} · 미터 {sorted(long.meter.unique())}")
     start, end = long.ts.min().floor("D"), long.ts.max().floor("D") + pd.Timedelta(hours=23)
     hours = pd.date_range(start, end, freq="h")
@@ -293,10 +309,11 @@ def main() -> None:
     d = daily(long, weather, cal)
     model, coefs = fit_expected(d)
     prof, shape = profiles(long, d, coefs, b, cal)
+    prof = prof[prof.building_id.isin(set(model.building_id))].reset_index(drop=True)
     pos = pin_layout(prof)
     prof["x_pct"] = prof.building_id.map(lambda i: pos[i][0])
     prof["y_pct"] = prof.building_id.map(lambda i: pos[i][1])
-    keep = set(prof.building_id)
+    keep = set(prof.building_id) & set(model.building_id)  # 모델이 하나라도 있는 건물
     long = long[long.building_id.isin(keep)]
     model = model[model.building_id.isin(keep)]
 
@@ -317,7 +334,7 @@ def main() -> None:
         "period": [start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")], "meters": meters,
         "unit_note": cfg.get("unit_note", "kWh(증기·냉수·온수·가스는 열량 환산값으로 가정). 단위가 다른 건물×미터는 제외"),
         "data_quality": {"rows": int(len(long)), "buildings": int(len(keep)), **quality},
-        "clusters": prof.cluster.value_counts().to_dict(),
+        "clusters": prof.cluster.dropna().value_counts().to_dict(),
     }
     (out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
     print(json.dumps({k: v for k, v in meta.items() if k != "sites"}, ensure_ascii=False, indent=2))

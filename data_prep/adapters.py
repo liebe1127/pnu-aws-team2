@@ -15,6 +15,7 @@ import json
 from dataclasses import dataclass, field
 from pathlib import Path
 
+import numpy as np
 import pandas as pd
 
 # 앱이 아는 미터 이름. 다른 이름도 그대로 통과하지만 화면에는 원래 이름으로 보인다.
@@ -40,6 +41,7 @@ COL_ALIASES = {
 }
 TZ_COUNTRY = {"Europe/London": "GB", "Europe/Dublin": "IE", "Asia/Seoul": "KR"}
 BDG2_METERS = ["electricity", "steam", "chilledwater", "hotwater", "gas"]
+KNOWN_METERS = BDG2_METERS
 DEFAULT_CONFIG = {
     "name": "에너지 데이터",
     "country": "US",
@@ -88,11 +90,38 @@ def load_config(folder: Path) -> dict:
 
 
 # ---------------- 1. 표준 CSV ----------------
+def _read(f: Path) -> pd.DataFrame:
+    """모든 열을 문자열로 읽는다('001' 같은 ID 보존). 숫자는 필요한 열만 변환."""
+    return pd.read_csv(f, dtype=str, keep_default_na=True)
+
+
+def _parse_ts(col: pd.Series, tz: str) -> pd.Series:
+    """시각 파싱. 형식이 섞여 있어도 행마다 읽는다. 시간대가 붙은 값(+09:00, Z)은 캠퍼스 현지 시각으로 바꿔 시간대를 떼고,
+    시간대 없는 값은 이미 현지 시각으로 본다."""
+    s = col.astype(str).str.strip()
+    aware = s.str.contains(r"(?:Z|[+-]\d{2}:?\d{2})$", regex=True)
+    out = pd.Series(pd.NaT, index=s.index, dtype="datetime64[ns]")
+    if (~aware).any():
+        out[~aware] = pd.to_datetime(s[~aware], format="mixed", errors="coerce")
+    if aware.any():
+        out[aware] = pd.to_datetime(s[aware], format="mixed", utc=True, errors="coerce").dt.tz_convert(tz).dt.tz_localize(None)
+    return out
+
+
 def load_standard(folder: Path) -> Dataset:
     cfg = load_config(folder)
-    b = _rename(pd.read_csv(folder / "buildings.csv"), list(COL_ALIASES), "buildings.csv")
+    tz = cfg.get("timezone", "Asia/Seoul")
+    b = _rename(_read(folder / "buildings.csv"), list(COL_ALIASES), "buildings.csv")
     _need(b, ["building_id", "site", "use", "sqm"], "buildings.csv")
-    b["building_id"] = b.building_id.astype(str)
+    b["building_id"] = b.building_id.astype(str).str.strip()
+    b["site"] = b.site.astype(str).str.strip()
+    b["sqm"] = pd.to_numeric(b.sqm, errors="coerce")
+    bad_sqm = ~(b.sqm > 0) | ~np.isfinite(b.sqm)
+    if bad_sqm.any():
+        print(f"경고: 연면적이 0·음수·빈 값인 건물 {int(bad_sqm.sum())}개 → 면적당 지표·단위 검사에서 제외 (예: {b.building_id[bad_sqm].tolist()[:3]})")
+        b.loc[bad_sqm, "sqm"] = np.nan
+    if b.building_id.duplicated().any():
+        raise ValueError(f"buildings.csv: building_id 중복 {b.building_id[b.building_id.duplicated()].tolist()[:5]}")
     if "name" not in b.columns:
         b["name"] = b.building_id
     if "country" not in b.columns:
@@ -103,14 +132,37 @@ def load_standard(folder: Path) -> Dataset:
         dup = b.name.duplicated(keep=False)
         b.loc[dup, "name"] = b.loc[dup, "name"] + "(" + b.loc[dup, "site_id"] + ")"
 
-    m = _rename(pd.read_csv(folder / "meters.csv"), ["building_id", "timestamp", "meter", "value"], "meters.csv")
+    m = _rename(_read(folder / "meters.csv"), ["building_id", "timestamp", "meter", "value"], "meters.csv")
     _need(m, ["building_id", "timestamp", "meter", "value"], "meters.csv")
-    m["building_id"] = m.building_id.astype(str)
+    m["building_id"] = m.building_id.astype(str).str.strip()
     m["meter"] = m.meter.astype(str).str.strip().map(lambda x: METER_ALIASES.get(x, METER_ALIASES.get(x.lower(), x.lower())))
-    m["ts"] = pd.to_datetime(m.timestamp).dt.floor("h")
+    unknown_m = sorted(set(m.meter) - set(KNOWN_METERS) - set(cfg.get("extra_meters", [])))
+    if unknown_m:
+        raise ValueError(f"meters.csv: 모르는 미터 이름 {unknown_m} — 전기·냉수·증기·온수·가스 중 하나로 쓰거나 "
+                         f"dataset.json의 extra_meters에 등록하세요")
+    m["raw_ts"] = _parse_ts(m.timestamp, tz)
     m["value"] = pd.to_numeric(m.value, errors="coerce")
-    # 같은 시간대에 여러 값(예: 15분 단위)이면 시간 합계
-    m = m.groupby(["building_id", "meter", "ts"], as_index=False).value.sum(min_count=1)
+    bad_ts = m.raw_ts.isna()
+    if bad_ts.any():
+        print(f"경고: 읽을 수 없는 시각 {int(bad_ts.sum())}행 건너뜀 (예: {m.timestamp[bad_ts].tolist()[:2]})")
+        m = m[~bad_ts]
+    dup = m.duplicated(["building_id", "meter", "raw_ts"])
+    if dup.any():
+        print(f"경고: 같은 건물·미터·시각 중복 {int(dup.sum())}행 → 첫 행만 사용")
+        m = m[~dup]
+    # 원래 측정 간격(예: 15분)을 알아내 시간마다 표본이 다 있을 때만 합계를 인정한다(빠진 표본을 0으로 보지 않음)
+    m = m.sort_values(["building_id", "meter", "raw_ts"])
+    step = m.groupby(["building_id", "meter"]).raw_ts.diff().dt.total_seconds()
+    per = step.groupby([m.building_id, m.meter]).transform("median").fillna(3600).clip(lower=60, upper=3600)
+    m["need"] = (3600 / per).round().astype(int)
+    m["ts"] = m.raw_ts.dt.floor("h")
+    h = m.groupby(["building_id", "meter", "ts"], as_index=False).agg(value=("value", lambda v: v.sum(min_count=1)),
+                                                                     n=("value", "count"), need=("need", "first"))
+    short = h.n < h.need
+    if short.any():
+        print(f"안내: 표본이 덜 찬 시간 {int(short.sum())}개는 결측으로 처리(보간 대상)")
+    h.loc[short, "value"] = np.nan
+    m = h[["building_id", "meter", "ts", "value"]]
     long = m.merge(b[["building_id", "site_id"]], on="building_id", how="inner")
     unknown = set(m.building_id) - set(b.building_id)
     if unknown:
@@ -118,14 +170,15 @@ def load_standard(folder: Path) -> Dataset:
 
     wf = folder / "weather.csv"
     if wf.exists():
-        w = _rename(pd.read_csv(wf), ["site", "timestamp", "air_temp"], "weather.csv")
+        w = _rename(_read(wf), ["site", "timestamp", "air_temp"], "weather.csv")
         _need(w, ["site", "timestamp", "air_temp"], "weather.csv")
-        w = pd.DataFrame({"site_id": w.site.astype(str), "ts": pd.to_datetime(w.timestamp).dt.floor("h"),
+        w = pd.DataFrame({"site_id": w.site.astype(str).str.strip(), "ts": _parse_ts(w.timestamp, tz).dt.floor("h"),
                           "air_temp": pd.to_numeric(w.air_temp, errors="coerce")})
         w = w.groupby(["site_id", "ts"], as_index=False).air_temp.mean()
     else:
         print("안내: weather.csv 없음 → 기온 보정 없이 주말·휴일·방학만으로 예상 사용량을 만든다")
         w = pd.DataFrame(columns=["site_id", "ts", "air_temp"])
+    cfg["has_weather"] = bool(len(w))
     return Dataset(b, long[["building_id", "site_id", "ts", "meter", "value"]], w, cfg, f"표준 CSV ({folder})")
 
 
@@ -168,6 +221,7 @@ def load_bdg2(folder: Path, use: str | None = "Education") -> Dataset:
     wr = pd.read_csv(_bdg2_path(folder, "weather"), usecols=["timestamp", "site_id", "airTemperature"], parse_dates=["timestamp"])
     w = wr.rename(columns={"timestamp": "ts", "airTemperature": "air_temp"})
     w = w[w.site_id.isin(set(b.site_id))].drop_duplicates(["site_id", "ts"])
+    cfg["has_weather"] = True
     return Dataset(b, long[["building_id", "site_id", "ts", "meter", "value"]], w, cfg, f"BDG2 ({folder})")
 
 
