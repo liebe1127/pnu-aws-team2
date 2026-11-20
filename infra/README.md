@@ -13,6 +13,16 @@ AWS 리소스 생성·배포는 B만 실행한다. 모든 스크립트는 저장
 | 4 | `./infra/03_iam.sh` | `team2-lambda-role` |
 | 5 | `./infra/04_lambda_create.sh` | Lambda + Function URL, `.function_url` 저장 |
 | 6 | `./infra/05_frontend_infra.sh` | CloudFront, `.cloudfront_url` 저장 |
+| 7 | `./infra/06_data_tables.sh` | Athena 테이블 5개 (빈 상태, D가 스키마 확인용) |
+
+## C의 데이터 올리기
+C가 `<폴더>/<테이블명>/*.parquet` 형태로 넘기면 B가 실행한다.
+- `./infra/06_data_tables.sh <폴더>`: 열 검사 → S3 업로드 → 테이블 생성 → 행 수 출력
+- 재전처리로 파일이 바뀌었으면 `--replace` (S3의 옛 파일 삭제), 열이 바뀌었으면 `--recreate`
+- 열 정의는 `infra/athena/<테이블>.sql`. `data-schema.md`가 바뀌면 같이 고친다
+- 열 검사(`check_parquet.py`)는 pyarrow가 있어야 한다: `PYTHON=<pyarrow 있는 python> ./infra/06_data_tables.sh <폴더>`
+- C에게 전달: 실수 열은 float64, `cluster_id`는 int64, 날짜는 date, 시간은
+  `to_parquet(..., coerce_timestamps="ms", allow_truncated_timestamps=True)` 로 저장
 
 ## 반복 배포
 - 백엔드: `./infra/deploy_backend.sh`
@@ -26,3 +36,9 @@ AWS 리소스 생성·배포는 B만 실행한다. 모든 스크립트는 저장
 - D: `.model_id`, Lambda 환경변수 `MODEL_ID`·`ATHENA_DB`·`ATHENA_WG`·`AS_OF_DATE`.
   `backend/agent.py` 에 `ask(question, user_id) -> {"answer","widgets","trace"}` 구현.
   의존성은 `backend/requirements.txt` (boto3는 Lambda에 기본 포함이라 넣지 않기)
+- D: 대시보드 tool은 `backend/tools/dashboard.py` 의 `save_dashboard`, `list_dashboards`, `open_dashboard`.
+  `agent(question, invocation_state={"user_id", "question", "widgets": []})` 로 부르고, 응답 widgets는 그 리스트
+
+## 끝나고 정리
+- `./infra/99_cleanup.sh`: 지울 목록만 출력
+- `./infra/99_cleanup.sh --delete`: 실제 삭제 (`team2 삭제` 입력 필요, 되돌릴 수 없음). CloudFront 때문에 15분쯤 걸린다
