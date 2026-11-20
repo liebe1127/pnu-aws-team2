@@ -721,6 +721,43 @@ body { background: var(--hud-bg); color: var(--hud-text); }
 .campus-pane .cmp-badge { position: absolute; left: 0; top: 0; min-width: 22px; height: 15px; padding: 0 4px; display: inline-grid; place-items: center; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 3px; font-size: 10px; font-variant-numeric: tabular-nums; opacity: 0.85; }
 .campus-pane .cmp-badge.me { min-width: 30px; height: 20px; font-size: 12px; font-weight: 700; color: #c2410c; border-color: #c2410c; opacity: 1; }
 .campus-pane .cmp-tip { position: absolute; left: 0; top: 0; display: none; padding: 8px 10px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-in); font-size: 12px; line-height: 1.5; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); z-index: 3; }
+/* 지도 안 IT관 3D 자세히 보기 */
+.campus-pane .cmp-detail-open { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); z-index: 6; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 9px 18px; border: 1px solid var(--hud-accent); border-radius: 999px; background: color-mix(in srgb, var(--hud-panel-solid) 88%, transparent); color: var(--hud-text); font: inherit; font-size: 14px; font-weight: 600; cursor: pointer; }
+.campus-pane .cmp-detail-open small { font-size: 11px; font-weight: 400; color: var(--hud-sub, var(--muted)); }
+.campus-pane .cmp-detail-open:hover { background: color-mix(in srgb, var(--hud-accent) 18%, var(--hud-panel-solid)); }
+.campus-pane .cmp-detail { position: absolute; left: 12px; top: 12px; z-index: 6; width: min(300px, calc(100% - 24px)); max-height: calc(100% - 24px); overflow-y: auto; padding: 12px; border: 1px solid var(--line); border-radius: var(--r-in); background: color-mix(in srgb, var(--hud-panel-solid) 92%, transparent); color: var(--hud-text); font-size: 13px; display: flex; flex-direction: column; gap: 10px; }
+.campus-pane.bare .cmp-detail { top: 66px; max-height: calc(100% - 80px); }
+.cmp-detail header { display: flex; align-items: center; gap: 8px; }
+.cmp-detail header b { font-size: 15px; }
+.cmp-detail header small { font-size: 10px; padding: 2px 7px; border-radius: 999px; background: color-mix(in srgb, var(--hud-text) 10%, transparent); }
+.cmp-detail button { font: inherit; color: inherit; cursor: pointer; }
+.cmp-detail .cmp-back { margin-left: auto; padding: 4px 10px; border: 1px solid var(--line); border-radius: 999px; background: transparent; font-size: 12px; }
+.cmp-detail .cmp-back:hover { border-color: var(--hud-accent); }
+.cmp-d-msg, .cmp-d-note { margin: 0; font-size: 12px; color: var(--hud-sub, var(--muted)); line-height: 1.5; }
+.cmp-d-time { display: flex; flex-direction: column; gap: 4px; font-variant-numeric: tabular-nums; }
+.cmp-d-time input { width: 100%; accent-color: var(--hud-accent); }
+.cmp-d-floors { display: flex; flex-wrap: wrap; gap: 4px; }
+.cmp-d-floors button { min-width: 34px; padding: 3px 6px; border: 1px solid var(--line); border-radius: 6px; background: transparent; font-size: 12px; }
+.cmp-d-floors button.on { border-color: var(--hud-accent); color: var(--hud-accent); }
+.cmp-d-check { display: flex; align-items: center; gap: 6px; font-size: 12px; }
+.cmp-d-room { display: flex; flex-direction: column; gap: 6px; padding-top: 10px; border-top: 1px solid var(--line); }
+.cmp-d-room-h { display: flex; justify-content: space-between; align-items: center; }
+.cmp-d-room-h button { border: 0; background: none; font-size: 16px; }
+.cmp-d-room > small { color: var(--hud-sub, var(--muted)); font-size: 11px; }
+.cmp-d-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
+.cmp-d-tiles > div { padding: 6px 8px; border-radius: 8px; background: color-mix(in srgb, var(--hud-text) 6%, transparent); }
+.cmp-d-tiles small { display: block; font-size: 10px; color: var(--hud-sub, var(--muted)); }
+.cmp-d-tiles b { font-size: 14px; font-variant-numeric: tabular-nums; }
+/* 방 라벨(Building3D Labels, /itgwan과 같은 모양) */
+.campus-pane .itg-tag.hud-target { position: relative; width: 0; height: 0; }
+.campus-pane .hud-target .cross { position: absolute; left: -7px; top: -7px; width: 14px; height: 14px; }
+.campus-pane .hud-target .cross::before, .campus-pane .hud-target .cross::after { content: ''; position: absolute; background: var(--hud-accent); }
+.campus-pane .hud-target .cross::before { left: 6px; width: 1px; height: 14px; }
+.campus-pane .hud-target .cross::after { top: 6px; width: 14px; height: 1px; }
+.campus-pane .hud-target .leader { position: absolute; left: 3px; top: -3px; width: 26px; height: 1px; background: var(--hud-accent); transform-origin: 0 0; transform: rotate(-45deg); }
+.campus-pane .hud-target span { position: absolute; left: 21px; bottom: 21px; padding: 4px 8px; white-space: nowrap; border-bottom: 1px solid var(--hud-accent); color: var(--hud-text); font-size: 13px; background: var(--hud-panel-solid); }
+.campus-pane .hud-target.alert .cross::before, .campus-pane .hud-target.alert .cross::after, .campus-pane .hud-target.alert .leader { background: var(--hud-alert); }
+.campus-pane .hud-target.alert span { border-color: var(--hud-alert); }
 .campus-pane .cmp-tip b { display: block; }
 .campus-pane .cmp-tip span { color: var(--muted); }
 @media (min-width: 761px) and (max-width: 1280px) {

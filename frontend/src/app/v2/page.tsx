@@ -61,6 +61,7 @@ export default function V2Page() {
   const [brief, setBrief] = useState<AskResponse | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
+  const [detail, setDetail] = useState(false); // 지도 안 IT관 3D 자세히 보기(다른 패널을 숨긴다)
   const [busy, setBusy] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [tab, setTab] = useState<'summary' | 'chart' | 'history'>('summary');
@@ -182,9 +183,9 @@ export default function V2Page() {
   };
 
   return (
-    <div className={`v2 ${mode}`} data-accent={accent}>
+    <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
       <div className="v2-map">
-        <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name) => pick(name)} bare />
+        <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name) => pick(name)} bare onDetail={setDetail} />
       </div>
       <div className="v2-shade" aria-hidden="true" />
 

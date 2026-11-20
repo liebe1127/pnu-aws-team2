@@ -1,9 +1,9 @@
 'use client';
 // 첫 화면 왼쪽 창: 부산대 캠퍼스 3D 지도(IT관 포함). 건물 = 예상 대비 사용량 색(초록→노랑→빨강), 클릭 = 오른쪽에 그 건물 분석.
 // 조작: 드래그 회전 · 휠 확대/축소 · 오른쪽 드래그 이동 + 버튼(전체 화면, 확대, 축소, 왼쪽/오른쪽 회전, 처음 위치).
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { CameraControls } from '@react-three/drei';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import Campus, { campusFrame, campusToWorld, type CampusBuilding, type CampusFile, type CampusStatus } from '@/itgwan/Campus';
 import { useScene } from '@/itgwan/sceneTheme';
@@ -12,6 +12,17 @@ import { loadFloors, loadRoomUsage, mockUsage, type Floor, type Usage } from '@/
 import { maxRoomKw } from '@/itgwan/analysis';
 import { skyAt } from '@/itgwan/sky';
 import { HEAT_GRADIENT, PCT_RANGE, pctColor } from '@/lib/campus-status';
+import { alertAt, DETAIL_CODES, DetailHud, useDetailData } from './ItgwanDetail';
+
+// IT관 내부(층·방)는 "3D 자세히 보기"를 열 때만 불러온다
+const Interior = lazy(() => import('@/itgwan/Building3D').then((m) => ({ default: m.Interior })));
+const NO_SET = new Set<string>();
+
+/** 불투명도 ref를 목표값으로 부드럽게 옮긴다(자세히 보기: 다른 건물·IT관 외관이 서서히 사라짐) */
+function Fader({ pairs }: { pairs: [React.MutableRefObject<number>, React.MutableRefObject<number>][] }) {
+  useFrame((_, dt) => { for (const [v, want] of pairs) v.current += (want.current - v.current) * Math.min(1, dt * 3); });
+  return null;
+}
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
@@ -51,10 +62,12 @@ function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefO
   return <CameraControls ref={ref} makeDefault smoothTime={0.6} minPolarAngle={0.05} maxPolarAngle={Math.PI / 2.3} minDistance={4} maxDistance={400} />;
 }
 
-export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false }: {
+export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false, onDetail }: {
   rows: MapRow[]; dataCodes: Set<string>; selected: string | null; onPick: (name: string, code: string) => void;
   /** true = 머리글·범례 없이 지도와 조작 버튼만(화면 전체 배경으로 쓸 때, /v2) */
   bare?: boolean;
+  /** 주면 방 데이터가 있는 건물(IT관)을 골랐을 때 "3D 자세히 보기" 버튼이 생긴다. 열고 닫을 때 알림 */
+  onDetail?: (on: boolean) => void;
 }) {
   const pal = useScene();
   const [campus, setCampus] = useState<CampusFile | null>(null);
@@ -63,6 +76,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   const wrap = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const visible = useRef(1);
+  const visibleTo = useRef(1);
   const ctl = useRef<CameraControls | null>(null);
 
   // IT관(102) 자리에는 실제 IT관 3D 모델(창마다 그 시각 사용량 색). 데이터 = /twin 대표 주(배포 설정)의 월요일 14시
@@ -75,6 +89,15 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     })().catch(() => setItg(null));
   }, []);
   const itgFade = useRef(1);
+  const itgFadeTo = useRef(1);
+  // 3D 자세히 보기(IT관): 다른 건물은 사라지고 층·방이 나타난다
+  const [detail, setDetail] = useState(false);
+  const detailData = useDetailData(detail, itg?.floors ?? null);
+  const [hour, setHour] = useState(14);
+  const [exploded, setExploded] = useState(false);
+  const [dFloor, setDFloor] = useState<number | null>(null);
+  const [dRoom, setDRoom] = useState<string | null>(null);
+  useEffect(() => { if (detailData) setHour(detailData.hour0); }, [detailData]);
   // 건물 높이 = 부산대 데이터의 지상 층수(public/itgwan/campus-floors.json). 지도 파일(OSM)에는 층수가 거의 없다
   const [floors, setFloors] = useState<Record<string, number> | null>(null);
   useEffect(() => {
@@ -126,11 +149,11 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     const cy = b.poly.reduce((a, p) => a + p[1], 0) / b.poly.length;
     if (b.code === '102') {
       // IT관: /itgwan 외관 첫 구도처럼 가까운 3/4 시점(층·창 색이 보이게). 앞을 가리는 주변 건물은 반투명
-      visible.current = 0.5;
+      visibleTo.current = 0.5;
       void c.setLookAt(17, 9, 13, 1.4, 3.2, -0.6, true); // 정문(동남) 쪽에서
       return;
     }
-    visible.current = 1;
+    visibleTo.current = 1;
     const t = campusToWorld(cx, cy, 0);
     const h = ((b.code && floors?.[b.code]) || b.levels || 4) * 0.62; // 건물 높이(층 × 층 높이)
     void c.setLookAt(t.x + 14, h + 18, t.z + 20, t.x, h / 2, t.z, true);
@@ -141,12 +164,25 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     onPick(String(byCode.get(b.code)?.name ?? b.name), b.code);
   };
 
+  const openDetail = () => {
+    setDetail(true); setDFloor(null); setDRoom(null); setExploded(false);
+    visibleTo.current = 0; itgFadeTo.current = 0; // 카메라는 Interior가 건물 전체 구도로 옮긴다
+    onDetail?.(true);
+  };
+  // back = IT관 가까운 구도로 돌아간다(처음 위치 버튼이면 false: reset이 카메라를 옮긴다)
+  const exitDetail = (back = true) => {
+    setDetail(false); setDRoom(null); setDFloor(null);
+    itgFadeTo.current = 1; visibleTo.current = 0.5;
+    onDetail?.(false);
+    if (back) void ctl.current?.setLookAt(17, 9, 13, 1.4, 3.2, -0.6, true);
+  };
   const dolly = (k: number) => { const c = ctl.current; if (c) void c.dolly(c.distance * k, true); };
   const rotate = (deg: number) => { void ctl.current?.rotate((deg * Math.PI) / 180, 0, true); };
   const reset = () => {
     const c = ctl.current as (CameraControls & { _home?: { pos: THREE.Vector3; tgt: THREE.Vector3 } }) | null;
     const v = c?._home;
-    visible.current = 1;
+    if (detail) exitDetail(false);
+    visibleTo.current = 1;
     if (c && v) void c.setLookAt(v.pos.x, v.pos.y, v.pos.z, v.tgt.x, v.tgt.y, v.tgt.z, true);
   };
   const toggleFull = () => {
@@ -172,18 +208,38 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
           <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf={!itg} colorOf={colorOf} floorsOf={floorsOf} />
           {itg && (
             // IT관 모델 클릭 = IT관(102) 건물 클릭(확대 + 오른쪽 분석). 창(호실) 선택은 하지 않는다
-            <group onClick={(e) => { e.stopPropagation(); const me = campus.buildings.find((b) => b.code === '102'); if (me) pick(me); }}
-              onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }} onPointerOut={() => { document.body.style.cursor = ''; }}>
+            <group onClick={(e) => { if (detail) return; e.stopPropagation(); const me = campus.buildings.find((b) => b.code === '102'); if (me) pick(me); }}
+              onPointerOver={(e) => { if (detail) return; e.stopPropagation(); document.body.style.cursor = 'pointer'; }} onPointerOut={() => { if (!detail) document.body.style.cursor = ''; }}>
               <Exterior floors={itg.floors} usage={itg.usage} hour={14} norm={itg.norm} alertRooms={new Set()} sky={skyAt(14)}
                 fade={itgFade} onPickRoom={() => {}} canPick={() => false} mode={pal.mode} />
             </group>
           )}
+          {detail && itg && (
+            <Suspense fallback={null}>
+              <Interior floors={itg.floors} usage={detailData?.usage ?? itg.usage} hour={detailData ? hour : 14} norm={detailData ? maxRoomKw(detailData.usage) : itg.norm}
+                exploded={exploded} shadows={false} bloom={false} selectedFloor={dFloor} selectedRoom={dRoom}
+                alertRooms={detailData?.anomaly ? new Set([detailData.anomaly.room_id]) : NO_SET}
+                activeAlerts={detailData && alertAt(detailData.anomaly, detailData.usage, hour) ? new Set([detailData.anomaly!.room_id]) : NO_SET}
+                labels={[...(detailData?.anomaly ? [{ room: detailData.anomaly.room_id, text: `${detailData.anomaly.room_id} ${detailData.anomaly.name}` }] : []),
+                  ...(dRoom && dRoom !== detailData?.anomaly?.room_id ? [{ room: dRoom, text: dRoom }] : [])]}
+                focus={{ kind: 'building' }} mode="interior" pal={pal} fade={itgFade}
+                onPickRoom={(id) => { setDRoom(id); const f = itg.floors.find((fl) => fl.rooms.some((r) => r.id === id)); if (f) setDFloor(f.level); }} />
+            </Suspense>
+          )}
+          <Fader pairs={[[visible, visibleTo], [itgFade, itgFadeTo]]} />
           <Rig campus={campus} api={ctl} bare={bare} />
         </Canvas>
       ) : (
         <div className="campus-pane-msg" role="status">{failed ? '캠퍼스 지도를 불러오지 못했습니다.' : '캠퍼스 지도를 불러오는 중…'}</div>
       )}
       <div className="cmp-overlay" ref={overlay}><div className="cmp-tip" /></div>
+      {onDetail && !detail && itg && DETAIL_CODES.has(selCode) && (
+        <button className="cmp-detail-open" onClick={openDetail}>IT관 3D 자세히 보기<small>층·방별 사용량</small></button>
+      )}
+      {detail && itg && (
+        <DetailHud floors={itg.floors} data={detailData} hour={hour} setHour={setHour} exploded={exploded} setExploded={setExploded}
+          floor={dFloor} setFloor={setDFloor} room={dRoom} setRoom={setDRoom} onExit={() => exitDetail()} />
+      )}
       {!bare && <div className="campus-legend" aria-label="색 기준: 예상 대비 사용량">
         <span>{PCT_RANGE[0]}%</span><i style={{ background: HEAT_GRADIENT }} /><span>+{PCT_RANGE[1]}%</span>
         <em>회색 = 데이터 없음</em>
