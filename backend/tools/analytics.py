@@ -95,16 +95,20 @@ def resolve_buildings(text: str | list | None, site: str | None = None) -> list[
         text = re.sub(rf"(?<![A-Za-z]){x}\s*(캠퍼스|site|사이트)", " ", text, flags=re.I)
     if site and "site" in b.columns:
         b = pd.concat([b[b.site == site], b[b.site != site]])
-    found = []
+    spans = []  # (시작, 끝, building_id): 이름·ID가 나온 모든 자리
     low = text.lower()
     for _, r in b.iterrows():
-        for key in (r.building_id.lower(), r["name"].lower()):
-            m = re.search(rf"(?<![a-z]){re.escape(key)}(?![a-z])", low)
-            if m:
-                found.append((m.start(), r.building_id))
-                break
+        for key in {r.building_id.lower(), r["name"].lower()}:
+            spans += [(m.start(), m.end(), r.building_id)
+                      for m in re.finditer(rf"(?<![a-z]){re.escape(key)}(?![a-z])", low)]
+    # 다른 건물 이름 안에 들어 있는 자리는 뺀다('제2법학관' 속 '법학관', '경암체육관 교수연구동' 속 '경암체육관')
+    kept = [s for s in spans if not any(o[2] != s[2] and o[0] <= s[0] and s[1] <= o[1] and o[1] - o[0] > s[1] - s[0]
+                                       for o in spans)]
+    found = {}
+    for st, _, bid in kept:
+        found[bid] = min(st, found.get(bid, st))
     out, seen = [], set()
-    for _, bid in sorted(found, key=lambda x: x[0]):
+    for bid, _ in sorted(found.items(), key=lambda x: x[1]):
         nm = bid.split("_")[-1].lower()
         if nm not in seen:
             seen.add(nm)
@@ -795,13 +799,16 @@ ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
                 "anomaly_ranges": ex.facts.get("anomaly_ranges"),
                 "pct_basis": f"분석 기간 전체, {config.ADJ} 보정 예상 대비 (직전 4주 대비로도 급증한 것만)",
                 "cause": [c_["type"] for c_ in ex.facts.get("cause_candidates", [])]} for r, ex in picked]
-    w = [dict(x) for x in a.widgets[:1]] + c.widgets + [dict(x) for x in a.widgets[1:2]]
+    w = [dict(x) for x in a.widgets[:1]] + [dict(x) for x in c.widgets] + [dict(x) for x in a.widgets[1:2]]
     # 후속 질문에 붙일 기간 말(지난주가 아니면 그 기간을 그대로 조사하게)
     hint = "" if win.get("period_name") == "last_week" else ("최근 30일" if win.get("period_name") == "last_30d"
                                                              else f"{int(win['start'][5:7])}월")
     for x in w:  # 화면이 후보를 누르면 그대로 물을 질문(기간 포함) — 화면마다 질문을 만들다 기간을 빠뜨리지 않게
         if x.get("y") == "excess_kwh":
             x["data"] = [{**d, "q": f"{d['label']}{' ' + hint if hint else ''} 왜 많이 썼어?"} for d in x["data"]]
+        elif x.get("type") == "campus_map":  # 지도에서 주의로 칠한 건물을 누르면 칠한 기간으로 조사(기간이 없으면 지난주로 조사됨)
+            x["data"] = [{**d, "q": f"{d['name']}{' ' + hint if hint else ''} 왜 많이 썼어?"} if d.get("level") in ("warn", "alert") else d
+                         for d in x["data"]]
     return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "count": len(details), "top3": details,
                        "rule": f"예상 대비 5% 이상 + 직전 4주 대비 {SUDDEN_PCT}% 이상 급증", "campus_counts": c.facts["counts"]},
                       w, a.sql + c.sql)

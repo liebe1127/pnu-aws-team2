@@ -83,3 +83,32 @@ def test_similar_scope_text():
     bid = A.buildings().building_id.iloc[0]
     f = A.similar([bid], start="2026-05-01", end="2026-05-31").facts
     assert "error" in f or (f["peer_scope"] == "장전캠퍼스" and "15개" not in f["peer_scope"])
+def test_briefing_map_rows_carry_period_question():
+    # 지도에서 주의로 칠한 건물을 누르면 칠한 기간으로 묻는다(기간 없이 물으면 지난주로 조사돼 이상이 안 보인다)
+    r = A.briefing()
+    hint = r.facts["period_hint"]
+    cm = next(w for w in r.widgets if w["type"] == "campus_map")
+    marked = [d for d in cm["data"] if d["level"] in ("warn", "alert")]
+    assert marked and all(d["q"] == f"{d['name']}{' ' + hint if hint else ''} 왜 많이 썼어?" for d in marked)
+    assert all("q" not in d for d in cm["data"] if d["level"] == "normal")
+@pytest.mark.parametrize("q,bid,start", [
+    ("제2공학관(재료관) 5월 왜 많이 썼어?", "405", "2026-05-01"),
+    ("제2법학관 왜 많이 썼어?", "608", None),  # '법학관'(609)이 이름에 들어 있어도 정확한 건물
+    ("법학관 왜 많이 썼어?", "609", None),
+    ("405 전기 왜 많이 썼어?", "405", None),
+])
+def test_fast_plan_building_why(q, bid, start):
+    p = agent.fast_plan(q, [], None)
+    assert p and p["intent"] == "explain" and p["calls"][0]["args"]["building_ids"] == [bid]
+    assert p["calls"][0]["args"].get("start") == start
+@pytest.mark.parametrize("q", ["공대 왜 많이 썼어?", "제2공학관(재료관) 5월이랑 6월 왜 많이 썼어?"])
+def test_fast_plan_building_why_leaves_rest_to_llm(q):
+    assert agent.fast_plan(q, [], None) is None
+@pytest.mark.parametrize("q,ids", [
+    ("제2법학관 비교해 줘", ["608"]),  # 이름 속 '법학관'(609)은 따로 잡지 않는다
+    ("경암체육관 교수연구동 왜 많이 썼어?", ["705"]),
+    ("제2법학관이랑 법학관 비교", ["608", "609"]),  # 따로 쓴 '법학관'은 잡는다
+    ("효원산학협동관 산학협동관", ["506", "508"]),
+])
+def test_resolve_buildings_prefers_longer_name(q, ids):
+    assert A.resolve_buildings(q) == ids

@@ -173,6 +173,20 @@ def fast_plan(q: str, history: list | None, site: str | None) -> dict | None:
         return None
     if re.fullmatch(r"it관\s*(?:어느\s*방이?\s*이상해|이상한\s*방(?:\s*보여줘)?)\??", text):
         return {"intent": "twin_overview", "calls": [{"tool": "twin_overview", "args": {}}], "assumption": None}
+    # 캠퍼스 지도·브리핑 클릭 질문: "<건물 이름 그대로>[ 5월|최근 30일|지난주…] [전기 ]왜 많이 썼어?"
+    why = re.fullmatch(r"(?P<name>.+?)\s*(?:(?:[1-9]|1[0-2])월|최근\s*30\s*일|지난\s*주|이번\s*주|지난\s*달|이번\s*달)?"
+                       r"\s*(?:전기\s*)?왜\s*많이\s*썼어\??", text)
+    if why:
+        b = A.buildings()
+        nm = why.group("name").strip()
+        hit = b[(b["name"].str.lower() == nm) | (b["building_id"].str.lower() == nm)]
+        if len(hit) != 1:  # 이름이 정확히 하나와 같을 때만(별칭·여러 건물은 LLM)
+            return None
+        plan = rule_understand(q, None, site)
+        if plan["intent"] != "explain" or len(plan["calls"]) != 1:
+            return None
+        plan["calls"][0]["args"]["building_ids"] = [str(hit.iloc[0]["building_id"])]  # '법학관'⊂'제2법학관' 같은 포함 이름 방지
+        return plan
     ranking = re.fullmatch(
         r"(?P<period>지난\s*주|이번\s*주|지난\s*달|이번\s*달|오늘|어제)\s*"
         r"(?:전기\s*)?(?:사용량\s*)?(?:top\s*(?P<n>[1-9]|[12][0-9]|30)|상위\s*(?P<count>[1-9]|[12][0-9]|30)개)"

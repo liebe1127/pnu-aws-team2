@@ -204,13 +204,17 @@ export default function DashboardPage() {
   const urlQ = useMemo(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('q')?.trim() ?? ''), []);
   const urlQDone = useRef(false);
   useEffect(() => {
-    if (!urlQ || urlQDone.current || !(brief || briefError)) return;
-    urlQDone.current = true;
-    window.history.replaceState(null, '', window.location.pathname);
-    const t = setTimeout(() => runAsk(urlQ), 0);
+    // 다른 조사가 돌고 있으면 끝날 때까지 기다린다(그때 부르면 runAsk가 거절해 질문이 사라진다)
+    if (!urlQ || urlQDone.current || !(brief || briefError) || busy) return;
+    const t = setTimeout(() => {
+      if (busyRef.current) return; // 다음 busy 변화 때 다시 시도
+      urlQDone.current = true;
+      window.history.replaceState(null, '', window.location.pathname);
+      void runAsk(urlQ);
+    }, 0);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [brief, briefError]);
+  }, [brief, briefError, busy]);
 
   // 브리핑이 오면 1순위 후보를 바로 조사
   useEffect(() => {
