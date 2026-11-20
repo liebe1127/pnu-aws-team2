@@ -4,7 +4,7 @@
 2팀 에너지 AI Agent 대시보드를 AWS 서울 리전(ap-northeast-2)에 올리고, 팀원(A·C·D)이 만든 코드와 데이터를
 B가 반복 가능하게 배포하기 위한 인프라 요구사항이다. 기준 문서는 `.kiro/steering/`(tech, api-contract, data-schema)이며,
 2026-11-20 main에 병합된 프로토타입(PR #3: LangGraph + Next.js + Athena 테이블)을 반영한다.
-범위는 대회 과제 02의 1~6번(BDG2 캠퍼스)이다. 부산·상권 데이터는 2026-11-20 결정으로 제외했다.
+범위는 대회 과제 02의 1~6번(BDG2 캠퍼스)이 중심이고, 부산대 정문 상권(`bs_*`)은 별도 탭의 2층으로 유지한다(2026-11-20 결정).
 
 공통 제약
 - 모든 리소스는 ap-northeast-2, 이름은 `team2-` prefix

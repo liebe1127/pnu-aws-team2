@@ -28,7 +28,7 @@
 - [x] 2.3 Athena 테이블 업로드: `PYTHON=<pyarrow python> ./infra/06_data_tables.sh data/athena --replace --recreate`
   - 확인: 모두 행 수 > 0, 열 검사 통과
   - _Requirements: 3.1–3.5_
-- [ ] 2.3a 부산·상권 제외: `bs_*` 코드·정의·데이터 삭제(완료), Athena `bs_*` 테이블 5개와 S3 `data/bs_*/` 삭제 — 삭제라 실행 전 확인
+- [x] 2.3a 부산·상권(`bs_*` 5개): 유지 결정(2026-11-20). 삭제하지 않는다
   - _Requirements: 3.1–3.5_
 - [ ] 2.4 옛 테이블 5개(`team2_energy`, `team2_energy_daily`, `team2_daily_model`, `team2_building_profile`, `team2_idu_status`) DROP — 삭제라 실행 전 확인
 - [ ] 2.5 Lambda 환경변수 정리: 쓰지 않는 `AS_OF_DATE`를 빼거나 `TEAM2_TODAY`로 바꿀지 팀과 결정 (기준일 2017-12-15 vs meta.json 2017-12-18)

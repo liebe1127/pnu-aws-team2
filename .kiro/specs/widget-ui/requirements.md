@@ -3,7 +3,7 @@
 ## Introduction
 캠퍼스 시설관리자가 자연어로 질문하면 에이전트 응답(`answer`, `widgets`, `trace`)을 받아
 위젯을 자동 배치해 보여 주는 웹 화면이다. 범위는 대회 과제 02의 1~6번(BDG2 캠퍼스)이며,
-부산·상권 기능과 층 평면도(floorplan)는 2026-11-20 결정으로 제외한다.
+층 평면도(floorplan)는 제외한다. 부산대 정문 상권(2층)은 별도 탭으로 유지한다(2026-11-20 결정).
 
 기준 문서: `.kiro/steering/api-contract.md`(v2), `product.md`, `tech.md`.
 현재 코드: `frontend/` (2026-11-20 PR #3으로 main에 들어온 Next.js 프로토타입).

@@ -32,7 +32,7 @@
 
 ## Athena 테이블 (main 기준, PR #3)
 BDG2 Bull 캠퍼스 5개: `buildings`, `energy_daily`, `energy_hourly`, `load_shape`, `model_coefs`
-(부산·상권 `bs_*` 5개는 2026-11-20 범위에서 제외 → 코드·정의·데이터 삭제)
+(부산·상권 `bs_*` 5개는 2층으로 유지, 2026-11-20 결정)
 - 데이터는 `data/athena/<표>/part-0.parquet`(약 20MB, git에 포함). 다시 만들 때: `python data_prep/export_athena.py`
 - 처음 만든 `team2_energy` 등 5개 테이블은 더 이상 쓰지 않는다(빈 테이블, 정리 대상).
 
