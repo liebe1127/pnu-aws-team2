@@ -1,5 +1,5 @@
 'use client';
-// 첫 화면 왼쪽 창: 부산대 캠퍼스 3D 지도(IT관 포함). 건물 = 예상 대비 사용량 색(초록→노랑→빨강), 클릭 = 오른쪽에 그 건물 분석.
+// 첫 화면 왼쪽 창: 부산대 캠퍼스 3D 지도(IT관 포함). 건물 = 예상 대비 사용량 색(초록→노랑→빨강), 클릭 = 그 건물 간략 카드(대시보드가 그림).
 // 조작: 드래그 회전 · 휠 확대/축소 · 오른쪽 드래그 이동 + 버튼(전체 화면, 확대, 축소, 왼쪽/오른쪽 회전, 처음 위치).
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { CameraControls } from '@react-three/drei';
@@ -99,7 +99,9 @@ function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefO
 }
 
 export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false }: {
-  rows: MapRow[]; dataCodes: Set<string>; selected: string | null; onPick: (name: string, code: string) => void;
+  rows: MapRow[]; dataCodes: Set<string>; selected: string | null;
+  /** 건물 클릭(사용량 데이터가 없는 건물·번호 없는 건물도). code = 지도 번호, 없으면 '' */
+  onPick: (name: string, code: string) => void;
   /** true = 머리글·범례 없이 지도와 조작 버튼만(화면 전체 배경으로 쓸 때, /v2) */
   bare?: boolean;
 }) {
@@ -169,7 +171,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     mo.observe(root, { childList: true });
     return () => mo.disconnect();
   }, [selCode, campus]);
-  // 건물 클릭: 지도가 그 건물로 확대되며 다가가고(IT관은 더 가까이), 오른쪽에 그 건물 분석
+  // 건물 클릭: 지도가 그 건물로 확대되며 다가간다(IT관은 더 가까이)
   const flyTo = (b: CampusBuilding) => {
     const c = ctl.current;
     if (!c || !b.poly.length) return;
@@ -186,10 +188,11 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     const h = ((b.code && floors?.[b.code]) || b.levels || 4) * 0.62; // 건물 높이(층 × 층 높이)
     void c.setLookAt(t.x + 14, h + 18, t.z + 20, t.x, h / 2, t.z, true);
   };
+  // 모든 건물이 카드를 연다(데이터 없는 건물은 카드에 '사용량 데이터 없음'). 이름은 백엔드 이름 우선(질문에 그대로 쓰므로)
   const pick = (b: CampusBuilding) => {
     flyTo(b);
-    if (!b.code || !(dataCodes.has(b.code) || byCode.has(b.code))) return;
-    onPick(String(byCode.get(b.code)?.name ?? b.name), b.code);
+    const code = b.code ?? '';
+    onPick(String((code && byCode.get(code)?.name) || b.name || (code ? `${code}동` : '이름 없는 건물')), code);
   };
 
   // 버튼 축소·확대: 정해진 비율만큼 dollyTo — 한계 밖이면 Rig의 러버밴드가 되돌린다
@@ -214,7 +217,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     <section className={`campus-pane${full ? ' full' : ''}${bare ? ' bare' : ''}`} ref={wrap} aria-label={`${TM.site} 3D 지도`}>
       {!bare && <div className="campus-pane-head">
         <b>{TM.site} {campus || !failed ? '지도' : `${TM.unit} 목록`}</b>
-        <span>{TM.unit} 색 = 예상 대비 사용량 · 클릭하면 오른쪽에 분석{selected ? ` · 선택: ${selected}` : ''}</span>
+        <span>{TM.unit} 색 = 예상 대비 사용량 · 클릭하면 {TM.unit} 카드{selected ? ` · 선택: ${selected}` : ''}</span>
       </div>}
       {campus ? (
         <Canvas className="campus-canvas" camera={{ fov: 40, near: 0.5, far: 4000, position: [0, 200, 80] }} dpr={[1, 2]}>

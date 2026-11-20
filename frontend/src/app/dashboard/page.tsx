@@ -3,6 +3,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import AnswerCard, { periodWord, type Entry } from '@/components/AnswerCard';
+import BuildingCard, { type CardBuilding } from '@/components/BuildingCard';
 import { notSavable, scopedQuestion } from '@/lib/humanize';
 import { IconBookmark, IconBrief, IconSearch, IconTrash } from '@/components/Icons';
 import ThemeToggle from '@/components/ThemeToggle';
@@ -13,13 +14,18 @@ import * as api from '@/lib/api';
 import { DEFAULT_DATASET, useDatasetId, withDatasetHref } from '@/lib/dataset';
 import { dataKind, dataLabel, EU, T, useProfile } from '@/lib/terms';
 import type { DatasetInfo } from '@/lib/types';
-import { CAMPUS_NAME } from '@/lib/campus';
-import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from '@/lib/types';
+import { CAMPUS_NAME, codeOf, has3D } from '@/lib/campus';
+import type { AskContext, AskResponse, Dashboard, HistoryItem, MetaResponse } from '@/lib/types';
 
 // 캠퍼스 3D 지도 창(three.js) — 브라우저에서만
 const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
   ssr: false,
   loading: () => <section className="campus-pane"><div className="campus-pane-msg" role="status">캠퍼스 지도를 불러오는 중…</div></section>,
+});
+// 건물 3D 모델(도면이 있는 건물만, 지금 IT관). 건물 카드 [3D 모델]로 열리는 화면 전체 창 — 별도 페이지 없음
+const ItgwanApp = dynamic(() => import('@/itgwan/ItgwanApp'), {
+  ssr: false,
+  loading: () => <div className="itg-root"><div className="itg-loading" role="status"><b>IT관 3D를 준비하고 있습니다</b></div></div>,
 });
 const USERS = ['u1', 'u2', 'u3'];
 const FALLBACK_BASIS = '학사일정(주말·휴일·방학)';
@@ -58,6 +64,8 @@ export default function DashboardPage() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const [card, setCard] = useState<CardBuilding | null>(null); // 지도에서 누른 건물(간략 카드)
+  const [view3d, setView3d] = useState<string | null>(null); // 3D 모델로 연 건물 번호
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [sessionQs, setSessionQs] = useState<string[]>([]);
   const [savedQs, setSavedQs] = useState<string[]>([]);
@@ -122,15 +130,19 @@ export default function DashboardPage() {
     [showError],
   );
 
-  /** 질문 → 결과 카드(맨 위, 첫 화면 크게). 모든 조사는 저장 대상(현재 질문)에 들어간다 */
+  /**
+   * 모든 자연어 질문이 지나가는 하나뿐인 함수(대시보드 입력창·결과 카드 후속 질문·건물 카드·저장본·3D 보기).
+   * 질문 → 결과 카드(맨 위). 같은 사용자·같은 대화 이력으로 /ask를 부르고, 화면 맥락은 context로만 붙인다.
+   * 반환 = 응답(실패하거나 다른 분석 중이면 null)
+   */
   const runAsk = useCallback(
-    async (q: string) => {
+    async (q: string, context?: AskContext): Promise<AskResponse | null> => {
       const question = q.trim();
-      if (!question || busyRef.current) return false;
-      let ok = false;
+      if (!question || busyRef.current) return null;
+      let out: AskResponse | null = null;
       setFailedQuestion(null);
       await run(`「${question}」 AI 분석 중`, async () => {
-        const res = await api.ask(question, userId, histRef.current);
+        const res = await api.ask(question, userId, histRef.current, context);
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         setEntries((prev) => [{ id, question, res }, ...prev]);
         // 차단된 질문은 이력에 넣지 않는다(가드레일이 이력까지 검사해 뒤의 정상 질문도 막힌다)
@@ -144,9 +156,9 @@ export default function DashboardPage() {
         const t = targetOf(question);
         if (t) setPicked(t);
         mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-        ok = true;
+        out = res;
       }).catch(() => setFailedQuestion(question));
-      return ok;
+      return out;
     },
     [userId, run],
   );
@@ -200,10 +212,12 @@ export default function DashboardPage() {
       if (c?.q) return c.q; // 브리핑 후보: 백엔드 질문 그대로(예: '제2공학관(재료관) 5월 왜 많이 썼어?')
       // 주의 목록(같은 브리핑 기간): 1순위 질문의 기간 말을 붙인다
       const span = candidates[0]?.q.match(/\s(\d{1,2}월|최근 30일) 왜 많이 썼어\?$/)?.[1];
+      const rowQ = campusRows.find((r) => String(r.name) === name)?.q; // 지도 주의 건물: 브리핑이 준 질문(기간 포함)
+      if (typeof rowQ === 'string' && rowQ.trim()) return rowQ.trim();
       return brief?.suggestions?.find((s) => s.startsWith(`${name} `) && s.endsWith('왜 많이 썼어?'))
         ?? `${name}${span ? ` ${span}` : ''} 왜 많이 썼어?`;
     },
-    [brief, candidates],
+    [brief, candidates, campusRows],
   );
   const pick = useCallback(
     (name: string) => {
@@ -221,6 +235,41 @@ export default function DashboardPage() {
     [entries, runAsk, questionFor],
   );
 
+  /** 주소의 일부 파라미터만 바꾼다(null = 지움). 새로고침·공유해도 같은 카드·3D가 열리게 */
+  const setUrl = (kv: Record<string, string | null>) => {
+    const u = new URL(window.location.href);
+    for (const [k, v] of Object.entries(kv)) {
+      if (v === null) u.searchParams.delete(k);
+      else u.searchParams.set(k, v);
+    }
+    window.history.replaceState(null, '', `${u.pathname}${u.search}`);
+  };
+  const openCard = useCallback((name: string, code: string) => {
+    setCard({ name, code });
+    setUrl({ building: code || null, view: null, room: null });
+  }, []);
+  const closeCard = () => { setCard(null); setUrl({ building: null, view: null, room: null }); };
+  const open3D = (code: string) => {
+    if (!has3D(code)) return;
+    setView3d(code);
+    setUrl({ building: code, view: '3d' });
+  };
+  const close3D = () => { setView3d(null); setUrl({ view: null, room: null }); };
+  // 주소로 바로 열기: ?building=405 → 카드, ?building=102&view=3d(&room=310) → IT관 3D (예전 /itgwan 주소도 여기로 온다)
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const code = sp.get('building')?.trim();
+    if (!code) return;
+    setCard((c) => c ?? { code, name: code });
+    if (sp.get('view') === '3d' && has3D(code)) setView3d(code);
+  }, []);
+  // 카드 이름: 주소로 열어 번호만 있으면 /meta가 오면 건물 이름으로
+  useEffect(() => {
+    if (!card || card.name !== card.code || !meta) return;
+    const m = meta.buildings.find((x) => codeOf(x) === card.code);
+    if (m) setCard({ code: card.code, name: m.name });
+  }, [meta, card]);
+
   // 캠퍼스 지도에서 건물을 눌러 들어오면 ?q=질문 → 브리핑이 끝난 뒤 그 질문을 조사
   const urlQ = useMemo(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('q')?.trim() ?? ''), []);
   const urlQDone = useRef(false);
@@ -230,7 +279,7 @@ export default function DashboardPage() {
     const t = setTimeout(() => {
       if (busyRef.current) return; // 다음 busy 변화 때 다시 시도
       urlQDone.current = true;
-      window.history.replaceState(null, '', window.location.pathname);
+      setUrl({ q: null });
       void runAsk(urlQ);
     }, 0);
     return () => clearTimeout(t);
@@ -249,8 +298,8 @@ export default function DashboardPage() {
     e.preventDefault();
     if (busy || !input.trim()) return;
     const q = input;
-    const ok = await runAsk(q);
-    if (ok) setInput((cur) => (cur === q ? '' : cur));
+    const res = await runAsk(q);
+    if (res) setInput((cur) => (cur === q ? '' : cur));
   };
 
   const onSaveSession = async () => {
@@ -393,7 +442,20 @@ export default function DashboardPage() {
       </aside>
 
       <div className="map-col">
-        <CampusMapPane rows={campusRows} dataCodes={dataCodes} selected={picked} onPick={(name) => pick(name)} />
+        <CampusMapPane rows={campusRows} dataCodes={dataCodes} selected={card?.name ?? picked} onPick={openCard} />
+        {card && (
+          <BuildingCard
+            key={card.code || card.name}
+            b={card}
+            info={meta?.buildings.find((x) => codeOf(x) === card.code)}
+            row={campusRows.find((r) => String(r.building_code ?? r.building_id ?? '') === card.code)}
+            hasData={!!card.code && dataCodes.has(card.code)}
+            busy={!!busy}
+            onInvestigate={() => pick(card.name)}
+            onOpen3D={() => open3D(card.code)}
+            onClose={closeCard}
+          />
+        )}
       </div>
 
       <main className="main" ref={mainRef}>
@@ -484,6 +546,10 @@ export default function DashboardPage() {
       </main>
 
       {toast && <div className={`toast ${toast.ok ? 'ok' : ''}`} role={toast.ok ? 'status' : 'alert'}>{toast.text}</div>}
+      {view3d === '102' && (
+        // 3D 안의 질문도 같은 runAsk(같은 사용자·이력). 보고 있는 건물은 context로만 알린다
+        <ItgwanApp onClose={close3D} onAsk={(q) => runAsk(q, { building_code: view3d })} busy={!!busy} />
+      )}
     </div>
   );
 }

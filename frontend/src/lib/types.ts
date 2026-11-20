@@ -42,6 +42,11 @@ export interface AskResponse {
   error?: string;
 }
 
+/** POST /ask context: 화면이 지금 보고 있는 것 (api-contract). 질문에 대상이 없을 때만 그 건물로 해석된다 */
+export interface AskContext {
+  building_code: string;
+}
+
 export interface HistoryItem {
   role: 'user' | 'assistant';
   content: string;

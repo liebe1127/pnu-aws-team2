@@ -47,6 +47,14 @@ def _precomputed_key(p: str, query: dict) -> str | None:
     return None
 
 
+def screen_context(raw) -> dict | None:
+    """/ask 요청의 context(화면이 보고 있는 것) 검사. 지금은 building_code 하나. 형식이 틀리면 없는 것으로 본다(오류 아님)."""
+    if not isinstance(raw, dict):
+        return None
+    code = str(raw.get("building_code") or "").strip()[:20]
+    return {"building_code": code} if code else None
+
+
 def _meter_suffix(meter) -> str:
     """선택 미터 → 미리 계산 키 꼬리. 기준 미터 하나(기본)면 빈 문자열(기존 키와 같게)."""
     from .tools import analytics as A
@@ -130,10 +138,11 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
         if not q:
             raise HTTPError(400, "question이 비어 있습니다")
         hist = clean_history(body.get("history"))  # user/assistant만, 최근 6개, 각 300자 (agent 프롬프트와 같은 제한)
-        # 브리핑 후보·추천 질문은 배포 때 미리 답해 둠(대화 이력 없이 계산한 답). 사용자가 직접 쓴 질문이 이력에 있으면
-        # 그 맥락(기간·미터)을 이어받아야 하므로 실시간 LLM으로 답한다
+        ctx = screen_context(body.get("context"))
+        # 브리핑 후보·추천 질문은 배포 때 미리 답해 둠(대화 이력·화면 맥락 없이 계산한 답). 사용자가 직접 쓴 질문이 이력에 있거나
+        # 화면 맥락(보고 있는 건물)이 있으면 그것(기간·미터·대상)을 반영해야 하므로 실시간으로 답한다
         res = (_precomputed_file(ask_key(q, body.get("meter")))
-               if use_precomputed and not body.get("site") and _history_is_precomputed_only(hist) else None)
+               if use_precomputed and not body.get("site") and ctx is None and _history_is_precomputed_only(hist) else None)
         if res is not None:
             res["precomputed"] = True  # trace의 ms는 배포 때 실행 시간
         from . import store
@@ -141,7 +150,8 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
         if res is None:
             from . import agent
 
-            res = agent.ask(q, hist, body.get("site"), **({"meters": body["meter"]} if body.get("meter") else {}))
+            res = agent.ask(q, hist, body.get("site"), **({"meters": body["meter"]} if body.get("meter") else {}),
+                            **({"context": ctx} if ctx else {}))
         try:  # 고정 제안은 부가 기능 — 저장소 문제로 답변이 막히면 안 된다
             res["pin_suggestion"] = store.pin_suggestion(user, q, res.get("intent"))
         except Exception:  # noqa: BLE001
@@ -153,7 +163,7 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
         if not f.is_file():
             raise HTTPError(404, "이 현장에는 도면 데이터가 없습니다")
         return 200, json.loads(f.read_text())
-    if p.startswith("/twin") and method == "GET":  # IT관 가상 트윈 (/itgwan 화면), LLM 없음
+    if p.startswith("/twin") and method == "GET":  # IT관 가상 트윈 (대시보드의 IT관 3D 보기), LLM 없음
         from .tools import twin
         has_rooms = (config.DATA_DIR / "it_rooms.parquet").is_file()
         # 호실 표가 없어도 도면 구역 = 동(온실 칸 등)이면 /twin·/twin/anomalies 는 동 단위로 답한다(호실 상세 /twin/room 은 없음)

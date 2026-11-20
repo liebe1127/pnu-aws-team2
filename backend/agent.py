@@ -26,14 +26,14 @@ INTENTS = {
     "trend": "추이(일별/시간별 변화). args: building_ids(없으면 캠퍼스 전체), meter, period_name|start,end, grain(day|hour)",
     "compare_period": "기간 비교(작년 같은 기간, 직전 기간 대비). args: building_ids, meter, period_name|start,end, vs(last_year|previous)",
     "anomalies": "이상 징후 목록(어느 건물이 이상한가). args: period_name|start,end, meter, building_ids, top",
-    "explain": "특정 건물의 이상/증가 원인 설명(왜 많이 썼나). args: building_ids(필수), meter(선택), period_name|start,end",
+    "explain": "특정 건물의 이상/증가 원인 설명(왜 많이 썼나)과 추천 조치(어떻게 해야 하나·대책). args: building_ids(필수), meter(선택), period_name|start,end",
     "similar": "유사 건물 비교(같은 패턴 묶음 안 순위). args: building_ids(필수), meter, period_name|start,end",
     "clusters": "소비 패턴 분류(묶음 종류와 특징). args 없음",
     "saving": "절감 여지 추정(얼마 아낄 수 있나). args: building_ids(없으면 캠퍼스 전체)",
     "campus": "캠퍼스 지도/전체 상태. args: period_name|start,end, meter",
     "overview": "데이터 통합 현황(건물 수, 기간, 결측·이상값 처리). args 없음",
     "briefing": "오늘(기준일) 무엇부터 봐야 하나·우선 조사 대상(첫 화면 브리핑과 같은 결과). args 없음",
-    "room": "[IT관 디지털 트윈] IT관 호실 하나의 원인 설명(왜 많이 썼나·왜 켜져 있나). args: room_id('310'), date(YYYY-MM-DD, 선택), month('2026-08', 선택)",
+    "room": "[IT관 디지털 트윈] IT관 호실 하나의 원인 설명(왜 많이 썼나·왜 켜져 있나)과 추천 조치(어떻게 해야 하나). args: room_id('310'), date(YYYY-MM-DD, 선택), month('2026-08', 선택)",
     "twin_overview": "[IT관 디지털 트윈] IT관 어느 방이 이상한가(호실 단위 이상 목록). args 없음",
     "room_ranking": "[IT관 디지털 트윈] IT관 호실 사용량 순위('가장 많이 쓰는 방', '9층에서 많이 쓰는 방'). args: floor(정수, 선택), month('2026-08', 선택, 없으면 마지막 달), top(기본 5)",
 }
@@ -59,6 +59,7 @@ class State(TypedDict, total=False):
     intent: str
     compose_ok: bool
     blocked: str  # Bedrock Guardrail 차단 문구 (있으면 도구를 부르지 않고 이 문구로 답한다)
+    target: dict  # 화면이 보고 있는 건물(요청 context)을 이 질문의 대상으로 쓸 때 {"building_id", "name"} (screen_target)
 
 
 def _t(state: State, step: str, tool: str, inp: Any, out: str, t0: float) -> None:
@@ -98,6 +99,27 @@ def _clean_history(history: list | None) -> list:
     return clean_history(out)  # 그다음 limits 제한(user/assistant만, 최근 6개, 각 300자)
 
 
+# 캠퍼스 전체·여러 건물을 묻는 말: 화면에서 보고 있는 건물이 있어도 그 건물로 좁히지 않는다
+_WIDE = re.compile(r"캠퍼스|전체|모든\s*건물|어느\s*건물|어떤\s*건물|건물들|이상한\s*건물|건물\s*(?:top|순위|상위)|top\s*\d*\s*건물", re.I)
+
+
+def screen_target(context: dict | None, q: str) -> dict | None:
+    """요청 context.building_code(화면에서 보고 있는 건물)를 이 질문의 대상으로 쓸지 정한다.
+    질문이 건물을 직접 말하거나 캠퍼스 전체를 물으면 None(질문이 우선). 모르는 번호도 None.
+    호실 번호('310호')는 같은 번호의 건물(310)로 보지 않는다."""
+    code = str((context or {}).get("building_code") or "").strip()
+    if not code:
+        return None
+    b = A.buildings()
+    hit = b[b.building_id == code]
+    if hit.empty:
+        return None
+    text = re.sub(r"\d{3,4}(?:-\d)?\s*호", " ", q)
+    if A.resolve_buildings(text) or _WIDE.search(text):
+        return None
+    return {"building_id": code, "name": str(hit.iloc[0]["name"])}
+
+
 def _log_llm_error(step: str, e: Exception) -> None:
     print(f"[agent] {step} {type(e).__name__}: {str(e)[:500]}")
 
@@ -122,6 +144,7 @@ IT관 호실(예: 310호, 903호)이나 'IT관 어느 방'을 물으면 room / t
 기간 이름: {periods}
 규칙:
 - 후속 질문("왜?", "그 건물", "비교해 줘")은 이전 대화에서 건물·기간·미터를 이어받는다.
+- "어떻게 해야 해?", "대책은?", "조치" 같은 질문은 이전 대화의 원인 조사 대상(건물이면 explain, IT관 호실이면 room)과 기간을 그대로 다시 부른다(결과에 추천 조치가 붙는다). '얼마나 아낄 수 있어'처럼 절감량을 물으면 saving.
 - 한 질문에 도구 최대 3개(예: "왜 많이 썼고 비슷한 건물이랑 비교" → explain + similar).
 - '많이 쓴'이 총량인지 면적당인지 모호하면 총량으로 정하고 assumption에 적는다. 기간이 없으면 last_week로 정하고 assumption에 적는다.
 - building_ids에는 위 건물 목록의 이름을 그대로 넣는다.
@@ -132,7 +155,9 @@ JSON만 출력:
 
 def understand(state: State) -> State:
     t0 = time.time()
-    q = state["question"]
+    tgt0 = state.get("target")
+    # 화면 대상 건물이 있으면 '<건물 이름> <질문>'으로 해석한다(규칙·LLM 공통). 화면·trace·답변에는 원래 질문을 쓴다
+    q = f"{tgt0['name']} {state['question']}" if tgt0 else state["question"]
     plan = None
     src = "rule"
     if config.LLM_PROVIDER in ("bedrock", "claude_cli"):
@@ -147,17 +172,18 @@ def understand(state: State) -> State:
                                     sites=", ".join(sorted(A.buildings().site.unique())),
                                     tools="\n".join(f"- {k}: {profile.localize(v)}" for k, v in INTENTS.items()), periods=PERIODS)
         try:
-            plan = complete_json(sys, f"이전 대화:\n{_history_text(state.get('history'))}\n\n질문: {q}", name="understand")
+            screen = f"화면에서 보고 있는 건물: {tgt0['name']}({tgt0['building_id']}). 질문에 대상이 없으면 이 건물이다.\n" if tgt0 else ""
+            plan = complete_json(sys, f"{screen}이전 대화:\n{_history_text(state.get('history'))}\n\n질문: {q}", name="understand")
             src = "llm"
         except GuardrailBlocked as e:  # 프롬프트 공격·유해 질문: 규칙 기반으로 우회하지 않고 차단 문구로 끝낸다
             state["blocked"] = str(e)
             state["plan"] = {"intent": "chat", "calls": [], "assumption": None}
             state["intent"] = "chat"
-            _t(state, "understand", "guardrail", q, "Bedrock Guardrail 차단", t0)
+            _t(state, "understand", "guardrail", state["question"], "Bedrock Guardrail 차단", t0)
             return state
         except LLMError as e:
             _log_llm_error("understand", e)
-            _t(state, "understand", "llm", q, f"{LLM_FAIL} → 규칙 기반으로 대체", t0)
+            _t(state, "understand", "llm", state["question"], f"{LLM_FAIL} → 규칙 기반으로 대체", t0)
             t0 = time.time()
     if not plan:
         plan = rule_understand(q, state.get("history"), state.get("site"))
@@ -167,7 +193,9 @@ def understand(state: State) -> State:
     state["intent"] = plan["intent"]
     bids = sorted({b for c in plan["calls"] for b in (c.get("args") or {}).get("building_ids") or []})
     tgt = "".join(f" building={b}" for b in bids)  # 근거 패널이 '대상'으로 읽는다
-    _t(state, "understand", src, q, f"intent={plan['intent']}{tgt} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
+    if tgt0:
+        tgt += f" 화면 대상={tgt0['building_id']}"
+    _t(state, "understand", src, state["question"], f"intent={plan['intent']}{tgt} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
     return state
 
 
@@ -279,6 +307,20 @@ def _prev_buildings(history: list | None) -> list[str]:
     return []
 
 
+_ACTION_Q = re.compile(r"어떻게\s*(?:해야|하면|할까|하지)|조치|대책|뭘\s*해야|무엇을\s*해야")
+
+
+def _prev_investigation(history: list | None, site: str | None) -> dict | None:
+    """직전 사용자 질문이 원인 조사(건물 explain·호실 room)였으면 그 호출(대상·기간 그대로)."""
+    for m in reversed(history or []):
+        if m.get("role") != "user":
+            continue
+        p = rule_understand(str(m.get("content", "")), None, site)  # 이력 없이 해석 → 다시 이 함수로 들어오지 않는다
+        c = p["calls"][0] if p["calls"] else None
+        return deepcopy(c) if c and c["tool"] in ("explain", "room") else None
+    return None
+
+
 def rule_understand(q: str, history: list | None = None, site: str | None = None) -> dict:
     """LLM 없이 키워드로 계획을 만든다(장애 대비·오프라인 시험)."""
     s = q.lower()
@@ -326,6 +368,13 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
         calls.append({"tool": "saving", "args": {"building_ids": ids} if ids else {}})
     elif re.search(r"작년|전년|지난해", s):
         calls.append({"tool": "compare_period", "args": {**base, "building_ids": ids, "vs": "last_year"}})
+    elif _ACTION_Q.search(s):  # "어떻게 해야 해?" → 원인 조사를 다시 불러 추천 조치(advise)를 붙인다
+        prev = None if ids else _prev_investigation(history, site)
+        if prev:
+            calls.append(prev)
+        else:
+            ids = ids or _prev_buildings(history)
+            calls.append({"tool": "explain" if ids else "anomalies", "args": {**base, "building_ids": ids}})
     elif re.search(r"왜|원인|이유", s):
         ids = ids or _prev_buildings(history)
         calls.append({"tool": "explain" if ids else "anomalies", "args": {**base, "building_ids": ids}})
@@ -349,7 +398,9 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
     else:
         calls.append({"tool": "chat", "args": {}})
     return {"intent": calls[0]["tool"], "calls": calls,
-            "assumption": None if (pname or start or calls[0]["tool"] not in PERIOD_TOOLS) else "기간을 말하지 않아 지난주 기준으로 봤어요"}
+            "assumption": None if (pname or start or calls[0]["tool"] not in PERIOD_TOOLS
+                                   or any(k in calls[0]["args"] for k in ("period_name", "start")))  # 이전 질문 기간을 이어받음
+            else "기간을 말하지 않아 지난주 기준으로 봤어요"}
 
 
 # ---------------- tools ----------------
@@ -513,6 +564,127 @@ def run_sql(state: State) -> State:
     return state
 
 
+# ---------------- advise (추천 조치, LLM 없음) ----------------
+# 원인 분석(explain·room) 결과의 facts만 읽어 관리자가 할 조치 후보를 규칙으로 만든다. 숫자는 모두 여기서 계산하고
+# compose(LLM)는 actions를 문장으로 옮기기만 한다. 실제 제어는 하지 않는다(product.md 범위 8).
+ADVICE_TITLE = "추천 조치 (가정 시나리오)"
+_OBSERVE = "조치 없이 다음 달 관찰"
+
+
+def _signed(v) -> str:
+    return "—" if v is None else f"{v:+}%"
+
+
+def _won(kwh, meter: str) -> int | None:
+    """가정 단가로 원 환산. 전기만(analytics 초과분 비용 KPI와 같은 기준)."""
+    return int(round(kwh * config.PRICE_KRW_PER_KWH, -3)) if kwh and meter == "전기" else None
+
+
+def _md(d: str) -> str:
+    return f"{int(d[5:7])}/{int(d[8:10])}"
+
+
+def building_actions(f: dict) -> list[dict]:
+    """explain facts → 조치 목록(우선순위 순, 최대 3개). 효과는 1순위에만 붙인다(같은 초과분을 두 번 세지 않게)."""
+    night, day, hot = f.get("night_change_pct"), f.get("day_change_pct"), f.get("hot_hours")
+    ranges = f.get("anomaly_ranges") or []
+    when = (f"{_md(ranges[0]['from'])}~{_md(ranges[0]['to'])}" + (" 등" if len(ranges) > 1 else "")) if ranges else f.get("period", "")
+    acts: list[dict] = []
+    for c in f.get("cause_candidates") or []:
+        t = str(c.get("type", ""))
+        if t == "기본 부하 상승":
+            a = ("새벽(0~5시)에 켜진 설비 확인 후 끄기 예약", f"새벽 사용이 직전 4주보다 {_signed(night)}")
+        elif t == "특정 시간대 집중":
+            a = (f"{hot or '증가한 시간대'} 운영 일정·강의실 예약 확인", f"그 시간대 사용 증가 (주간 {_signed(day)})")
+        elif t == "하루 종일 증가":
+            a = (f"{when} 추가 가동·상시 가동 설비 일정 확인", f"하루 종일 증가 (새벽 {_signed(night)}, 주간 {_signed(day)})")
+        elif t == "전반적 증가":
+            a = ("사용 인원·시간 변화 확인 후 설비 효율 점검", f"하루 전체가 예상보다 {_signed(f.get('excess_pct'))}")
+        elif t.startswith("기온과 반대로"):
+            a = ("냉난방 운전 일정·설정 온도 확인", t)
+        elif t.endswith("영향(정상 범위)") or t == "뚜렷한 이상 없음":
+            continue
+        else:
+            a = ("담당자 현장 확인", t)
+        if a[0] not in {x["action"] for x in acts}:
+            acts.append({"action": a[0], "reason": a[1]})
+    if not acts:
+        acts.append({"action": _OBSERVE, "reason": f"예상({f.get('expected_basis', '보정')}) 범위 안 변화"})
+    elif f.get("caveat"):  # 급증 아님: 예상 기준선 치우침일 수 있다 → 효과를 추정하지 않고 다시 확인을 함께 제안
+        acts.append({"action": "다음 달 다시 확인(예상 기준선 점검)", "reason": "직전 4주 대비로는 급증 아님"})
+    acts = acts[:3]
+    actual, expected, days = f.get("actual_kwh"), f.get("expected_kwh"), f.get("measured_days") or 0
+    first = acts[0]
+    if first["action"] != _OBSERVE and not f.get("caveat") and actual and expected and days and actual > expected:
+        kwh = round((actual - expected) / days * 30)
+        first.update(saving_kwh_month=kwh, saving_krw_month=_won(kwh, f.get("meter", "")),
+                     effect_basis=f"예상 초과분 전부를 줄일 때(상한) = (실제 {actual:,.0f} − 예상 {expected:,.0f}) ÷ {days}일 × 30일")
+    return acts
+
+
+def room_actions(f: dict) -> list[dict]:
+    """IT관 호실(room) facts → 조치 목록. 이상 판정은 twin(월 단위, 방학·수업 0시간)을 그대로 따른다."""
+    mo, an = f.get("month") or {}, f.get("anomaly")
+    kwh, ch = mo.get("kwh"), mo.get("class_hours") or 0
+    if an and ch == 0:
+        acts = [{"action": "수업 없는 달 전원 차단·끄기 예약", "reason": f"{mo.get('month')} 수업 0시간인데 학기 최고 달보다 {_signed(an.get('pct'))}"},
+                {"action": "방학 중 사용 신청·예약 기록 확인", "reason": "수업 외 사용인지 구분"}]
+        base, basis = mo.get("term_max_kwh"), f"학기 최고 달({mo.get('term_max_month')}) 수준까지만 낮출 때(하한)"
+    elif an:
+        acts = [{"action": "수업 외 시간 사용 확인·끄기 예약", "reason": f"{mo.get('month')} 같은 용도 방보다 많이 씀"}]
+        base, basis = mo.get("peers_median_kwh"), f"같은 용도({mo.get('peers_use')}) 방 중앙값까지 낮출 때"
+    else:
+        day = f.get("day") or {}
+        return [{"action": _OBSERVE, "reason": f"{f.get('date')} 하루가 평소 대비 {_signed(day.get('vs_usual_pct'))}, 이상 판정 없음"}]
+    if kwh and base and kwh > base:
+        s = round(kwh - base)
+        acts[0].update(saving_kwh_month=s, saving_krw_month=_won(s, "전기"),
+                       effect_basis=f"{basis} = {kwh:,.1f} − {base:,.1f} kWh")
+    return acts
+
+
+def advise(state: State) -> State:
+    """원인 분석 결과가 있으면 추천 조치(facts.actions)와 표 위젯을 붙인다. 첫 대상 하나만(건물 또는 호실)."""
+    if state.get("blocked"):
+        return state
+    src = next((r for r in state.get("results", []) if r["tool"] in ("explain", "room") and isinstance(r.get("facts"), dict)
+                and "error" not in r["facts"] and ("building" in r["facts"] or "room" in r["facts"])), None)
+    if not src:
+        return state
+    t0 = time.time()
+    f = src["facts"]
+    room = src["tool"] == "room"
+    acts = room_actions(f) if room else building_actions(f)
+    target = f"IT관 {f['room']}" if room else f["building"]
+    rows = [{"순위": i, "조치": a["action"], "근거": a["reason"], "월 절감 kWh": a.get("saving_kwh_month"),
+             "월 절감 원": a.get("saving_krw_month")} for i, a in enumerate(acts, 1)]
+    basis = next((a["effect_basis"] for a in acts if a.get("effect_basis")), "효과는 추정하지 않음")
+    note = (f"가정 시나리오(실제 제어 없음). 효과: {basis}. 단가 {config.PRICE_KRW_PER_KWH:.0f}원/kWh(가정). "
+            "설비별 데이터가 없어 조치는 확인할 후보" + (". 호실 데이터는 가상" if room else ""))
+    state.setdefault("widgets", []).append({"type": "table", "title": f"{target} {ADVICE_TITLE}", "size": "lg", "x": "순위",
+                                            "y": ["순위", "조치", "근거", "월 절감 kWh", "월 절감 원"], "data": rows,
+                                            "note": note, "_keep": True})
+    state.setdefault("results", []).append({"tool": "advise", "facts": {
+        "target": target, "actions": acts, "price_krw_per_kwh": config.PRICE_KRW_PER_KWH,
+        "note": "가정 시나리오. 조치·효과는 규칙으로 계산한 후보(실제 제어 없음)"}})
+    _t(state, "advise", "rule", src["tool"], f"조치 {len(acts)}개 · 1순위: {acts[0]['action']}"[:200], t0)
+    return state
+
+
+def _with_advice(answer: str, results: list) -> str:
+    """추천 조치가 있으면 근거 줄 마지막을 '- 권장: <1순위 조치>'로 보장한다(LLM·템플릿 공통, 근거는 MAX_POINTS 안)."""
+    adv = next((r["facts"] for r in results if r.get("tool") == "advise"), None)
+    if not adv or not adv.get("actions") or "권장:" in answer:
+        return answer
+    a = adv["actions"][0]
+    line = f"권장: {a['action']}" + (f" (월 {a['saving_kwh_month']:,} kWh 절감 가정)" if a.get("saving_kwh_month") else "")
+    lines = answer.split("\n")
+    basis = [ln for ln in lines if ln.startswith("(기준:")]
+    body = [ln for ln in lines if not ln.startswith("(기준:")]
+    head, points = (body[0] if body else ""), [ln for ln in body[1:]][: MAX_POINTS - 1]
+    return "\n".join([head] + points + [f"- {line}"] + basis)
+
+
 # ---------------- layout ----------------
 TYPE_RANK = {"kpi": 0, "campus_map": 1, "floorplan": 1, "line": 2, "bar": 3, "table": 4}
 
@@ -534,9 +706,13 @@ def layout(state: State) -> State:
         merged = {"type": "kpi", "title": "핵심 숫자", "size": "lg", "data": [d for k in kpis for d in k["data"]][:6]}
         out = [merged] + [w for w in out if w["type"] != "kpi"]
     out.sort(key=lambda w: (TYPE_RANK.get(w["type"], 9), w.get("_i", 0)))
+    keep = [w for w in out if w.get("_keep")]  # 추천 조치 표: 표가 맨 뒤라 7개 제한에 잘리지 않게 남긴다
+    if len(out) > 7 and keep:
+        out = [w for w in out if not w.get("_keep")][: 7 - len(keep)] + keep
     out = out[:7]
     for n, w in enumerate(out, 1):
         w.pop("_i", None)
+        w.pop("_keep", None)
         w["id"] = f"w{n}"
         w["order"] = n
         w.setdefault("highlight", None)
@@ -559,6 +735,7 @@ COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분
 - 숫자는 도구 결과에 있는 값만 쓴다. 계산·추정해서 새 숫자를 만들지 않는다. 큰 수는 천 단위 쉼표.
 - 원인은 도구 결과의 cause_candidates 등에 있는 것만 '후보'로 쓴다. 결과에 없는 원인(설비 고장, 운전 스케줄, 밸브 등)을 추측해 쓰지 않는다.
 - 원인 조사(intent=explain)는 화면에 실제·예상·증감 %·이상 구간·미터별 %가 이미 크게 나온다. 그 숫자를 다시 나열하지 말고 "- " 줄에는 원인 후보와 그 근거만 쓴다.
+- 결과에 tool=advise(추천 조치)가 있으면 원인 후보는 최대 2줄, 마지막 "- " 줄은 "- 권장: <actions[0].action>"으로 쓴다. 조치는 actions에 있는 것만 쓰고 새 조치를 만들지 않는다. 절감 kWh·원은 actions 값 그대로 '가정'이라고 붙인다. 조치 표가 화면에 따로 나오므로 조치를 모두 나열하지 않는다.
 - 화면에 차트가 함께 나오므로 표를 글로 다시 나열하지 않는다. 같은 말을 반복하지 않는다. "확정은 어렵다" 같은 면책 문장은 쓰지 않는다(화면에 따로 표시됨).
 - 결론 줄에 기간(예: 10월, 10/19~25)을 넣는다. 도구 결과의 month·period를 그대로 쓴다.
 - 비율·%는 무엇 대비인지 붙인다(예: weekend_ratio = 주말 시간당 평균 ÷ 평일 시간당 평균, '주말 사용 비율 93%'가 아니라 '주말 시간당 사용이 평일의 93%').
@@ -571,7 +748,7 @@ COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분
 - 결과에 error가 있으면 그 내용(데이터 없음·비교 불가)을 결론으로 쓰고 0이나 추정값을 만들지 않는다.
 - 브리핑(intent=briefing)은 "<facts.period> 먼저 볼 이상은 N건" 식으로 쓴다. N = facts.count(= top3 길이) 그대로. 캠퍼스 경고·주의 건물 수를 N에 더하지 않는다. 요청 개수·부족한 개수는 언급하지 않는다.
 JSON만 출력: {"answer": "...", "suggestions": ["후속 질문1", "후속 질문2", "후속 질문3"]}
-suggestions는 이 결과를 본 관리자가 다음에 물을 만한 짧은 질문(건물 이름·기간 포함). 이 데이터로 답할 수 없는 것(설비별·층별 계량, 기온, 다른 미터)은 제안하지 않는다."""
+suggestions는 이 결과를 본 관리자가 다음에 물을 만한 짧은 질문(건물 이름·기간 포함). 이 데이터로 답할 수 없는 것(설비별·층별 계량, 기온, 다른 미터, 추천 조치의 현장 확인 항목(사용 신청·예약 기록 등))은 제안하지 않는다."""
 
 
 def _llm_cache_key() -> tuple:
@@ -608,6 +785,8 @@ def compose(state: State) -> State:
         try:
             out = deepcopy(_compose_cached(profile.localize(COMPOSE_SYS), payload, _llm_cache_key(), state.get("site"), profile.cur_id()))
             state["answer"] = tidy_answer(str(out.get("answer", "")))
+            if state["answer"]:
+                state["answer"] = _with_advice(state["answer"], results)
             state["suggestions"] = [str(s) for s in (out.get("suggestions") or [])][:3]
             _t(state, "compose", "llm", f"도구 결과 {len(payload)}자", f"답변 {len(state['answer'])}자", t0)
             if state["answer"]:
@@ -620,7 +799,7 @@ def compose(state: State) -> State:
             _t(state, "compose", "llm", "", f"{LLM_FAIL} → 템플릿", t0)
             t0 = time.time()
     state["answer"], state["suggestions"] = template_answer(plan, results)
-    state["answer"] = profile.localize(state["answer"])  # 템플릿 문장도 현장 용어로(pnu면 그대로)
+    state["answer"] = profile.localize(_with_advice(state["answer"], results))  # 템플릿 문장도 현장 용어로(pnu면 그대로)
     state["suggestions"] = [profile.localize(x) for x in state["suggestions"]]
     _t(state, "compose", "template", "", f"답변 {len(state['answer'])}자", t0)
     return state
@@ -756,12 +935,14 @@ def build_graph():
     g.add_node("understand", understand)
     g.add_node("tools", run_tools)
     g.add_node("sql", run_sql)
+    g.add_node("advise", advise)
     g.add_node("layout", layout)
     g.add_node("compose", compose)
     g.set_entry_point("understand")
     g.add_conditional_edges("understand", _route, {"tools": "tools", "compose": "compose"})
     g.add_edge("tools", "sql")
-    g.add_edge("sql", "layout")
+    g.add_edge("sql", "advise")
+    g.add_edge("advise", "layout")
     g.add_edge("layout", "compose")
     g.add_edge("compose", END)
     return g.compile()
@@ -770,7 +951,9 @@ def build_graph():
 _graph = None
 
 
-def ask(question: str, history: list | None = None, site: str | None = None, meters=None) -> dict:
+def ask(question: str, history: list | None = None, site: str | None = None, meters=None,
+        context: dict | None = None) -> dict:
+    """context = 화면이 보고 있는 것 (api-contract: {"building_code": "102"}). 질문에 대상이 없을 때만 대상 건물로 쓴다."""
     global _graph
     if _graph is None:
         _graph = build_graph()
@@ -778,8 +961,11 @@ def ask(question: str, history: list | None = None, site: str | None = None, met
 
     h = langfuse_handler()
     cfg = {"callbacks": [h], "run_name": "team2-ask"} if h else {}
-    out = _graph.invoke({"question": question.strip()[:QUESTION_CHARS], "history": _clean_history(history), "trace": [],
-                         "site": A.site_of(site), "meters": A.parse_meters(meters) if meters else []}, config=cfg)
+    q = question.strip()[:QUESTION_CHARS]
+    tgt = screen_target(context, q)
+    out = _graph.invoke({"question": q, "history": _clean_history(history), "trace": [],
+                         "site": A.site_of(site), "meters": A.parse_meters(meters) if meters else [],
+                         **({"target": tgt} if tgt else {})}, config=cfg)
     flush()
     return {"answer": out.get("answer", ""), "widgets": out.get("widgets", []), "trace": out.get("trace", []),
             "intent": out.get("intent"), "suggestions": out.get("suggestions", []), "focus": out.get("focus"),

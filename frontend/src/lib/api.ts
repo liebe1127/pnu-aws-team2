@@ -1,4 +1,4 @@
-import type { AskResponse, Dashboard, DatasetInfo, HistoryItem, MetaResponse } from './types';
+import type { AskContext, AskResponse, Dashboard, DatasetInfo, HistoryItem, MetaResponse } from './types';
 import * as mock from '@/mock/data';
 import { currentDataset, withDatasetQuery } from './dataset';
 import { setProfile } from './terms';
@@ -70,14 +70,15 @@ export async function getBriefing(userId: string): Promise<AskResponse> {
   return call<AskResponse>(`/briefing?userId=${encodeURIComponent(userId)}${m ? `&meter=${encodeURIComponent(m)}` : ''}`);
 }
 
-export async function ask(question: string, userId: string, history: HistoryItem[]): Promise<AskResponse> {
+/** 모든 화면의 자연어 질문이 쓰는 하나뿐인 호출. 질문 문장은 바꾸지 않고, 화면 맥락(보고 있는 건물)은 context로 따로 보낸다 */
+export async function ask(question: string, userId: string, history: HistoryItem[], context?: AskContext): Promise<AskResponse> {
   if (MOCK) {
     await delay(700);
     return mock.askMock(question);
   }
   return call<AskResponse>('/ask', {
     method: 'POST',
-    body: JSON.stringify({ question, userId, history: history.slice(-6), dataset: currentDataset(), ...(meterParam() ? { meter: meterParam() } : {}) }),
+    body: JSON.stringify({ question, userId, history: history.slice(-6), dataset: currentDataset(), ...(meterParam() ? { meter: meterParam() } : {}), ...(context ? { context } : {}) }),
   });
 }
 
