@@ -2,14 +2,13 @@ import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from './types'
 import * as mock from '@/mock/data';
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
-const KEY = process.env.NEXT_PUBLIC_API_KEY || '';
 export const MOCK = process.env.NEXT_PUBLIC_MOCK === '1';
 
 export class ApiError extends Error {}
 
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
+  // API 키를 화면 코드에 넣지 않는다(NEXT_PUBLIC_* 는 공개 JS에 그대로 보임). 배포 보호는 CloudFront /api/* 의 비밀 헤더(서버끼리)
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-  if (KEY) headers['x-api-key'] = KEY;
   // AI가 답을 쓰는 요청(/ask, /briefing)은 Lambda 콜드 스타트 + 모델 호출까지 45초, 나머지는 15초
   const limitMs = /^\/(ask|briefing)\b/.test(path) ? 45000 : 15000;
   const ctrl = new AbortController();

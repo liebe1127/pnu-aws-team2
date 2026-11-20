@@ -1,6 +1,12 @@
 #!/usr/bin/env bash
 # Lambda team2-api 최초 생성 + Function URL(CORS) 발급. 이후 코드 갱신은 deploy_backend.sh
+# 다시 실행하면 환경변수는 기존 값에 아래 값만 덮어 합친다(콘솔에서 넣은 Langfuse 키·TEAM2_TODAY 등은 유지).
+# 값은 화면에 출력하지 않는다.
 source "$(dirname "$0")/config.sh"
+
+umask 077
+WORK=$(mktemp -d)
+trap 'rm -rf "$WORK"' EXIT
 
 ROLE_ARN=$(aws iam get-role --role-name "$ROLE_NAME" --query Role.Arn --output text)
 MODEL_ID=$(cat "$INFRA_DIR/.model_id" 2>/dev/null || echo "")
@@ -10,19 +16,43 @@ MODEL_ID=$(cat "$INFRA_DIR/.model_id" 2>/dev/null || echo "")
 GUARDRAIL_ID=$(cat "$INFRA_DIR/.guardrail_id" 2>/dev/null || echo "")
 GUARDRAIL_VERSION=$(cat "$INFRA_DIR/.guardrail_version" 2>/dev/null || echo "")
 
-ENV_JSON=$(printf '{"Variables":{"MODEL_ID":"%s","ATHENA_DB":"%s","ATHENA_WG":"%s","DATA_BUCKET":"%s","DDB_TABLE":"%s","AS_OF_DATE":"%s","GUARDRAIL_ID":"%s","GUARDRAIL_VERSION":"%s"}}' \
-  "$MODEL_ID" "$ATHENA_DB" "$ATHENA_WG" "$DATA_BUCKET" "$DDB_TABLE" "$AS_OF_DATE" "$GUARDRAIL_ID" "$GUARDRAIL_VERSION")
+# CloudFront → Lambda 비밀 헤더 값 (09_api_origin.sh가 SSM에 만든다). infra/.origin_verify 가 on 일 때만 넣는다.
+# on 이 아니면 TEAM2_ORIGIN_SECRET 키를 지워 검사를 끈다(롤백 = off 로 바꾸고 이 스크립트 재실행).
+ORIGIN_VERIFY=$(tr -d '[:space:]' 2>/dev/null < "$INFRA_DIR/.origin_verify" || true)
+ORIGIN_SECRET=""
+if [ "$ORIGIN_VERIFY" = "on" ]; then
+  ORIGIN_SECRET=$(aws ssm get-parameter --name "$ORIGIN_SECRET_PARAM" --with-decryption \
+    --query Parameter.Value --output text)
+  [ -n "$ORIGIN_SECRET" ] || { echo "실패: SSM $ORIGIN_SECRET_PARAM 값이 비어 있음 (09_api_origin.sh 먼저)"; exit 1; }
+  echo "직접 호출 차단: 켬 (infra/.origin_verify=on)"
+else
+  echo "직접 호출 차단: 끔 (infra/.origin_verify=${ORIGIN_VERIFY:-없음})"
+fi
 
+# 기존 환경변수(있으면) + 이 스크립트가 관리하는 값 → $WORK/env.json (권한 600, 끝나면 삭제)
+# 관리 값이 비어 있으면(예: 이 컴퓨터에 .model_id 파일 없음) 기존 값을 지우지 않고 유지한다
 if aws lambda get-function --function-name "$FUNC_NAME" >/dev/null 2>&1; then
-  echo "있음: Lambda $FUNC_NAME (환경변수만 갱신)"
+  FUNC_EXISTS=true
+  aws lambda get-function-configuration --function-name "$FUNC_NAME" \
+    --query 'Environment.Variables' --output json > "$WORK/old.json"
+else
+  FUNC_EXISTS=false
+  echo '{}' > "$WORK/old.json"
+fi
+MODEL_ID="$MODEL_ID" ATHENA_DB="$ATHENA_DB" ATHENA_WG="$ATHENA_WG" DATA_BUCKET="$DATA_BUCKET" DDB_TABLE="$DDB_TABLE" \
+AS_OF_DATE="$AS_OF_DATE" GUARDRAIL_ID="$GUARDRAIL_ID" GUARDRAIL_VERSION="$GUARDRAIL_VERSION" \
+ORIGIN_SECRET="$ORIGIN_SECRET" python3 "$INFRA_DIR/lambda_env_merge.py" "$WORK/old.json" > "$WORK/env.json"
+
+# 로그 그룹 보관 기간 3일 (로그 비용 방지). 함수가 이미 있어도 매번 적용한다
+aws logs create-log-group --log-group-name "$LOG_GROUP" 2>/dev/null || true
+aws logs put-retention-policy --log-group-name "$LOG_GROUP" --retention-in-days 3
+
+if [ "$FUNC_EXISTS" = true ]; then
+  echo "있음: Lambda $FUNC_NAME (환경변수 병합 갱신)"
   aws lambda update-function-configuration --function-name "$FUNC_NAME" \
-    --environment "$ENV_JSON" --timeout 90 --memory-size 1024 >/dev/null
+    --environment "file://$WORK/env.json" --timeout 90 --memory-size 1024 >/dev/null
   aws lambda wait function-updated-v2 --function-name "$FUNC_NAME"
 else
-  # 로그 그룹을 먼저 만들어 보관 기간 3일 (로그 비용 방지)
-  aws logs create-log-group --log-group-name "$LOG_GROUP" 2>/dev/null || true
-  aws logs put-retention-policy --log-group-name "$LOG_GROUP" --retention-in-days 3
-
   TMP=$(mktemp -d)
   rsync -a --exclude '__pycache__' --exclude '.gitkeep' "$ROOT_DIR/backend/" "$TMP/"
   (cd "$TMP" && zip -qr "$TMP.zip" .)
@@ -34,7 +64,7 @@ else
         --handler handler.handler --role "$ROLE_ARN" \
         --zip-file "fileb://$TMP.zip" \
         --timeout 90 --memory-size 1024 \
-        --environment "$ENV_JSON" >/dev/null 2>"$TMP.err"; then
+        --environment "file://$WORK/env.json" >/dev/null 2>"$TMP.err"; then
       break
     fi
     if grep -q "cannot be assumed" "$TMP.err" && [ "$i" -lt 6 ]; then
@@ -54,9 +84,14 @@ aws lambda put-function-concurrency --function-name "$FUNC_NAME" \
   --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
 echo "동시 실행 상한: $RESERVED_CONCURRENCY"
 
-# Function URL (인증 NONE, CORS 허용)
-# api-contract v2: DELETE /dashboard, x-api-key 헤더(TEAM2_API_KEY 설정 시)
-CORS='{"AllowOrigins":["*"],"AllowMethods":["GET","POST","DELETE"],"AllowHeaders":["content-type","x-api-key"],"MaxAge":3600}'
+# Function URL (인증 NONE. 직접 호출 차단은 위 TEAM2_ORIGIN_SECRET 검사가 한다)
+# api-contract: DELETE /dashboard, x-api-key 헤더(TEAM2_API_KEY 설정 시)
+# 화면은 CloudFront /api/* 로 같은 출처 호출. 브라우저 교차 출처 허용은 CloudFront 주소 하나로 좁힌다(없으면 예전처럼 *)
+# 로컬 프론트(localhost)에서 배포 API를 직접 부르는 개발 흐름은 이 설정 뒤 CORS로 막힌다 → 로컬 백엔드를 쓴다
+ALLOW_ORIGIN=$(tr -d '[:space:]' 2>/dev/null < "$INFRA_DIR/.cloudfront_url" || true)
+ALLOW_ORIGIN="${ALLOW_ORIGIN:-*}"
+CORS=$(printf '{"AllowOrigins":["%s"],"AllowMethods":["GET","POST","DELETE"],"AllowHeaders":["content-type","x-api-key"],"MaxAge":3600}' "$ALLOW_ORIGIN")
+echo "CORS 허용 출처: $ALLOW_ORIGIN"
 if aws lambda get-function-url-config --function-name "$FUNC_NAME" >/dev/null 2>&1; then
   aws lambda update-function-url-config --function-name "$FUNC_NAME" --cors "$CORS" >/dev/null
 else

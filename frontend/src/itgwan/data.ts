@@ -83,14 +83,13 @@ export async function loadRoomUsage(floors: Floor[]): Promise<Usage> {
 
 /** 백엔드 주소: NEXT_PUBLIC_API_URL, 없으면 NEXT_PUBLIC_ITGWAN_DATA_URL 의 '/twin?…' 앞부분 */
 export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || (process.env.NEXT_PUBLIC_ITGWAN_DATA_URL || '').replace(/twin\?.*$/, '') || 'http://127.0.0.1:8000').replace(/\/$/, '');
-const KEY = process.env.NEXT_PUBLIC_API_KEY || '';
 
 /** API GET(시간 제한 6초 → 실패하면 화면은 오프라인 가상으로 폴백) */
 export async function apiGet<T>(path: string, ms = 6000): Promise<T> {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetch(`${API_BASE}${path}`, { signal: ctl.signal, headers: KEY ? { 'x-api-key': KEY } : {} });
+    const r = await fetch(`${API_BASE}${path}`, { signal: ctl.signal });
     if (!r.ok) throw new Error(`${path.split('?')[0]} ${r.status}`);
     return (await r.json()) as T;
   } finally {

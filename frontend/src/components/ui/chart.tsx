@@ -9,6 +9,12 @@ import type { TooltipValueType } from "recharts"
 const THEMES = { light: "", dark: ".dark" } as const
 
 const INITIAL_DIMENSION = { width: 320, height: 200 } as const
+
+/** <style> 안에 들어가는 차트 키·id는 [A-Za-z0-9_-]만 남긴다 (데이터 열 이름이 키가 되어도 CSS를 끼워 넣지 못하게) */
+export const safeCssKey = (key: string) => String(key).replace(/[^A-Za-z0-9_-]/g, "")
+/** 색 값은 CSS 색 표기에 쓰는 문자만 허용 (#hex, rgb()/hsl()/oklch(), var(--x), 이름). 아니면 버린다 */
+export const safeCssColor = (color: string | undefined) =>
+  color && /^[#A-Za-z0-9(),.%\s/+-]+$/.test(color) ? color : undefined
 type TooltipNameType = number | string
 
 export type ChartConfig = Record<
@@ -56,7 +62,7 @@ function ChartContainer({
   }
 }) {
   const uniqueId = React.useId()
-  const chartId = `chart-${id ?? uniqueId.replace(/:/g, "")}`
+  const chartId = `chart-${safeCssKey(id ?? uniqueId)}`
 
   return (
     <ChartContext.Provider value={{ config }}>
@@ -98,10 +104,12 @@ const ChartStyle = ({ id, config }: { id: string; config: ChartConfig }) => {
 ${prefix} [data-chart=${id}] {
 ${colorConfig
   .map(([key, itemConfig]) => {
-    const color =
+    const color = safeCssColor(
       itemConfig.theme?.[theme as keyof typeof itemConfig.theme] ??
-      itemConfig.color
-    return color ? `  --color-${key}: ${color};` : null
+        itemConfig.color
+    )
+    const k = safeCssKey(key)
+    return color && k ? `  --color-${k}: ${color};` : null
   })
   .join("\n")}
 }

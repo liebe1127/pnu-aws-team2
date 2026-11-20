@@ -33,6 +33,21 @@ else
   aws dynamodb wait table-exists --table-name "$DDB_TABLE"
   echo "생성: DynamoDB $DDB_TABLE"
 fi
+# 시점 복구(PITR, 최근 35일): 저장된 대시보드는 다시 만들 수 없는 유일한 데이터. 여러 번 켜도 안전
+aws dynamodb update-continuous-backups --table-name "$DDB_TABLE" \
+  --point-in-time-recovery-specification PointInTimeRecoveryEnabled=true >/dev/null
+echo "OK: DynamoDB PITR 켬"
+# TTL: 질문 이력(q# 항목)의 ttl 속성(epoch 초, backend/store.py가 30일 뒤로 기록) 이 지나면 자동 삭제.
+# 대시보드 항목에는 ttl이 없어 지워지지 않는다. 이미 켜져 있으면 update가 오류를 내므로 먼저 확인
+TTL_STATUS=$(aws dynamodb describe-time-to-live --table-name "$DDB_TABLE" \
+  --query 'TimeToLiveDescription.TimeToLiveStatus' --output text)
+if [ "$TTL_STATUS" = "ENABLED" ] || [ "$TTL_STATUS" = "ENABLING" ]; then
+  echo "있음: DynamoDB TTL ($TTL_STATUS)"
+else
+  aws dynamodb update-time-to-live --table-name "$DDB_TABLE" \
+    --time-to-live-specification "Enabled=true,AttributeName=ttl" >/dev/null
+  echo "OK: DynamoDB TTL 켬 (속성 ttl)"
+fi
 
 # Athena workgroup: 결과 위치 고정 + 쿼리 1회 스캔 1GB 상한 (비용 보호)
 if aws athena get-work-group --work-group "$ATHENA_WG" >/dev/null 2>&1; then
