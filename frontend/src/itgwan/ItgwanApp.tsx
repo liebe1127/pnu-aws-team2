@@ -658,7 +658,7 @@ export default function ItgwanApp() {
           <DaySpark usage={usage} day={day} hour={hour} />
           <p>하루 <b>{fmt(todayKwh)} {EU()}</b> · 최대 <b>{hourOf(peak.k)}시 {fmt(peak.kw)} {PU()}</b></p>
           <p className="hud-status" title={`이상 목록: ${apiAnoms ? (snapshot ? '저장본' : '서버 조회') : '화면 계산'} · AI 질문: ${{ idle: '질문 전', asking: '분석 중', ok: '응답 완료', fail: '연결 실패' }[ai]}`}>
-            {currentDataset() === DEFAULT_DATASET ? '가상 데이터' : dataKind()} · {online ? `${rangeMonths()} 사후 분석` : <b className="warn">화면 내장 주</b>}
+            {currentDataset() === DEFAULT_DATASET ? '가상 데이터 · 호실은 전기만' : dataKind()} · {online ? `${rangeMonths()} 사후 분석` : <b className="warn">화면 내장 주</b>}
             {' · '}<b className={apiAnoms && !snapshot ? 'ok' : 'warn'}>{apiAnoms ? (snapshot ? '저장본' : '서버 조회') : '화면 계산'}</b>
             {' · '}AI <b className={ai === 'ok' ? 'ok' : ai === 'fail' ? 'warn' : ''}>{{ idle: '대기', asking: '분석 중', ok: '응답', fail: '실패' }[ai]}</b></p>
           {!online && <p>내장된 {fmtDay(weekStart)}–{fmtDay(weekEnd)}만 조회할 수 있습니다.</p>}

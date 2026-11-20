@@ -1,6 +1,6 @@
 'use client';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ReferenceArea, Tooltip, XAxis, YAxis } from 'recharts';
-import { T, getProfile, roomSuffix, twinName } from '@/lib/terms';
+import { EU, T, getProfile, roomSuffix, twinName } from '@/lib/terms';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { ChartContainer, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
@@ -268,7 +268,7 @@ export function LineWidget({ w, height = 260 }: { w: WidgetSpec; height?: number
 /** 표 머리글: 현장 용어(건물 → 동 등)를 반영. 부산대는 COL_KO 그대로 */
 export function colLabel(c: string): string {
   const u = T().unit;
-  const own: Record<string, string> = { building: u, n: `${u} 수`, building_name: `${u}명`, buildings: `${u} 수` };
+  const own: Record<string, string> = { building: u, n: `${u} 수`, building_name: `${u}명`, buildings: `${u} 수`, excess_kwh: `이상일 초과 ${EU()}` };
   return own[c] ?? COL_KO[c] ?? getProfile().meters[c]?.label ?? c;
 }
 

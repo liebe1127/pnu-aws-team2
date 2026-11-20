@@ -48,6 +48,7 @@ class State(TypedDict, total=False):
     focus: dict
     question: str
     site: str
+    meters: list
     history: list
     plan: dict
     results: list
@@ -382,7 +383,46 @@ def _run_tools_serial(state: State) -> State:
     return state
 
 
+METER_TOOLS = {"ranking", "trend", "compare_period", "anomalies", "explain", "similar", "campus"}
+
+
+def _apply_meters(state: State) -> None:
+    """화면 체크박스(선택 미터)를 질문 해석 결과에 반영. 질문에 미터를 직접 말했으면 그대로 둔다."""
+    meters = state.get("meters") or []
+    if not meters:
+        return
+    for c in state["plan"]["calls"]:
+        a = c.setdefault("args", {})
+        if c["tool"] not in METER_TOOLS or a.get("meter"):
+            continue
+        if c["tool"] == "campus" and len(meters) > 1:
+            a["meters"] = meters
+        elif len(meters) == 1 or c["tool"] != "explain":
+            a["meter"] = meters[0]  # 여러 개여도 순위·이상 목록은 첫 미터(기준), 원인 조사는 아래에서 미터별 꺾은선을 덧붙인다
+
+
+def _add_meter_series(state: State) -> None:
+    meters = state.get("meters") or []
+    if len(meters) < 2:
+        return
+    for r in state.get("results", []):
+        f = r.get("facts") or {}
+        if r.get("tool") == "explain" and f.get("building") and f.get("period"):
+            hit = A.buildings()[A.buildings().name == f["building"]]
+            if not hit.empty:
+                w = A.meter_series(str(hit.building_id.iloc[0]), meters, f["period"])
+                if w:
+                    state.setdefault("widgets", []).append(w)
+
+
 def run_tools(state: State) -> State:
+    _apply_meters(state)
+    state = _run_tools_inner(state)
+    _add_meter_series(state)
+    return state
+
+
+def _run_tools_inner(state: State) -> State:
     calls = [c for c in state["plan"]["calls"] if c["tool"] not in ("sql", "chat")]
     if len(calls) < 2:
         return _run_tools_serial(state)
@@ -527,6 +567,7 @@ COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분
 - 이상 구간(anomaly_ranges)이 있으면 결론 또는 근거에 그 날짜를 쓴다. 대표 확인 주(start~end)는 '이상이 몰린 기간'이라고 쓰지 않는다.
 - 목록 결과에 count(전체)와 shown(표시)이 다르면 "전체 N곳 중 상위 M곳"으로 쓴다. 표시 개수를 전체처럼 쓰지 않는다.
 - precomputed=true인 결과는 배포 때 미리 계산한 값이다. 지금 새로 분석한 것처럼 쓰지 않는다.
+- 결과에 caveat_meter(가스 등 참고용 미터 안내)가 있으면 근거 줄 하나로 짧게 쓴다.
 - 결과에 error가 있으면 그 내용(데이터 없음·비교 불가)을 결론으로 쓰고 0이나 추정값을 만들지 않는다.
 - 브리핑(intent=briefing)은 "<facts.period> 먼저 볼 이상은 N건" 식으로 쓴다. N = facts.count(= top3 길이) 그대로. 캠퍼스 경고·주의 건물 수를 N에 더하지 않는다. 요청 개수·부족한 개수는 언급하지 않는다.
 JSON만 출력: {"answer": "...", "suggestions": ["후속 질문1", "후속 질문2", "후속 질문3"]}
@@ -729,7 +770,7 @@ def build_graph():
 _graph = None
 
 
-def ask(question: str, history: list | None = None, site: str | None = None) -> dict:
+def ask(question: str, history: list | None = None, site: str | None = None, meters=None) -> dict:
     global _graph
     if _graph is None:
         _graph = build_graph()
@@ -738,7 +779,7 @@ def ask(question: str, history: list | None = None, site: str | None = None) -> 
     h = langfuse_handler()
     cfg = {"callbacks": [h], "run_name": "team2-ask"} if h else {}
     out = _graph.invoke({"question": question.strip()[:QUESTION_CHARS], "history": _clean_history(history), "trace": [],
-                         "site": A.site_of(site)}, config=cfg)
+                         "site": A.site_of(site), "meters": A.parse_meters(meters) if meters else []}, config=cfg)
     flush()
     return {"answer": out.get("answer", ""), "widgets": out.get("widgets", []), "trace": out.get("trace", []),
             "intent": out.get("intent"), "suggestions": out.get("suggestions", []), "focus": out.get("focus"),
@@ -749,16 +790,17 @@ _briefing_cache = OrderedDict()
 _briefing_lock = Lock()
 
 
-def briefing(site: str | None = None) -> dict:
+def briefing(site: str | None = None, meters=None) -> dict:
     site = A.site_of(site)
-    key = (site, config.TODAY, str(config.DATA_DIR), config.QUERY_ENGINE, _llm_cache_key())
+    meters = A.parse_meters(meters)
+    key = (site, tuple(meters), config.TODAY, str(config.DATA_DIR), config.QUERY_ENGINE, _llm_cache_key())
     # Lambda normally handles one invocation at a time; local concurrent callers also share one fill.
     with _briefing_lock:
         if key in _briefing_cache:
             _briefing_cache.move_to_end(key)
             return deepcopy(_briefing_cache[key])
         t0 = time.time()
-        r = A.briefing(site)
+        r = A.briefing(site, meters) if meters != [A._primary()] else A.briefing(site)  # 기본(기준 미터)은 예전 호출 그대로
         r.facts, r.widgets = profile.localize_obj(r.facts), profile.localize_obj(r.widgets)
         state: State = {"question": "오늘 볼 이상 3건 브리핑", "site": site,
                         "plan": {"intent": "briefing", "calls": [], "assumption": None},

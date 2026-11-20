@@ -71,6 +71,8 @@ export interface MetaResponse {
   campus?: string;
   period: [string, string];
   meters?: string[]; // 지금은 ['electricity'] 하나. 가스·수도가 오면 늘어난다
+  /** 미터 체크박스용: primary = 브리핑 기준 미터, reliability 'reference' = 예상 모델 신뢰 낮음(참고용) */
+  meters_info?: { key: string; label: string; unit: string; primary: boolean; reliability: 'normal' | 'reference' }[];
   buildings: BuildingMeta[];
   data_quality?: Record<string, number | Record<string, number>>;
   has_weather?: boolean; // 기온 데이터가 있는 데이터셋인지
