@@ -170,6 +170,8 @@ export default function V2Page() {
   const meterInfo = (m: string) => meta?.meters_info?.find((x) => x.key === m);
   const meterLabel = (m: string) => meterInfo(m)?.label ?? (m === 'gas' ? '가스' : '전기');
   const mMap = useMemo(() => (meter === 'electricity' ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map'), [meter, brief, otherBriefs]);
+  // 방별 데이터는 전기뿐(가스는 건물 단위만): 다른 미터를 보다가 3D 자세히 보기를 열면 알린다
+  useEffect(() => { if (detail && meter !== 'electricity') say(`방별 ${meterLabel(meter)} 데이터는 없어 전기로 보여요`, true); }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
   const mRows = useMemo(() => (mMap?.data ?? []) as Row[], [mMap]); // 지도 색도 이 미터 값(배열이 매번 바뀌면 지도가 다시 만들어진다)
   const mMonth = mMap?.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
   const sel = picked ? mRows.find((r) => String(r.name) === picked) : undefined;
