@@ -8,7 +8,7 @@
     floorplan/IT관_층별도면.json
     python data_prep/build_pnu.py --src "../data"
 출력: data/pnu/*.csv·parquet + meta_pnu.json + anomalies.json, 짝 표는 <src>/csv/부산대_전남대_짝표.csv 에도 저장
-일·시간 단위는 월 값을 나눈 것 (build_pnu_time.py, 24시간 모양은 <src>/csv/BDG2_교육건물_24시간모양.csv)
+일·시간 단위는 월 값을 BDG2 실제 건물(부산과 기후 비슷한 사이트)의 실제 하루 기록 모양으로 나눈 것 (build_pnu_time.py, BDG2 data/*.parquet 필요)
 
 건물 월 사용량 E(b,m) = k(b) × C(b,m) × A(묶음,m) × T(m)   (design.md 3.1)
 IT관 방 월 사용량 = 상시(서버 고정 + 용도별 면적) + 활동(수업 시간 × 면적), 매월 방 합계 = IT관 값 (design.md 3.2)
@@ -296,7 +296,9 @@ def main():
     rm = room_monthly(rooms, bm[bm.building_code == IT_CODE].set_index("month").kwh, ch)
     planted = plant(bm, rm)
     checks = validate(b, bm, rooms, rm)
-    tt = split_time(src, b, bm, rm, TERMS, THESIS_WEIGHT, IT_CODE, src / "csv/BDG2_교육건물_24시간모양.csv")
+    tt, tmpl, tmpl_days = split_time(src, b, bm, rm, TERMS, THESIS_WEIGHT, IT_CODE)
+    tmpl.to_csv(src / "csv/부산대_BDG2_짝표.csv", index=False, encoding="utf-8-sig")
+    tmpl_days.to_csv(OUT / "time_template_days.csv", index=False, encoding="utf-8-sig")
     checks |= validate_time(bm, rm, tt, IT_CODE)
 
     cols = ["building_code", "name", "sqm", "cnu_group", "cnu_member", "match_basis", "assumed", "k"]

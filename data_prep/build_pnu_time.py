@@ -1,10 +1,12 @@
-"""부산대 월별 가상 데이터 → 일·시간 단위로 나누기 (build_pnu.py가 부른다, spec design.md 3.4).
+"""부산대 월별 가상 데이터 → 일·시간 단위 (build_pnu.py가 부른다, spec design.md 3.4).
 
-원칙: 월 합계는 그대로 두고 날·시간으로만 나눈다 (일 합계 = 월 값, 시간 합계 = 일 값).
-- 날 나누기: 요일·공휴일·방학 평일 비율 (BDG2 교육 건물 실측 중앙값) × 날마다 작은 흔들림
-- 시간 나누기: BDG2 용도별 24시간 모양 (평일·주말) × 시간마다 작은 흔들림
-- IT관 방: 수업 몫은 실제 시간표 슬롯(30분)에, 상시 몫은 실험동 모양으로, 서버실 고정 몫은 균등하게
-- 심은 이상: A1은 8월 내내 24시간 켜짐(밤에도 보임), A2는 5월 중 12일 동안 24시간 추가 가동
+월 합계는 그대로 두고, 날·시간 모양은 BDG2 실제 건물의 실제 하루 기록을 가져온다 (무작위 값 없음).
+1) 부산과 기후가 비슷한 BDG2 사이트: 1~10월 월평균 기온 차이(RMSE)가 CLIMATE_RMSE_MAX ℃ 이하
+2) 부산대 건물마다 같은 종류(실험·강의·학생회관)이고 면적이 가까운 BDG2 대학 건물 1개를 짝짓는다
+3) 2026년 하루마다 그 건물의 실제 하루(같은 요일, 같은 학기/방학 상태, 가장 가까운 날짜)를 붙인다. 공휴일 = 일요일 기록
+4) 그 달 합계가 월 값과 같도록 배율만 맞춘다
+IT관 방: 상시 몫은 IT관 짝 건물의 실제 시간 모양, 수업 몫은 실제 시간표 30분 슬롯, 서버실 고정 몫은 균등.
+심은 이상: A1은 8월 내내 24시간 켜짐, A2는 5월 중 12일 동안 24시간 추가 가동.
 """
 from __future__ import annotations
 
@@ -15,39 +17,18 @@ import numpy as np
 import pandas as pd
 
 ROOT = Path(__file__).resolve().parent.parent
-BDG2_HOURLY = ROOT / "data" / "energy_hourly.parquet"
-BDG2_BUILDINGS = ROOT / "data" / "buildings.parquet"
-SHAPE_USES = ["College Laboratory", "College Classroom", "Research", "Academic"]
-# 전남대 묶음 → BDG2 용도 (24시간 모양·주말 비율을 가져올 곳). 나머지 묶음은 College Classroom
-GROUP_SHAPE = {"공대": "College Laboratory", "자연대": "College Laboratory", "약대": "College Laboratory",
-               "생활과학대학": "College Laboratory", "공동실험관": "Research", "도서관": "Academic"}
-BREAK_WEEKDAY = 0.96  # 방학 평일 ÷ 학기 평일 (BDG2 교육 건물 전기 중앙값 0.963)
-DAY_NOISE, HOUR_NOISE = 0.04, 0.03  # 날·시간마다 흔들림 (로그정규 표준편차) — 가정, 합계는 다시 맞춘다
+BDG2 = ROOT / "data"
+CLIMATE_RMSE_MAX = 5.0  # ℃
+# BDG2 용도 → 종류. K-12·기타 용도는 쓰지 않는다
+KIND_USES = {"lab": ["College Laboratory", "Research"],
+             "class": ["College Classroom", "Classroom", "Academic", "Other - Education"],
+             "student": ["Student Union", "Student Center"]}
+LAB_GROUPS = {"공대", "자연대", "약대", "생활과학대학", "공동실험관"}
+STUDENT_NAMES = ("학생회관", "문창회관")
+MIN_OK_DAYS = 0.9  # 짝 후보: 2016~2017 중 24시간 다 있고 이상값 없는 날이 90% 이상
+REUSE_PENALTY = 0.5  # 같은 BDG2 건물을 또 쓰면 점수에 더함 (되도록 다른 건물)
 A2_WINDOW = ("2026-05-11", "2026-05-22")  # 제2공학관 추가 가동 기간 — 가정
-SEED = 2026
 DAY = {"월": 0, "화": 1, "수": 2, "목": 3, "금": 4, "토": 5}
-
-
-def bdg2_shapes(path: Path) -> pd.DataFrame:
-    """BDG2 교육 건물 용도별 24시간 모양 (평일 평균 = 1 기준, 건물 중앙값). 없으면 data/energy_hourly.parquet에서 만든다."""
-    if path.exists():
-        s = pd.read_csv(path)
-    else:
-        b = pd.read_parquet(BDG2_BUILDINGS, columns=["building_id", "use"])
-        h = pd.read_parquet(BDG2_HOURLY, columns=["building_id", "ts", "meter", "value", "is_outlier"],
-                            filters=[("meter", "==", "electricity")])
-        h = h[~h.is_outlier].merge(b)
-        h = h[h.use.isin(SHAPE_USES)]
-        h["hour"], h["weekend"] = h.ts.dt.hour, h.ts.dt.day_of_week >= 5
-        p = h.groupby(["use", "building_id", "weekend", "hour"]).value.mean().unstack("hour").reset_index()
-        hrs = list(range(24))
-        wd = p[~p.weekend].set_index("building_id")[hrs].mean(axis=1)
-        p[hrs] = p[hrs].div(p.building_id.map(wd), axis=0)
-        s = p.groupby(["use", "weekend"])[hrs].median().reset_index()
-        s.columns = [f"h{c:02d}" if isinstance(c, int) else c for c in s.columns]
-        s["n_buildings"] = s.use.map(h.groupby("use").building_id.nunique())
-        s.round(4).to_csv(path, index=False, encoding="utf-8-sig")
-    return s
 
 
 def calendar_days(terms) -> pd.DataFrame:
@@ -56,7 +37,6 @@ def calendar_days(terms) -> pd.DataFrame:
     d["month"] = d.date.dt.strftime("%Y-%m")
     d["weekday"] = d.date.dt.day_of_week
     d["is_holiday"] = d.date.dt.date.map(lambda x: x in kr)
-    d["weekend"] = (d.weekday >= 5) | d.is_holiday
     d["term"] = "방학"
     for term, s, e in terms:
         d.loc[d.date.between(s, e), "term"] = term
@@ -64,31 +44,78 @@ def calendar_days(terms) -> pd.DataFrame:
     return d
 
 
-def _split_days(units: pd.DataFrame, key: str, days: pd.DataFrame, shapes: pd.DataFrame, rng) -> pd.DataFrame:
-    """units: [key, month, kwh, shape_use] → key × 날 kwh (월 합계 유지)."""
-    hcols = [f"h{i:02d}" for i in range(24)]
-    ratio = shapes.assign(r=shapes[hcols].mean(axis=1)).set_index(["use", "weekend"]).r
-    x = units.merge(days, on="month")
-    w = x.set_index(["shape_use", "weekend"]).index.map(ratio).to_numpy()
-    w = w * np.where(~x.weekend & (x.term == "방학"), BREAK_WEEKDAY, 1.0)
-    w = w * rng.lognormal(0, DAY_NOISE, len(x))
-    x["w"] = w
-    x["kwh"] = x.kwh * x.w / x.groupby([key, "month"]).w.transform("sum")
-    return x.drop(columns="w")
+def busan_rmse(src: Path) -> pd.Series:
+    """BDG2 사이트별 1~10월 월평균 기온과 부산(부울경 2026) 월평균의 차이(RMSE, ℃)."""
+    c = pd.read_csv(src / "csv/부산_2026년_1-10월_기후특성_요약.csv", dtype=str)
+    busan = pd.Series(c["부울경_평균기온_C"].astype(float).values, index=c["월"].str[5:].astype(int))
+    d = pd.read_parquet(BDG2 / "energy_daily.parquet", columns=["building_id", "meter", "date", "avg_temp"],
+                        filters=[("meter", "==", "electricity")])
+    d = d.merge(pd.read_parquet(BDG2 / "buildings.parquet", columns=["building_id", "site_id"]))
+    clim = d.groupby(["site_id", pd.to_datetime(d.date).dt.month]).avg_temp.mean().unstack()[busan.index]
+    return ((clim - busan) ** 2).mean(axis=1).pow(0.5).round(2)
 
 
-def _split_hours(daily: pd.DataFrame, key: str, shapes: pd.DataFrame, rng) -> pd.DataFrame:
-    """daily: [key, date, kwh, shape_use, weekend] → key × 시간 kwh (일 합계 유지)."""
-    hcols = [f"h{i:02d}" for i in range(24)]
-    sh = shapes.set_index(["use", "weekend"])[hcols]
-    m = sh.loc[pd.MultiIndex.from_arrays([daily.shape_use, daily.weekend])].to_numpy()
-    m = m * rng.lognormal(0, HOUR_NOISE, m.shape)
-    m = m / m.sum(axis=1, keepdims=True) * daily.kwh.to_numpy()[:, None]
-    out = pd.DataFrame(m, columns=range(24))
-    out[key], out["date"] = daily[key].to_numpy(), daily.date.to_numpy()
-    out = out.melt(id_vars=[key, "date"], var_name="hour", value_name="kwh")
-    out["ts"] = out.date + pd.to_timedelta(out.hour.astype(int), unit="h")
-    return out[[key, "ts", "kwh"]]
+def kind_of(r) -> str:
+    if any(k in r["name"] for k in STUDENT_NAMES):  # r.name은 행 번호라 ["name"]
+        return "student"
+    return "lab" if r["cnu_group"] in LAB_GROUPS else "class"
+
+
+def pick_templates(b: pd.DataFrame, rmse: pd.Series) -> tuple[pd.DataFrame, pd.DataFrame]:
+    """부산대 건물 → BDG2 짝 건물. 반환: 짝 표, 후보 건물의 일별 유효 기록."""
+    cand = pd.read_parquet(BDG2 / "buildings.parquet", columns=["building_id", "site_id", "use", "sqm"])
+    sites = rmse[rmse <= CLIMATE_RMSE_MAX].index
+    cand = cand[cand.site_id.isin(sites) & cand.use.isin(sum(KIND_USES.values(), []))]
+    h = pd.read_parquet(BDG2 / "energy_hourly.parquet", columns=["building_id", "ts", "meter", "value", "is_outlier"],
+                        filters=[("meter", "==", "electricity"), ("building_id", "in", cand.building_id.tolist())])
+    h["day"], h["hour"] = h.ts.dt.normalize(), h.ts.dt.hour
+    g = h.groupby(["building_id", "day"]).agg(n=("value", "size"), bad=("is_outlier", "sum"), s=("value", "sum"))
+    good = g[(g.n == 24) & (g.bad == 0) & (g.s > 0)].index
+    ok = pd.Series(1, index=good).groupby(level=0).size() / g.groupby(level=0).size()
+    cand = cand[cand.building_id.map(ok).fillna(0) >= MIN_OK_DAYS].copy()
+    cand["climate_rmse"] = cand.site_id.map(rmse)
+    cand["kind"] = cand.use.map({u: k for k, us in KIND_USES.items() for u in us})
+
+    used: dict[str, int] = {}
+    rows = []
+    for r in b.assign(kind=b.apply(kind_of, axis=1)).sort_values("sqm", ascending=False).itertuples():
+        c = cand[cand.kind == r.kind]
+        score = (np.log(c.sqm / r.sqm).abs() + 0.1 * c.climate_rmse
+                 + REUSE_PENALTY * c.building_id.map(used).fillna(0))
+        t = c.loc[score.idxmin()]
+        rows.append({"building_code": r.building_code, "name": r.name, "kind": r.kind, "sqm": r.sqm,
+                     "bdg2_building": t.building_id, "bdg2_site": t.site_id, "bdg2_use": t.use,
+                     "bdg2_sqm": t.sqm, "climate_rmse": t.climate_rmse, "reuse": used.get(t.building_id, 0)})
+        used[t.building_id] = used.get(t.building_id, 0) + 1
+    tm = pd.DataFrame(rows)
+    hv = h[h.building_id.isin(tm.bdg2_building) & h.set_index(["building_id", "day"]).index.isin(good)]
+    prof = hv.pivot_table(index=["building_id", "day"], columns="hour", values="value")
+    return tm, prof
+
+
+def map_days(days: pd.DataFrame, bid: str, prof: pd.DataFrame, reuse: int) -> pd.DataFrame:
+    """2026년 하루마다 BDG2 건물 bid의 실제 하루 하나: 같은 요일 종류·학기/방학, 가장 가까운 날짜.
+    같은 BDG2 건물을 두 번째로 쓰는 부산대 건물은 다른 해(2016 ↔ 2017)를 먼저 고른다."""
+    cd = pd.DataFrame({"day": prof.loc[bid].index})
+    us = holidays.US(years=[2016, 2017])
+    md = cd.day.dt.strftime("%m-%d")
+    cd["brk"] = ((md >= "05-15") & (md <= "08-20")) | (md >= "12-16") | (md <= "01-15")  # build.py와 같은 BDG2 방학 정의
+    cd["dowc"] = np.where(cd.day.dt.date.map(lambda x: x in us), 6, cd.day.dt.day_of_week)
+    cd["doy"] = cd.day.dt.day_of_year
+    pref_year = 2017 if reuse % 2 == 0 else 2016
+    k = days.assign(dowc=np.where(days.is_holiday, 6, days.weekday), brk=days.term == "방학",
+                    doy=days.date.dt.day_of_year)
+    dd = np.abs(k.doy.to_numpy()[:, None] - cd.doy.to_numpy()[None, :])
+    dd = np.minimum(dd, 365 - dd).astype(float)
+    dd += 1000 * (k.dowc.to_numpy()[:, None] != cd.dowc.to_numpy()[None, :])  # 요일 종류는 꼭 맞춘다
+    dd += 60 * (k.brk.to_numpy()[:, None] != cd.brk.to_numpy()[None, :])  # 학기/방학은 60일 안에 맞는 날이 있으면 맞춘다
+    dd += 3 * (cd.day.dt.year.to_numpy()[None, :] != pref_year)
+    pick = []
+    for row in dd:  # 같은 BDG2 하루를 두 번 쓰지 않는다 (똑같은 날이 반복되면 티가 난다)
+        row = row.copy()
+        row[pick] = np.inf
+        pick.append(int(row.argmin()))
+    return pd.DataFrame({"date": k.date.to_numpy(), "bdg2_date": cd.day.to_numpy()[pick]})
 
 
 def _flat(units: pd.DataFrame, key: str, col: str, start=None, end=None) -> pd.DataFrame:
@@ -115,35 +142,43 @@ def class_slots(src: Path, terms, thesis_weight: float, days: pd.DataFrame) -> p
 
 
 def split_time(src: Path, b: pd.DataFrame, bm: pd.DataFrame, rm: pd.DataFrame, terms, thesis_weight: float,
-               it_code: str, shapes_path: Path) -> dict[str, pd.DataFrame]:
-    rng = np.random.default_rng(SEED)
-    shapes = bdg2_shapes(shapes_path)
+               it_code: str) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
     days = calendar_days(terms)
+    rmse = busan_rmse(src)
+    tm, prof = pick_templates(b, rmse)
+    hours = pd.date_range("2026-01-01", "2026-10-31 23:00", freq="h")
 
-    # 1) IT관 외 건물: 월 → 날 → 시간, A2 추가분은 기간 내 24시간 균등
-    units = bm[bm.building_code != it_code].merge(b[["building_code", "cnu_group"]])
-    units["shape_use"] = units.cnu_group.map(GROUP_SHAPE).fillna("College Classroom")
-    units["normal"] = units.kwh - units.kwh_extra
-    d = _split_days(units[["building_code", "month", "normal", "shape_use"]].rename(columns={"normal": "kwh"}),
-                    "building_code", days, shapes, rng)
-    h = _split_hours(d, "building_code", shapes, rng)
-    ex = units[units.kwh_extra > 0]
+    # 1) 건물: 실제 하루 기록을 이어 붙여 시간 모양 → 월 합계(심은 추가분 제외)에 맞춰 배율
+    shape, day_rows = {}, []
+    for r in tm.itertuples():
+        mp = map_days(days, r.bdg2_building, prof, r.reuse)
+        v = prof.loc[r.bdg2_building].loc[mp.bdg2_date].to_numpy().ravel()
+        shape[r.building_code] = pd.Series(v, index=hours)
+        day_rows.append(mp.assign(building_code=r.building_code, bdg2_building=r.bdg2_building))
+    sh = pd.DataFrame(shape)
+    month = hours.strftime("%Y-%m")
+    norm = sh / sh.groupby(month).transform("sum")  # 그 달 합 = 1
+    target = bm.assign(normal=bm.kwh - bm.kwh_extra).pivot(index="month", columns="building_code", values="normal")
+    h = norm * target.loc[month].set_axis(hours)
+    h = h.rename_axis("ts").reset_index().melt(id_vars="ts", var_name="building_code", value_name="kwh")
+    ex = bm[(bm.kwh_extra > 0) & (bm.building_code != it_code)]
     if len(ex):
         h = pd.concat([h, _flat(ex, "building_code", "kwh_extra", *A2_WINDOW)])
 
-    # 2) IT관 방: 고정(균등) + 상시(실험동 모양) + 수업(시간표 슬롯) + A1 추가(그 달 24시간 균등)
-    base = rm[["room_id", "month", "kwh_base"]].rename(columns={"kwh_base": "kwh"}).assign(shape_use="College Laboratory")
-    rd = _split_days(base, "room_id", days, shapes, rng)
-    rh = [_split_hours(rd, "room_id", shapes, rng), _flat(rm, "room_id", "kwh_fixed"), _flat(rm, "room_id", "kwh_extra")]
+    # 2) IT관 방: 상시 몫 = IT관 짝 건물 시간 모양, 수업 몫 = 시간표 슬롯, 고정·A1 = 균등
+    p = norm[it_code].rename("p").rename_axis("ts").reset_index().assign(month=month)
+    base = rm[["room_id", "month", "kwh_base"]].merge(p, on="month")
+    rh = [base.assign(kwh=base.kwh_base * base.p)[["room_id", "ts", "kwh"]],
+          _flat(rm, "room_id", "kwh_fixed"), _flat(rm, "room_id", "kwh_extra")]
     sl = class_slots(src, terms, thesis_weight, days).merge(rm[["room_id", "month", "kwh_class"]])
     sl["kwh"] = sl.kwh_class * sl.w / sl.groupby(["room_id", "month"]).w.transform("sum")
     rh.append(sl[["room_id", "ts", "kwh"]])
     rh = pd.concat(rh).groupby(["room_id", "ts"], as_index=False).kwh.sum()
-    grid = pd.MultiIndex.from_product([rm.room_id.unique(), pd.date_range("2026-01-01", "2026-10-31 23:00", freq="h")],
-                                      names=["room_id", "ts"])
+    grid = pd.MultiIndex.from_product([rm.room_id.unique(), hours], names=["room_id", "ts"])
     rh = rh.set_index(["room_id", "ts"]).reindex(grid, fill_value=0.0).reset_index()
 
     # IT관 건물 시간 값 = 방 합계
+    h = h[h.building_code != it_code]
     it_h = rh.groupby("ts", as_index=False).kwh.sum().assign(building_code=it_code)
     h = pd.concat([h, it_h]).groupby(["building_code", "ts"], as_index=False).kwh.sum()
 
@@ -164,9 +199,11 @@ def split_time(src: Path, b: pd.DataFrame, bm: pd.DataFrame, rm: pd.DataFrame, t
     for df in (pd_, rd_):
         df["kwh"] = df.kwh.round(2)
         df["date"] = df.date.dt.date
-    return {"pnu_daily": pd_, "pnu_hourly": h[["building_code", "ts", "kwh"]],
-            "it_room_daily": rd_[["room_id", "date", "kwh", "class_hours", "day_type", "term"]],
-            "it_room_hourly": rh[["room_id", "ts", "kwh"]]}
+    tables = {"pnu_daily": pd_, "pnu_hourly": h[["building_code", "ts", "kwh"]],
+              "it_room_daily": rd_[["room_id", "date", "kwh", "class_hours", "day_type", "term"]],
+              "it_room_hourly": rh[["room_id", "ts", "kwh"]]}
+    tm["site_climate_rmse_c"] = tm.bdg2_site.map(rmse)
+    return tables, tm, pd.concat(day_rows, ignore_index=True)
 
 
 def validate_time(bm: pd.DataFrame, rm: pd.DataFrame, t: dict[str, pd.DataFrame], it_code: str) -> dict:
