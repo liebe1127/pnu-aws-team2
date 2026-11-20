@@ -42,6 +42,12 @@ def twin_weeks(first: date, last: date) -> list[tuple[str, int]]:
     return out
 
 
+def tool_failed(body: dict) -> bool:
+    """도구·SQL 단계가 실패한 답인지 (agent가 trace output_summary를 '오류: …'로 남김)."""
+    return any(t.get("step") in ("tool", "sql") and str(t.get("output_summary", "")).startswith("오류")
+               for t in body.get("trace") or [])
+
+
 def briefing_questions(briefing: dict) -> list[str]:
     """화면이 보내는 문장 그대로: 후보 행의 q(기간 포함), 없으면 추천 질문 중 '<이름> …왜 많이 썼어?', 그것도 없으면 '<이름> 왜 많이 썼어?'."""
     sug = [str(s).strip() for s in briefing.get("suggestions") or [] if str(s).strip()]
@@ -88,9 +94,12 @@ def main() -> None:
     # 브리핑에서 바로 누르는 질문(우선 조사 후보 = 화면이 접속하자마자 1순위를 자동 조사, 추천 질문)도 미리 답해 둔다
     for q in briefing_questions(briefing or {}):
         t0 = time.time()
-        status, body = handler.route("POST", "/ask", {}, {"question": q, "userId": "precompute"}, {}, use_precomputed=False)
-        if status != 200 or not body.get("answer"):
-            print(f"건너뜀 /ask {q}: {status}")
+        for _ in range(3):  # 질문 이해(LLM)가 가끔 잘못된 인자를 내 도구가 실패한다 → 실패 답은 저장하지 않고 다시 시도
+            status, body = handler.route("POST", "/ask", {}, {"question": q, "userId": "precompute"}, {}, use_precomputed=False)
+            if status == 200 and body.get("answer") and not tool_failed(body):
+                break
+        else:
+            print(f"건너뜀 /ask {q}: {status} (도구 오류 → 요청 때 실시간으로 답함)")
             continue
         body.pop("pin_suggestion", None)  # 사용자별 값 → 요청 때 계산
         save(handler.ask_key(q), body)
