@@ -1,0 +1,258 @@
+'use client';
+// IT관 3D: 층 슬랩 + 방 블록(사용량 히트맵) + 유리 외피 + 이상 방 맥동 발광 + 층 분해
+import { Canvas, useFrame } from '@react-three/fiber';
+import { CameraControls, Html } from '@react-three/drei';
+import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import type { Floor, Room, Usage } from './data';
+import { NON_METERED } from './data';
+import { C, WORLD, heatColor } from './tokens';
+
+const S = WORLD.scale;
+const CX = 50 * S;
+const CZ = 20 * S;
+
+export interface SceneProps {
+  floors: Floor[];
+  usage: Usage;
+  hour: number; // 0~167
+  norm: number; // 색 정규화 기준 kW
+  exploded: boolean;
+  shadows: boolean;
+  bloom: boolean;
+  selectedFloor: number | null;
+  selectedRoom: string | null;
+  alertRooms: Set<string>;
+  labels: { room: string; text: string }[];
+  focus: { kind: 'building' } | { kind: 'floor'; level: number } | { kind: 'room'; id: string };
+  onPickRoom: (id: string) => void;
+}
+
+function shapeOf(poly: number[][]) {
+  const s = new THREE.Shape();
+  poly.forEach(([x, y], i) => (i ? s.lineTo(x * S - CX, y * S - CZ) : s.moveTo(x * S - CX, y * S - CZ)));
+  s.closePath();
+  return s;
+}
+
+/** 층 index → 높이. B1(level 0)은 지면 아래. */
+function floorY(level: number, exploded: number) {
+  const idx = level === 0 ? -1 : level - 1;
+  return idx * WORLD.floorH * exploded;
+}
+
+function useExplode(target: boolean) {
+  const v = useRef(1);
+  useFrame((_, dt) => {
+    const goal = target ? WORLD.explode : 1;
+    v.current += (goal - v.current) * Math.min(1, dt * 4);
+  });
+  return v;
+}
+
+function FloorGroup({ floor, props, explode }: { floor: Floor; props: SceneProps; explode: React.MutableRefObject<number> }) {
+  const g = useRef<THREE.Group>(null);
+  const dim = props.selectedFloor !== null && props.selectedFloor !== floor.level;
+  useFrame(() => { if (g.current) g.current.position.y = floorY(floor.level, explode.current); });
+
+  const slabGeo = useMemo(() => {
+    const geos = [floor.outline, floor.outline2].filter(Boolean).map((p) => {
+      const geo = new THREE.ExtrudeGeometry(shapeOf(p as number[][]), { depth: WORLD.slab, bevelEnabled: false });
+      geo.rotateX(Math.PI / 2);
+      return geo;
+    });
+    return geos;
+  }, [floor]);
+  const shellGeo = useMemo(() => {
+    return [floor.outline, floor.outline2].filter(Boolean).map((p) => {
+      const geo = new THREE.ExtrudeGeometry(shapeOf(p as number[][]), { depth: WORLD.floorH * 0.9, bevelEnabled: false });
+      geo.rotateX(-Math.PI / 2);
+      return geo;
+    });
+  }, [floor]);
+  const edges = useMemo(() => shellGeo.map((g2) => new THREE.EdgesGeometry(g2, 30)), [shellGeo]);
+
+  return (
+    <group ref={g}>
+      {slabGeo.map((geo, i) => (
+        <mesh key={`s${i}`} geometry={geo} position={[0, 0, 0]} receiveShadow={props.shadows}>
+          <meshStandardMaterial color={C.slab} transparent opacity={dim ? 0.18 : 1} />
+        </mesh>
+      ))}
+      {floor.rooms.map((r) => (
+        <RoomBlock key={r.id} room={r} props={props} dim={dim} />
+      ))}
+      {shellGeo.map((geo, i) => (
+        <group key={`g${i}`}>
+          <mesh geometry={geo}>
+            <meshStandardMaterial color={C.glass} transparent opacity={dim ? 0.015 : 0.05} depthWrite={false} side={THREE.DoubleSide} />
+          </mesh>
+          <lineSegments geometry={edges[i]}>
+            <lineBasicMaterial color={C.glass} transparent opacity={dim ? 0.06 : 0.35} />
+          </lineSegments>
+        </group>
+      ))}
+    </group>
+  );
+}
+
+function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: boolean }) {
+  const mat = useRef<THREE.MeshStandardMaterial>(null);
+  const mesh = useRef<THREE.Mesh>(null);
+  const metered = !NON_METERED.includes(room.type);
+  const isCore = room.type === 'EV' || room.type === '계단' || room.type === '화장실';
+  const alert = props.alertRooms.has(room.id);
+  const sel = props.selectedRoom === room.id;
+  const kw = props.usage.rooms[room.id]?.[props.hour] ?? 0;
+  const t = metered ? Math.min(1, kw / props.norm) : 0;
+  const color = room.type === '외부' ? C.garden : room.type === '복도' ? C.slab : isCore ? C.core : heatColor(t);
+  const h = room.type === '복도' || room.type === '외부' ? 0.012 : isCore ? 0.03 : 0.05 + 0.32 * t;
+  const target = useRef(h);
+  target.current = h;
+
+  useFrame(({ clock }, dt) => {
+    if (mesh.current) {
+      const cur = mesh.current.scale.y;
+      mesh.current.scale.y = cur + (target.current - cur) * Math.min(1, dt * 6);
+      mesh.current.position.y = WORLD.slab / 2 + mesh.current.scale.y / 2;
+    }
+    if (mat.current) {
+      if (alert && !dim) {
+        const p = 0.5 + 0.5 * Math.sin(clock.elapsedTime * 3.2);
+        mat.current.emissive.set(C.alert);
+        mat.current.emissiveIntensity = 0.6 + 2.6 * p; // Bloom이 잡는 밝기
+      } else if (sel) {
+        mat.current.emissive.set(C.accent);
+        mat.current.emissiveIntensity = 0.9;
+      } else {
+        mat.current.emissiveIntensity = 0;
+      }
+    }
+  });
+
+  const pad = 0.12; // 벽 두께 느낌의 여백(평면 단위)
+  return (
+    <mesh
+      ref={mesh}
+      position={[(room.x + room.w / 2) * S - CX, 0.1, (room.y + room.h / 2) * S - CZ]}
+      scale={[Math.max(0.01, (room.w - pad) * S), 0.05, Math.max(0.01, (room.h - pad) * S)]}
+      castShadow={props.shadows}
+      onClick={(e) => { if (!metered || dim) return; e.stopPropagation(); props.onPickRoom(room.id); }}
+      onPointerOver={(e) => { if (metered && !dim) { e.stopPropagation(); document.body.style.cursor = 'pointer'; } }}
+      onPointerOut={() => { document.body.style.cursor = ''; }}
+    >
+      <boxGeometry args={[1, 1, 1]} />
+      <meshStandardMaterial ref={mat} color={color} transparent={dim} opacity={dim ? 0.12 : 1} roughness={0.55} metalness={0.05}
+        toneMapped={!alert} />
+    </mesh>
+  );
+}
+
+function Labels({ props, explode }: { props: SceneProps; explode: React.MutableRefObject<number> }) {
+  const idx = useMemo(() => {
+    const m = new Map<string, { r: Room; level: number }>();
+    props.floors.forEach((f) => f.rooms.forEach((r) => m.set(r.id, { r, level: f.level })));
+    return m;
+  }, [props.floors]);
+  return (
+    <>
+      {/* drei Html: 목록의 첫 라벨이 그려지지 않는 현상이 있어(원인 미확정) 보이지 않는 빈 라벨을 맨 앞에 둔다 */}
+      <Html position={[0, -50, 0]} style={{ display: 'none' }}><span /></Html>
+      {props.labels.map(({ room, text }) => {
+        const it = idx.get(room);
+        if (!it) return null;
+        return <FloatingLabel key={room} room={it.r} level={it.level} text={text} explode={explode} alert={props.alertRooms.has(room)} />;
+      })}
+    </>
+  );
+}
+
+function FloatingLabel({ room, level, text, explode, alert }: { room: Room; level: number; text: string; explode: React.MutableRefObject<number>; alert: boolean }) {
+  const g = useRef<THREE.Group>(null);
+  useFrame(() => { if (g.current) g.current.position.y = floorY(level, explode.current) + 0.5; });
+  return (
+    <group ref={g} position={[(room.x + room.w / 2) * S - CX, 0, (room.y + room.h / 2) * S - CZ]}>
+      <Html center distanceFactor={9} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
+        <div className={`itg-tag ${alert ? 'alert' : ''}`}>{text}</div>
+      </Html>
+    </group>
+  );
+}
+
+function CameraRig({ props, explode }: { props: SceneProps; explode: React.MutableRefObject<number> }) {
+  const cc = useRef<CameraControls>(null);
+  const key = JSON.stringify(props.focus) + props.exploded;
+  useEffect(() => {
+    const c = cc.current;
+    if (!c) return;
+    const ex = props.exploded ? WORLD.explode : 1;
+    const top = floorY(10, ex);
+    // 북동쪽에서 본다(903 등 북쪽 줄과 동쪽 끝 강의실이 한 화면에). 왼쪽 패널에 가리지 않게 화면 오른쪽으로 비킨다.
+    // 북동 시점의 화면 오른쪽 방향 = (-0.75, 0, -0.66) → 대상점을 반대(+x, +z)로 옮기면 건물이 오른쪽에 놓인다.
+    const sh = (k: number) => [0.75 * k, 0.66 * k] as const;
+    if (props.focus.kind === 'building') {
+      const [ox, oz] = sh(1.5);
+      const mid = top * 0.45;
+      const far = props.exploded ? 1.45 : 1; // 분해하면 높아지므로 더 멀리서
+      c.setLookAt(12.5 * far + ox, mid + (6.2 + top * 0.2) * far, -13.5 * far + oz, ox, mid, oz, true);
+    } else if (props.focus.kind === 'floor') {
+      const y = floorY(props.focus.level, ex);
+      const [ox, oz] = sh(1.1);
+      c.setLookAt(6.8 + ox, y + 7, -8 + oz, ox, y, oz, true);
+    } else {
+      const id = props.focus.id;
+      const f = props.floors.find((fl) => fl.rooms.some((r) => r.id === id));
+      const r = f?.rooms.find((rr) => rr.id === id);
+      if (f && r) {
+        const y = floorY(f.level, ex);
+        const [ox, oz] = sh(0.9);
+        const x = (r.x + r.w / 2) * S - CX + ox;
+        const z = (r.y + r.h / 2) * S - CZ + oz;
+        c.setLookAt(x + 4.6, y + 5.2, z - 6, x, y, z, true);
+      }
+    }
+    void explode;
+  }, [key]); // eslint-disable-line react-hooks/exhaustive-deps
+  return <CameraControls ref={cc} makeDefault minDistance={2} maxDistance={30} smoothTime={0.6} />;
+}
+
+function Scene(props: SceneProps) {
+  const explode = useExplode(props.exploded);
+  const shown = props.floors;
+  return (
+    <>
+      <color attach="background" args={[C.stage]} />
+      <fog attach="fog" args={[C.stage, 22, 48]} />
+      <ambientLight intensity={0.45} />
+      <hemisphereLight args={['#bcd4e6', '#0a0f14', 0.5]} />
+      <directionalLight position={[6, 14, 8]} intensity={1.15} castShadow={props.shadows} shadow-mapSize={[2048, 2048]} />
+      <group>
+        {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} />)}
+      </group>
+      {/* 지면: 무대 위 얇은 원판 + 격자 */}
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} receiveShadow={props.shadows}>
+        <circleGeometry args={[11, 64]} />
+        <meshStandardMaterial color="#0E151C" />
+      </mesh>
+      <gridHelper args={[22, 44, '#1B2733', '#121B24']} position={[0, -0.01, 0]} />
+      <Labels props={props} explode={explode} />
+      <CameraRig props={props} explode={explode} />
+      {props.bloom && (
+        <EffectComposer>
+          <Bloom luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={1.1} mipmapBlur />
+          <Vignette offset={0.3} darkness={0.55} />
+        </EffectComposer>
+      )}
+    </>
+  );
+}
+
+export default function Building3D(props: SceneProps) {
+  return (
+    <Canvas shadows={props.shadows} dpr={[1, 1.75]} camera={{ position: [13.6, 10, -12.5], fov: 38, near: 0.1, far: 90 }}
+      gl={{ antialias: true, preserveDrawingBuffer: true }}>
+      <Scene {...props} />
+    </Canvas>
+  );
+}
