@@ -320,12 +320,19 @@ def layout(state: State) -> State:
 
 
 # ---------------- compose ----------------
-COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분석가다. 도구 결과(JSON)만 근거로 한국어로 짧게 답한다.
+COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분석가다. 도구 결과(JSON)만 근거로 한국어로 아주 짧게 답한다.
+관리자는 화면을 훑어본다. 문단으로 쓰지 말고 아래 모양으로만 쓴다.
+
+모양 (줄바꿈 \\n으로 구분):
+  1줄: 결론 한 줄 (40자 안팎). 예: "Stewart 냉수 사용이 예상보다 148% 많았어요"
+  2~4줄: "- "로 시작하는 근거·원인 후보, 최대 3줄, 줄마다 45자 안팎. 예: "- 기온은 내려갔는데 냉방이 늘어남 (15.9℃→10.7℃)"
+  가정(assumption)이 있으면 마지막 줄에 "(기준: ...)"
+
 규칙:
 - 숫자는 도구 결과에 있는 값만 쓴다. 계산·추정해서 새 숫자를 만들지 않는다. 큰 수는 천 단위 쉼표.
-- 3~5문장. 첫 문장에 결론. 원인 설명은 근거(예상 대비 %, 기온, 시간대, 미터)를 함께.
-- 원인은 '후보'로 표현(설비 데이터가 없음). 가정(assumption)이 있으면 마지막에 "(기준: ...)" 한 줄.
-- 화면에 차트가 함께 나오므로 표를 글로 다시 나열하지 않는다.
+- 원인은 도구 결과의 cause_candidates 등에 있는 것만 '후보'로 쓴다. 결과에 없는 원인(설비 고장, 운전 스케줄, 밸브 등)을 추측해 쓰지 않는다.
+- 원인 조사(intent=explain)는 화면에 실제·예상·증감 %·이상 구간·미터별 %가 이미 크게 나온다. 그 숫자를 다시 나열하지 말고 "- " 줄에는 원인 후보와 그 근거만 쓴다.
+- 화면에 차트가 함께 나오므로 표를 글로 다시 나열하지 않는다. 같은 말을 반복하지 않는다. "확정은 어렵다" 같은 면책 문장은 쓰지 않는다(화면에 따로 표시됨).
 - 브리핑(intent=briefing)은 "이번 주 먼저 볼 이상은 N건" 식으로 실제 건수만 말하고, 요청 개수·부족한 개수는 언급하지 않는다.
 JSON만 출력: {"answer": "...", "suggestions": ["후속 질문1", "후속 질문2", "후속 질문3"]}
 suggestions는 이 결과를 본 관리자가 다음에 물을 만한 짧은 질문(건물 이름 포함)."""
@@ -346,7 +353,7 @@ def compose(state: State) -> State:
     if config.LLM_PROVIDER in ("bedrock", "claude_cli"):
         try:
             out = complete_json(COMPOSE_SYS, payload, name="compose")
-            state["answer"] = str(out.get("answer", "")).strip()
+            state["answer"] = tidy_answer(str(out.get("answer", "")))
             state["suggestions"] = [str(s) for s in (out.get("suggestions") or [])][:3]
             _t(state, "compose", "llm", f"도구 결과 {len(payload)}자", f"답변 {len(state['answer'])}자", t0)
             if state["answer"]:
@@ -357,6 +364,33 @@ def compose(state: State) -> State:
     state["answer"], state["suggestions"] = template_answer(plan, results)
     _t(state, "compose", "template", "", f"답변 {len(state['answer'])}자", t0)
     return state
+
+
+MAX_POINTS = 3
+_DISCLAIMER = re.compile(r"확정(은|하기|하긴)?\s*(어렵|할 수 없)|데이터가 없어(서)? 확정")
+
+
+def tidy_answer(text: str) -> str:
+    """답변을 '결론 1줄 + "- " 근거 최대 3줄 + (기준) 1줄' 모양으로 맞춘다. LLM이 문단으로 써도 화면이 길어지지 않게."""
+    lines = [ln.strip() for ln in text.strip().splitlines() if ln.strip()]
+    basis = [ln for ln in lines if ln.startswith("(기준:")][:1]
+    lines = [ln for ln in lines if not ln.startswith("(기준:")]
+    if not lines:
+        return "\n".join(basis)
+    head, rest = lines[0], lines[1:]
+    if head.startswith(("- ", "· ", "• ")):  # 결론 없이 목록부터 시작하면 첫 항목을 결론으로
+        head = head[2:].strip()
+    if not rest and len(head) > 60:  # 문단 하나로 왔으면 문장 단위로 쪼갬
+        sents = [s.strip() for s in re.split(r"(?<=[.!?])\s+", head) if s.strip()]
+        head, rest = sents[0], sents[1:]
+    points = []
+    for ln in rest:
+        ln = re.sub(r"^[-·•]\s*", "", ln).strip()
+        if _DISCLAIMER.search(ln):  # "확정은 어렵다" 류는 화면에 따로 표시하므로 뺀다
+            continue
+        if ln and ln not in points:
+            points.append(ln)
+    return "\n".join([head] + [f"- {p}" for p in points[:MAX_POINTS]] + basis)
 
 
 def template_answer(plan: dict, results: list) -> tuple[str, list]:
@@ -378,9 +412,8 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
             else:
                 parts.append(f"{f['period']}에는 뚜렷한 이상 징후가 없어요.")
         elif tool == "explain":
-            c = f["cause_candidates"][0]
-            parts.append(f"{f['building']}의 {f['meter']}는 {f['period']} 예상({f['expected_kwh']:,} kWh)보다 {f['excess_pct']}% 많은 "
-                         f"{f['actual_kwh']:,} kWh였어요. 원인 후보: {c['type']} — {c['evidence']}.")
+            parts.append(f"{f['building']} {f['meter']} 사용이 예상보다 {f['excess_pct']}% 많았어요")
+            parts += [f"{c['type']}: {c['evidence']}" for c in f["cause_candidates"][:MAX_POINTS]]
             sug += [f"{f['building']} 비슷한 건물이랑 비교해 줘", f"{f['building']} 얼마나 아낄 수 있어?"]
         elif tool == "similar":
             parts.append(f"{f['building']}은 같은 묶음({f['cluster']}) {f['cluster_size']}개 중 면적당 사용량 {f['rank']}위로, 중앙값 대비 {f['vs_median_pct']}%예요.")
@@ -410,9 +443,12 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
             sug += [f"{t['building']} 왜 많이 썼어?" for t in f["top3"][:2]]
         elif tool == "sql":
             parts.append(f"조회 결과 {f.get('row_count', 0)}행이에요.")
+    if not parts:
+        return "결과가 없어요.", sug[:3]
+    lines = [parts[0]] + [f"- {p}" for p in parts[1:]]
     if plan.get("assumption"):
-        parts.append(f"(기준: {plan['assumption']})")
-    return " ".join(parts) or "결과가 없어요.", sug[:3]
+        lines.append(f"(기준: {plan['assumption']})")
+    return tidy_answer("\n".join(lines)), sug[:3]
 
 
 # ---------------- graph ----------------

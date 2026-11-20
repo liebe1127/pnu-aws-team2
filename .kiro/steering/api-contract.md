@@ -28,6 +28,7 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 }
 ```
 - `trace`: 그래프 노드·도구 순서. SQL은 `input`에 그대로.
+- `answer`: 줄바꿈(`\n`)으로 구분. 1줄 = 결론, `- `로 시작하는 줄 = 근거·원인 후보(최대 3줄), 마지막 `(기준: …)` 줄은 선택. 화면은 결론을 굵게, 나머지를 목록으로 보여 준다.
 - `pin_suggestion`: 같은 종류 질문을 3번 이상 하면 `{"question": "..."}` → 프론트가 "대시보드에 고정할까요?" 표시.
 
 ## GET /briefing?userId=

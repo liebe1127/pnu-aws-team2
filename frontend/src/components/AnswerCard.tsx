@@ -23,6 +23,28 @@ export function splitBasis(answer: string): { body: string; basis: string | null
   return m ? { body: answer.slice(0, m.index).trim(), basis: m[1].trim() } : { body: answer.trim(), basis: null };
 }
 
+/** 답변 본문을 '결론 한 줄 + 근거 목록'으로. 백엔드는 "결론\n- 근거\n- 근거" 모양으로 보낸다 (옛 문단형도 그대로 표시) */
+export function answerLines(body: string): { head: string; points: string[] } {
+  const lines = body.split('\n').map((l) => l.trim()).filter(Boolean);
+  const points = lines.filter((l) => /^[-·•]\s/.test(l)).map((l) => l.replace(/^[-·•]\s*/, ''));
+  const head = lines.filter((l) => !/^[-·•]\s/.test(l)).join(' ');
+  return { head, points };
+}
+
+function AnswerText({ body, showHead = true }: { body: string; showHead?: boolean }) {
+  const { head, points } = answerLines(body);
+  return (
+    <div className="answer">
+      {showHead && head && <p className="answer-head">{head}</p>}
+      {points.length > 0 && (
+        <ul className="answer-points">
+          {points.map((p) => <li key={p}>{p}</li>)}
+        </ul>
+      )}
+    </div>
+  );
+}
+
 function Followups({ res, onAsk, onPin }: { res: AskResponse; onAsk: (q: string) => void; onPin: (q: string) => void }) {
   const sug = (res.suggestions || []).slice(0, 3);
   if (!res.pin_suggestion && sug.length === 0) return null;
@@ -120,7 +142,7 @@ function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
         </div>
         <div>
           <h3>AI 해석 · 원인 후보</h3>
-          <p>{body}</p>
+          <AnswerText body={body} />
           <p className="muted small">설비 데이터가 없어 원인은 후보로만 제시합니다.{basis ? ` 기준: ${basis}` : ''}</p>
         </div>
       </div>
@@ -163,7 +185,7 @@ export default function AnswerCard(props: CardProps) {
           <h2>{entry.question}</h2>
         </div>
       </header>
-      <p className="answer">{body}</p>
+      <AnswerText body={body} />
       {basis && <p className="muted small">기준: {basis}</p>}
       {widgets.length > 0 && (
         <div className="grid">
