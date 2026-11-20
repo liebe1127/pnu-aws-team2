@@ -19,14 +19,14 @@ TABLES = {
 
 SCHEMA_DOC = """\
 테이블 (SQL 방언: {dialect}. 날짜 리터럴은 DATE '2017-12-01', 요일은 EXTRACT(DOW FROM x), JOIN은 ON 사용)
-- energy_daily: 건물×미터×일. building_id, meter('electricity'|'steam'|'chilledwater'), date(TIMESTAMP, 자정),
+- energy_daily: 건물×미터×일. building_id, meter('electricity'|'chilledwater'|'steam'|'hotwater'|'gas'), date(TIMESTAMP, 자정),
   kwh(일 사용량, 이상값 제외), expected_kwh(기온·주말·휴일·방학 보정 예상), residual(kwh-expected_kwh), residual_z(표준화 잔차, 3 이상이면 이상),
   avg_temp(℃), hdd, cdd(난방도·냉방도, 기준 18℃), is_weekend, is_holiday, is_break(방학)
 - energy_hourly: 건물×미터×시간. building_id, ts(TIMESTAMP), meter, value(kWh), is_outlier(BOOLEAN, 합계에서 제외), air_temp
-- buildings: 건물. building_id, name(짧은 이름, 예 'Delia'), use(College Classroom|College Laboratory|Student Union|Auditorium),
+- buildings: 건물. building_id, name(짧은 이름, 예 'Delia'), site_id(캠퍼스 이름, 예 'Bull','Fox','Lamb' — 15개), use(용도),
   sqm(연면적 m²), cluster(패턴 묶음: 24시간 가동형|주간 강의형|냉방 민감형|주말 사용형), weekend_ratio, night_ratio,
   elec_kwh_2017, kwh_per_sqm_2017, base_load_kw(평일 새벽 중앙값)
-규칙: SELECT만. 일·주·월 질문은 energy_daily 사용. energy_hourly는 is_outlier = false 조건 필수. 건물 이름 표시는 buildings.name을 JOIN.
+규칙: SELECT만. 캠퍼스별 비교는 buildings.site_id로 GROUP BY. 일·주·월 질문은 energy_daily 사용. energy_hourly는 is_outlier = false 조건 필수. 건물 이름 표시는 buildings.name을 JOIN.
 """
 
 _FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|create|alter|copy|attach|detach|install|load|pragma|set|call|export|import)\b", re.I)
@@ -50,9 +50,9 @@ def guard_sql(sql: str, limit: int = config.SQL_ROW_LIMIT) -> str:
         raise QueryError("허용되지 않은 키워드가 있습니다")
     if re.search(r"read_(csv|parquet|json)|'\s*/|http", s, re.I):
         raise QueryError("파일·외부 접근은 허용되지 않습니다")
-    if not re.search(r"\blimit\s+\d+\s*$", s, re.I):
-        s = f"SELECT * FROM ({s}) AS q LIMIT {limit}"
-    return s
+    if "--" in s or "/*" in s:
+        raise QueryError("SQL 주석은 허용되지 않습니다")
+    return f"SELECT * FROM ({s}) AS q LIMIT {limit}"  # 안쪽 LIMIT과 무관하게 항상 바깥에서 제한
 
 
 class DuckDBEngine:

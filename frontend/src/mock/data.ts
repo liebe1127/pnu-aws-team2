@@ -5,6 +5,8 @@ const names = ['Luke', 'Joni', 'Mary', 'Cecil', 'Hilton', 'Kyle', 'Reina', 'Deli
 export const meta: MetaResponse = {
   today: '2017-12-15',
   site: 'Bull',
+  default_site: 'Bull',
+  sites: [{ site: 'Bull', buildings: 63 }, { site: 'Fox', buildings: 63 }, { site: 'Rat', buildings: 111 }],
   period: ['2016-01-01', '2017-12-31'],
   meters: ['electricity', 'steam', 'chilledwater'],
   buildings: names.map((n, i) => ({
@@ -16,7 +18,7 @@ export const meta: MetaResponse = {
     x_pct: 10 + (i % 4) * 25,
     y_pct: 15 + Math.floor(i / 4) * 30,
   })),
-  data_quality: { rows: 3017568, buildings: 63, missing_raw: 4568, missing_filled: 4056, outliers_spike: 463, outliers_zero_run: 25618 },
+  data_quality: { rows: 18912432, buildings: 591, missing_raw: 1358988, missing_filled: 125563, outliers_spike: 92560, outliers_zero_run: 0 },
 };
 
 function dailySeries() {
@@ -58,6 +60,21 @@ export const briefing: AskResponse = {
       ],
     },
     { id: 'b2', type: 'campus_map', title: '캠퍼스 이상 지도 (기온 보정 잔차)', size: 'md', order: 2, data: mapData, note: '핀 위치는 가상 배치입니다.' },
+    {
+      id: 'b2b',
+      type: 'bar',
+      title: '예상보다 더 쓴 양 (이상일 합계)',
+      size: 'md',
+      order: 2,
+      x: 'label',
+      y: 'excess_kwh',
+      unit: 'kWh',
+      data: [
+        { label: 'Luke·전기', excess_kwh: 7360 },
+        { label: 'Cecil·증기(난방)', excess_kwh: 3210 },
+        { label: 'Delia·전기', excess_kwh: 1980 },
+      ],
+    },
     {
       id: 'b3',
       type: 'line',

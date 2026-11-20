@@ -31,12 +31,12 @@
   ],
   "unit_note": "BDG2 cleaned 단위(kWh, 증기·냉수·온수·가스는 열량 환산값으로 가정). 단위가 다른 건물×미터는 제외",
   "data_quality": {
-    "rows": 18912432,
-    "buildings": 591,
-    "missing_raw": 1358988,
-    "missing_filled": 125563,
-    "outliers_spike": 92560,
-    "outliers_zero_run": 0,
+    "rows": 18965064,
+    "buildings": 592,
+    "missing_raw": 913638,
+    "missing_filled": 32018,
+    "outliers_spike": 98527,
+    "outliers_zero_run": 281395,
     "dropped_bad_unit": {
       "chilledwater": 23,
       "gas": 3,
@@ -44,9 +44,9 @@
     }
   },
   "clusters": {
-    "24시간 가동형": 255,
-    "냉방 민감형": 213,
-    "주간 강의형": 70,
-    "주말 사용형": 53
+    "24시간 가동형": 253,
+    "냉방 민감형": 214,
+    "주간 강의형": 71,
+    "주말 사용형": 54
   }
 }
