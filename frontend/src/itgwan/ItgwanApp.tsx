@@ -14,6 +14,8 @@ import type { SceneProps } from './Building3D';
 const Building3D = dynamic(() => import('./Building3D'), { ssr: false, loading: () => <div className="itg-loading">3D 불러오는 중…</div> });
 
 type Focus = SceneProps['focus'];
+// 발표 연출의 주인공 방. 팀 데이터(B 배포)에서는 이상 시나리오 방으로 바꾼다 (기본 903 = 브라우저 가상 데이터의 시나리오)
+const FOCUS_ROOM = process.env.NEXT_PUBLIC_ITGWAN_FOCUS_ROOM || '903';
 const fmt = (v: number, d = 0) => v.toLocaleString('ko-KR', { maximumFractionDigits: d, minimumFractionDigits: d });
 
 export default function ItgwanApp() {
@@ -53,8 +55,9 @@ export default function ItgwanApp() {
     setFocus({ kind: 'ext', view: 'front' }); setHour(3 * 24 + 14); // 목 14시
     const at = (ms: number, f: () => void) => timers.current.push(setTimeout(f, ms));
     for (let i = 1; i <= 13; i++) at(900 * i, () => setHour(3 * 24 + 14 + i)); // → 금 03시
-    at(15000, () => setFocus({ kind: 'ext', view: 'zoom', room: '903' }));
-    at(19500, () => { setMode('interior'); setExploded(true); setSelRoom('903'); setSelFloor(9); setFocus({ kind: 'room', id: '903' }); });
+    at(15000, () => setFocus({ kind: 'ext', view: 'zoom', room: FOCUS_ROOM }));
+    const focusFloor = file?.floors.find((f) => f.rooms.some((r) => r.id === FOCUS_ROOM))?.level ?? 9;
+    at(19500, () => { setMode('interior'); setExploded(true); setSelRoom(FOCUS_ROOM); setSelFloor(focusFloor); setFocus({ kind: 'room', id: FOCUS_ROOM }); });
     at(25000, () => setDirecting(false));
   };
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
@@ -129,7 +132,7 @@ export default function ItgwanApp() {
       if (anomalies[0]) goAnomaly(anomalies[0]);
       setAnswer(anomalies.length ? `이상 ${anomalies.length}건: ` + anomalies.map((a) => a.title).join(' / ') : '이상 징후가 없어요.');
     } else {
-      setAnswer('예: "9층", "903", "주말", "야간", "가장 많이 쓰는 방"');
+      setAnswer(`예: "9층", "${FOCUS_ROOM}", "주말", "야간", "가장 많이 쓰는 방"`);
     }
     // TODO(백엔드 연결): POST /ask {question} → 응답의 대상 층·방으로 pickFloor/pickRoom 호출
   };
@@ -159,7 +162,7 @@ export default function ItgwanApp() {
           <span>102동 · 지하1층·지상10층 · 13,161㎡ · 학교 최초 BEMS</span>
         </div>
         <div className="itg-top-r">
-          <span className="itg-badge">{usage.source === '가상' ? '가상 데이터' : '팀 데이터'}</span>
+          <span className="itg-badge">{usage.source === '가상' ? '가상 데이터' : '가상 데이터 · 팀 생성'}</span>
           <a className="itg-link" href="../">캠퍼스 대시보드 →</a>
         </div>
       </header>
@@ -255,7 +258,7 @@ export default function ItgwanApp() {
           </div>
         </div>
         <form className="itg-ask" onSubmit={(e) => { e.preventDefault(); ask(q); }}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder='IT관에 물어보세요 — "9층", "903", "주말", "가장 많이 쓰는 방"' aria-label="질문" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={`IT관에 물어보세요 — "9층", "${FOCUS_ROOM}", "주말", "가장 많이 쓰는 방"`} aria-label="질문" />
           <button type="submit">묻기</button>
         </form>
         {answer && <p className="itg-answer">{answer}</p>}
