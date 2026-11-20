@@ -1,14 +1,11 @@
 # 2팀 기획 v2 — 캠퍼스 + 부산대 정문 상권 에너지 AI Agent 대시보드
 
-> 상태 (2026-11-20 12:40)
-> - 브랜치 `prototype/full` (로컬 커밋, push 안 함)
-> - 1층 캠퍼스(BDG2 Bull 교육 건물 63개, 시간 단위): 기능 1~6 동작. 실제 AI(Claude CLI)로 연속 질문 6개 + 화면 E2E 통과
-> - 2층 부산대 정문 상권(장전동, 2026 실데이터): 상가 2,764곳 지도·업종·지번별 구성, 부산대역 학기/방학 유동인구(-20%) 동작
-> - 막힌 것: 건물에너지(월별 전기·가스) = 공공데이터포털 API 키 필요 → 사용자 로그인 대기. 키가 오면 `data_prep/fetch_energy.py --probe` → 수집 → `busan.py` 재실행 → `district_energy` 도구 활성
-> - 배포 안 함: AWS 자격 증명 없음. Bedrock 모델 ID·Langfuse 키는 환경변수 이름만 준비
-> - 팀 원격 PR #1(B 인프라 세팅)과 구조 맞추기 필요 (Strands→LangGraph, Athena→DuckDB 기본)
-> - 실행: `uv venv && uv pip install -r pyproject.toml` → `python data_prep/build.py && python data_prep/busan.py` →
->   `LLM_PROVIDER=claude_cli python -m backend.server` + `cd frontend && pnpm dev`
+> 상태 (2026-11-20 14:10)
+> - PR #3 `prototype/full` → main (B의 PR #1 포함). 배포 = B가 PR 본문 순서대로 실행
+> - 1층 캠퍼스(BDG2 Bull 63개): 기능 1~6 동작. 2층 장전동: 상가 지도·부산대역 학기/방학(-20%)·건물 월별 전기 77곳 대기전력 의심
+> - 확인: pytest 15 통과, 실제 AI(Claude CLI) E2E, Lambda 패키지 모의 실행. 미확인: 실제 Athena·Bedrock·DynamoDB
+> - 남은 것: 배포 후 /ask 실검증, 가스 데이터 나머지(API 429 한도 → 내일 `fetch_energy.py --kinds gas` 이어받기), Langfuse 키, 데모 영상
+> - 핵심 발견: 방학에 유동인구 -20%인데 상권 전기 +23%(냉난방 성수기) → 같은 업종 이웃 대비로 판정
 
 ## 1. 목표 (대회 과제 02)
 자연어 질문 → 에이전트가 BDG2 데이터를 조회·분석 → 맞는 위젯을 자동 배치 → 이상 징후와 원인 후보를 근거 숫자와 함께 설명.
