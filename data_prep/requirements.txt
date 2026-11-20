@@ -2,3 +2,4 @@ pandas
 pyarrow
 holidays
 scikit-learn
+duckdb

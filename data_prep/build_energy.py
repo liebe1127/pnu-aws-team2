@@ -19,6 +19,11 @@ USE = "Education"
 METERS = ["electricity", "chilledwater", "steam", "hotwater", "gas"]
 # 건물×미터별 99분위의 몇 배를 넘으면 계량 오류로 본다
 OUTLIER_FACTOR = 5
+# 시간당 1 kWh/m²를 넘는 값은 실제 kWh일 수 없다 (실험실 건물도 연 1,000 kWh/m² 안팎).
+# BDG2 일부 열 미터(Eagle 사이트 냉수·온수 등)는 단위가 kWh가 아니거나 중간에 단위가 바뀐다
+MAX_KWH_PER_SQM_H = 1.0
+# 이상치가 이 비율을 넘는 건물×미터는 단위 자체가 다르다고 보고 통째로 뺀다
+DROP_SERIES_SHARE = 0.5
 TZ_COUNTRY = {"US": "US", "Europe/London": "GB", "Europe/Dublin": "IE"}
 
 
@@ -70,14 +75,22 @@ def build_meter(bdg2: Path, meter: str, buildings: pd.DataFrame, weather: pd.Dat
     long = long.dropna(subset=["value"])
     long["meter"] = meter
 
+    long = long.merge(buildings[["building_id", "site_id", "primary_use", "sub_use", "sqm"]], on="building_id")
+    long["kwh_per_sqm"] = long.value / long.sqm
+
     p99 = long.groupby("building_id").value.quantile(0.99).rename("p99")
     long = long.join(p99, on="building_id")
-    long["is_outlier"] = (long.p99 > 0) & (long.value > long.p99 * OUTLIER_FACTOR)
+    long["is_outlier"] = ((long.p99 > 0) & (long.value > long.p99 * OUTLIER_FACTOR)) | \
+                         (long.kwh_per_sqm > MAX_KWH_PER_SQM_H)
     long = long.drop(columns="p99")
 
-    long = long.merge(buildings[["building_id", "site_id", "primary_use", "sub_use", "sqm"]], on="building_id")
+    bad_share = long.groupby("building_id").is_outlier.mean()
+    dropped = bad_share[bad_share > DROP_SERIES_SHARE].index
+    if len(dropped):
+        print(f"  {meter}: 단위가 kWh가 아닌 건물 {len(dropped)}개 제외")
+    long = long[~long.building_id.isin(dropped)]
+
     long = long.merge(weather, on=["site_id", "timestamp"], how="left")
-    long["kwh_per_sqm"] = long.value / long.sqm
     return long[["timestamp", "building_id", "site_id", "meter", "value", "kwh_per_sqm",
                  "air_temp", "primary_use", "sub_use", "sqm", "is_outlier"]]
 

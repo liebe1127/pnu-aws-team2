@@ -34,15 +34,24 @@ fileMatchPattern: ["data_prep/**/*", "backend/**/*.py", "prompts/**/*"]
 - `primary_use`: 모두 `Education`. `sub_use`: BDG2 sub_primaryspaceusage (College Classroom, College Laboratory, K-12 School ...)
 - `hours`: 그날 값이 있는 시간 수 (24 미만이면 일 합계가 작게 나온다)
 - `is_weekend`: 토·일. `is_holiday`: 사이트 국가(US/UK/IE) 공휴일. 방학은 포함하지 않는다
-- `is_outlier`: 건물×미터별 99분위의 5배를 넘는 값 (BDG2 cleaned에도 시간당 22만 kWh 같은 값이 남아 있다). 기준은 `data_prep/build_energy.py`
+- `is_outlier`: 건물×미터별 99분위의 5배를 넘거나, 시간당 1 kWh/m²를 넘는 값 (BDG2 cleaned에도 시간당 22만 kWh 같은 값이 남아 있다). 기준은 `data_prep/build_energy.py`
+- 단위가 kWh가 아닌 건물×미터는 테이블에서 뺐다 (이상치가 절반 넘는 경우: 냉수 23, 온수 19, 가스 3. 대부분 Eagle 사이트)
+- 계량기가 멈춰 0 근처만 찍힌 건물×미터는 `team2_daily_model`·`team2_building_profile`에서 뺐다 (`team2_energy`에는 남아 있다)
 - `expected_kwh`: 건물×미터별 회귀 (난방·냉방 도일 기준 18°C + 주말 + 공휴일 + 월). 월이 방학 같은 계절 변화를 흡수한다. 기준일(2017-12-15)까지, 하루 20시간 이상 값이 있는 날만
-- `residual` = actual − expected. `residual_z`: residual ÷ (1.4826 × MAD). |z| > 3이면 이상으로 본다 (전기 기준 약 2%)
+- `residual` = actual − expected. `residual_z`: residual ÷ (1.4826 × MAD, 하한은 평소 사용량의 5%). |z| > 3이면 이상으로 본다 (전기 약 2%, 다른 미터 4~8%)
 - `cluster_id`: 면적당 사용량, 주말/평일 비율, 기저/피크 비율, 냉방 민감도로 묶은 군집 (0~5). 유사 건물 = 같은 cluster_id
 - `usage_pctl`: 같은 군집 안에서 kwh_per_sqm 분위 (0~1, 클수록 많이 씀)
 - `base_load`, `peak_load`: 시간당 전기 5·95분위 (kWh/h). `slope_per_degc`: 18°C 위 1°C당 늘어나는 하루 전기 (kWh/일). `heating_slope`: 18°C 아래 1°C당
 - 파티션: `team2_energy`는 `meter`로 나눈다. 쿼리에 `meter` 조건을 꼭 넣는다 (Athena 스캔 1GB 상한)
-- 규모: team2_energy 1,897만 행 (190MB), team2_energy_daily 80만 행 (11MB), team2_building 617행
-- 규모 (분석): team2_daily_model 77만 행, team2_building_profile 600 건물 (전기 데이터가 부족한 17개 제외)
+- 규모: team2_energy 1,820만 행 (193MB), team2_energy_daily 77만 행, team2_building 617행
+- 규모 (분석): team2_daily_model 67만 행, team2_building_profile 557 건물 (전기가 없거나 멈춘 60개 제외)
+
+## 분석 tool (`backend/tools/analytics.py`, D의 agent에 등록)
+- `find_anomalies(start_date, end_date, meter, limit)`: 기간 안 |z|>3 건물, 초과 kWh·이상일 수
+- `explain_anomaly(building_id, date, meter)`: 기온 보정 초과율, 유사 건물 중 분위, 새벽 기저 대비 배수, 직전 7일 대비 → `reasons` 목록
+- `similar_buildings(building_id, limit)`: 같은 cluster_id에서 면적이 가까운 건물, 중앙값 대비 %
+- 반환 `{"summary", "rows", "sql"}`. `rows`는 WidgetSpec `data`로, `sql`은 `trace`에 그대로 쓴다. `analytics.TOOLS`로 한 번에 등록
+- 로컬 확인: `python data_prep/try_analytics.py` (LOCAL_PARQUET_DIR로 DuckDB 실행, AWS 불필요)
 - 생성: `python data_prep/build_energy.py --bdg2 <BDG2 data 폴더>` → `python data_prep/build_model.py` → `data_prep/output/`. 테이블 등록 SQL은 `data_prep/athena_ddl.sql`
 
 ## DynamoDB

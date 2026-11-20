@@ -20,6 +20,11 @@ BASE_TEMP = 18.0      # 냉난방 기준 기온 (°C)
 MIN_HOURS = 20        # 하루 중 값이 이보다 적으면 일 합계를 믿지 않는다
 MIN_DAYS = 60         # 회귀에 필요한 최소 일수
 N_CLUSTERS = 6
+# 계량기가 멈춰 0(또는 0 근처)만 찍힌 건물×미터는 회귀가 엉뚱한 이상을 만든다 → 모델에서 뺀다
+MAX_ZERO_SHARE = 0.6        # 전체 기간 중 0인 날 비율
+MAX_RECENT_ZERO_SHARE = 0.5  # 기준일 직전 90일 중 0인 날 비율
+# 사용량이 아주 작은 건물은 MAD가 0에 가까워 z가 수백까지 튄다 → 평소 많은 날(90분위) 사용량의 5%를 하한으로 둔다
+MIN_SCALE_SHARE = 0.05
 
 
 def design(d: pd.DataFrame) -> np.ndarray:
@@ -37,12 +42,23 @@ def design(d: pd.DataFrame) -> np.ndarray:
 def fit_group(g: pd.DataFrame):
     if len(g) < MIN_DAYS:
         return None
+    # 0 근처 값도 멈춘 것으로 본다. 냉수·난방은 계절에 따라 실제로 꺼지므로 최근 90일 규칙은 전기에만 쓴다
+    positive = g.total_kwh[g.total_kwh > 0]
+    if positive.empty:
+        return None
+    typical = positive.quantile(0.9)  # 0이 대부분이어도 '쓸 때 쓰는 양'을 기준으로 삼는다
+    zero = g.total_kwh < 0.02 * typical
+    recent = g.date > AS_OF - pd.Timedelta(days=90)
+    if zero.mean() > MAX_ZERO_SHARE:
+        return None
+    if g.meter.iat[0] == "electricity" and zero[recent].mean() > MAX_RECENT_ZERO_SHARE:
+        return None
     X, y = design(g), g.total_kwh.to_numpy()
     coef, *_ = np.linalg.lstsq(X, y, rcond=None)
     expected = np.maximum(X @ coef, 0)
     residual = y - expected
     # 이상치에 흔들리지 않게 MAD로 표준편차를 추정한다
-    scale = 1.4826 * np.median(np.abs(residual - np.median(residual)))
+    scale = max(1.4826 * np.median(np.abs(residual - np.median(residual))), MIN_SCALE_SHARE * typical)
     z = residual / scale if scale > 0 else np.zeros_like(residual)
     return g.assign(expected_kwh=expected, residual=residual, residual_z=z), coef
 
