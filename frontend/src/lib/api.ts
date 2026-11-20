@@ -31,30 +31,28 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function getMeta(site?: string): Promise<MetaResponse> {
+export async function getMeta(): Promise<MetaResponse> {
   if (MOCK) return mock.meta;
-  return call<MetaResponse>(`/meta${site ? `?site=${encodeURIComponent(site)}` : ''}`);
+  return call<MetaResponse>('/meta');
 }
 
-/** 캠퍼스 브리핑 (site 없으면 기본 캠퍼스) */
-export async function getBriefing(userId: string, opts: { site?: string } = {}): Promise<AskResponse> {
+/** 캠퍼스 브리핑 */
+export async function getBriefing(userId: string): Promise<AskResponse> {
   if (MOCK) {
     await delay(400);
     return mock.briefing;
   }
-  const q = new URLSearchParams({ userId });
-  if (opts.site) q.set('site', opts.site);
-  return call<AskResponse>(`/briefing?${q.toString()}`);
+  return call<AskResponse>(`/briefing?userId=${encodeURIComponent(userId)}`);
 }
 
-export async function ask(question: string, userId: string, history: HistoryItem[], site?: string): Promise<AskResponse> {
+export async function ask(question: string, userId: string, history: HistoryItem[]): Promise<AskResponse> {
   if (MOCK) {
     await delay(700);
     return mock.askMock(question);
   }
   return call<AskResponse>('/ask', {
     method: 'POST',
-    body: JSON.stringify({ question, userId, history: history.slice(-6), ...(site ? { site } : {}) }),
+    body: JSON.stringify({ question, userId, history: history.slice(-6) }),
   });
 }
 

@@ -22,11 +22,10 @@ function summarize(step: string, s: string): string {
   if (step !== 'understand') return s.length > 90 ? `${s.slice(0, 90)}…` : s;
   const intent = s.match(/intent=(\w+)/)?.[1];
   const tools = Array.from(s.matchAll(/"tool":\s*"(\w+)"/g)).map((m) => INTENT_KO[m[1]] || m[1]);
-  const bld = Array.from(s.matchAll(/education_([A-Za-z]+)/g)).map((m) => m[1]);
-  const site = s.match(/"site":\s*"(\w+)"/)?.[1];
+  const bld = Array.from(s.matchAll(/building=(\d{3}(?:-\d)?)/g)).map((m) => m[1]);
   if (!intent) return s.length > 90 ? `${s.slice(0, 90)}…` : s;
   return [`의도 ${INTENT_KO[intent] || intent}`, tools.length ? `도구 ${Array.from(new Set(tools)).join('·')}` : '',
-    bld.length ? `대상 ${Array.from(new Set(bld)).join(', ')}` : '', site ? `캠퍼스 ${site}` : ''].filter(Boolean).join(' · ');
+    bld.length ? `대상 ${Array.from(new Set(bld)).join(', ')}` : ''].filter(Boolean).join(' · ');
 }
 
 /** "AI가 한 일": 응답의 trace(실제 실행 기록)만 그린다. 만들어 낸 단계·시간은 넣지 않는다. */

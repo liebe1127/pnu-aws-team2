@@ -7,7 +7,7 @@ import './globals.css';
 
 export const metadata: Metadata = {
   title: '캠퍼스 에너지 AI 대시보드',
-  description: '캠퍼스(BDG2)·부산대 정문 상권 에너지 AI Agent 대시보드 (2팀)',
+  description: '부산대 장전캠퍼스 건물별 에너지 AI Agent 대시보드 (2팀)',
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

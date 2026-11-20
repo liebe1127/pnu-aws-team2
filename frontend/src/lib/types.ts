@@ -43,30 +43,22 @@ export interface HistoryItem {
   content: string;
 }
 
+/** 부산대 장전캠퍼스 건물. building_code = 캠퍼스 지도의 번호 (예: "102", "405", "410-1") */
 export interface BuildingMeta {
-  building_id: string;
+  building_code: string;
   name: string;
-  use: string;
+  use?: string; // 소속 단과대·용도 (pnu_buildings.cnu_group)
   sqm: number;
   cluster?: string;
-  x_pct?: number;
-  y_pct?: number;
-}
-
-export interface SiteInfo {
-  site: string;
-  buildings: number;
-  meters?: string[];
-  region?: string;
+  floors_above?: number | null; // 지상 층수
+  floors_below?: number | null; // 지하 층수
 }
 
 export interface MetaResponse {
   today: string;
-  site: string;
-  default_site?: string;
-  sites?: (SiteInfo | string)[]; // 백엔드는 객체 배열, 옛 meta.json 은 문자열 배열
+  campus?: string;
   period: [string, string];
-  meters: string[];
+  meters?: string[]; // 지금은 ['electricity'] 하나. 가스·수도가 오면 늘어난다
   buildings: BuildingMeta[];
   data_quality?: Record<string, number | Record<string, number>>;
   error?: string;
