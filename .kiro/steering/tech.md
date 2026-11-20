@@ -9,7 +9,7 @@ inclusion: always
 - Backend: Python 3.12, AWS Lambda (Function URL 1개), LangGraph (understand → tools/sql → layout → compose)
 - LLM: Amazon Bedrock Claude. 개발 중에는 저렴한 모델, 데모 직전에만 상위 모델
 - Data: S3 Parquet + Athena (분석), DynamoDB (대시보드 저장)
-- Frontend: Next.js 정적 export(out/) + Chart.js, S3 + CloudFront로 배포. API 주소 = NEXT_PUBLIC_API_URL
+- Frontend: Next.js 정적 export(out/) + Recharts(shadcn/ui 차트), S3 + CloudFront로 배포. API 주소 = NEXT_PUBLIC_API_URL
 - 관측: Langfuse Cloud (LANGFUSE_PUBLIC_KEY/SECRET_KEY 있을 때만)
 - 로컬 개발: DuckDB(Parquet) + Claude CLI(`LLM_PROVIDER=claude_cli`), `python -m backend.server`. Lambda에서는 Athena·Bedrock·DynamoDB 자동 선택
 
