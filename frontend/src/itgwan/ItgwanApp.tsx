@@ -11,7 +11,7 @@ import {
 import { C, heatColor, heatGradient } from './tokens';
 import type { SceneProps } from './Building3D';
 import {
-  RANGE, addDays, fetchAnomalies, fetchRoom, hourIndex, mondayOf, splitAnswer, weekSpan, ymd,
+  RANGE, addDays, fetchAnomalies, fetchRoom, hourIndex, loadRange, mondayOf, rangeMonths, splitAnswer, weekSpan, ymd,
   type Answer, type TwinAnomaly, type TwinRoomDetail,
 } from './twin';
 import * as api from '@/lib/api';
@@ -207,6 +207,7 @@ export default function ItgwanApp() {
   // 첫 화면: 대표 이상(API 첫 항목)의 주. 단 NEXT_PUBLIC_ITGWAN_DATA_URL 이 있으면 그 주. API가 안 되면 오프라인 가상.
   useEffect(() => {
     setWebgl(hasWebGL());
+    const rangeP = loadRange(); // 이상 목록과 함께 받아 두고, 첫 주를 고르기 전에 기다린다
     (async () => {
       const f = await loadFloors();
       setFile(f);
@@ -231,6 +232,7 @@ export default function ItgwanApp() {
       }).catch(() => null);
       setApiAnoms(an && an.length ? an : null);
       let u: Usage | null = null;
+      await rangeP;
       if (!DATA_URL_SET && an?.[0]) {
         const sp = weekSpan(an[0].start);
         u = await loadWeek(sp.start, sp.days).catch(() => null);
@@ -424,7 +426,7 @@ export default function ItgwanApp() {
       a?.month && a.start
         ? `기간: 2026년 ${a.month} (대표 확인 주 ${fmtDay(a.start)}–${fmtDay(addDays(a.start, 6))})`
         : `기간: ${curDate}`,
-      '근거: 1~10월 가상 데이터(팀 생성) 사후 분석',
+      `근거: ${rangeMonths()} 가상 데이터(팀 생성) 사후 분석`,
       `관측: ${a ? a.detail : `${curDate} 하루 ${fmt(dayTotal(usage, sel!.room.id, day), 1)} kWh`}`,
       '확인할 것:',
       '- 장비(PC·서버·실습 장비) 가동 기록',
@@ -593,7 +595,7 @@ export default function ItgwanApp() {
       <aside className="itg-left" inert={!free}>
         {/* 계측 텍스트 블록: 실제 값만(가짜 지표 없음) */}
         <section className="itg-card hud-sys">
-          <p>데이터 <b>가상(팀 생성)</b> · {online ? <b>1~10월 사후 분석</b> : <b className="warn">화면 내장 가상 주</b>}</p>
+          <p>데이터 <b>가상(팀 생성)</b> · {online ? <b>{rangeMonths()} 사후 분석</b> : <b className="warn">화면 내장 가상 주</b>}</p>
           <p>이상 목록 <b className={apiAnoms && !snapshot ? 'ok' : 'warn'}>{apiAnoms ? (snapshot ? '저장본' : '서버 조회') : '화면 계산'}</b>
             {' · '}AI 질문 <b className={ai === 'ok' ? 'ok' : ai === 'fail' ? 'warn' : ''}>{{ idle: '질문 전', asking: '분석 중', ok: '응답 완료', fail: '연결 실패' }[ai]}</b></p>
           <p>호실 <b>{floors.reduce((n, f) => n + f.rooms.filter((r) => r.id !== 'B1-MECH').length, 0)}개</b> · <b>{ymd(now).replace(/-/g, '.')} ({DOW[dowOf(day)]})</b></p>
@@ -613,7 +615,7 @@ export default function ItgwanApp() {
           {roomError && <p id="room-error" role="alert">{roomError}</p>}
         </section>
         <section className="itg-card">
-          <h3>이상 후보 {anomalies.length}건 <small>{apiAnoms ? '1~10월 사후 분석 · 학기 최고 달·같은 용도 대비' : '같은 유형 방 대비 (화면 계산)'}</small></h3>
+          <h3>이상 후보 {anomalies.length}건 <small>{apiAnoms ? `${rangeMonths()} 사후 분석 · 학기 최고 달·같은 용도 대비` : '같은 유형 방 대비 (화면 계산)'}</small></h3>
           <div className="itg-alerts">
             {anomalies.length === 0 && <p className="itg-empty">이 기간에 확인된 이상 후보가 없습니다. 층을 선택해 사용량을 살펴보세요.</p>}
             {anomalies.map((a) => (
@@ -651,7 +653,7 @@ export default function ItgwanApp() {
             {asking ? '조사 중…' : `${sel.room.label}호 원인 후보 조사`}
           </button>
           <button className="itg-memo" onClick={() => copyMemo(sel.label, sel.room.label, sel.room.name, selAnom)}>{copied || '현장 확인 메모 복사'}</button>
-          <p className="itg-post">1~10월 가상 데이터 사후 분석 · {fmtDay(curDate)} 기준</p>
+          <p className="itg-post">{rangeMonths()} 가상 데이터 사후 분석 · {fmtDay(curDate)} 기준</p>
           {selAnom && <p className="itg-warn">{selAnom.detail}{selAnom.start ? ` · 대표 확인 주 ${fmtDay(selAnom.start)}–${fmtDay(addDays(selAnom.start, 6))}` : ''}</p>}
           {detailState === 'loading' && <p role="status">호실 상세를 불러오는 중… 아래는 현재 주 데이터입니다.</p>}
           {detailState === 'failed' && <p role="status">호실 상세 조회 실패 · 현재 주 데이터만 표시합니다. <button className="itg-retry" onClick={() => setDetailRetry((n) => n + 1)}>상세 다시 불러오기</button></p>}
