@@ -7,6 +7,7 @@ import BuildingCard, { type CardBuilding } from '@/components/BuildingCard';
 import { notSavable, scopedQuestion } from '@/lib/humanize';
 import { IconBookmark, IconBrief, IconSearch, IconTrash } from '@/components/Icons';
 import ThemeToggle from '@/components/ThemeToggle';
+import { BatteryLogo, IntroSplash } from '@/components/Brand';
 import MeterToggle from '@/components/MeterToggle';
 import { fmt } from '@/components/Widget';
 import { HEAT_GRADIENT, pctColor, PCT_RANGE } from '@/lib/campus-status';
@@ -383,7 +384,7 @@ export default function DashboardPage() {
   return (
     <div className="app hud-app with-map">
       <header className="topbar">
-        <div className="brand">{TM.site} 에너지</div>
+        <div className="brand" title={`${TM.site} 에너지`}><BatteryLogo size={28} />건전지<small>건강한 전기 지키미</small></div>
         {datasets.length > 1 && (
           <label className="user-pick">
             <span className="sr">현장</span>
@@ -550,6 +551,7 @@ export default function DashboardPage() {
         // 3D 안의 질문도 같은 runAsk(같은 사용자·이력). 보고 있는 건물은 context로만 알린다
         <ItgwanApp onClose={close3D} onAsk={(q) => runAsk(q, { building_code: view3d })} busy={!!busy} />
       )}
+      <IntroSplash />
     </div>
   );
 }

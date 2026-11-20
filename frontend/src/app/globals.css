@@ -817,3 +817,23 @@ body { background: var(--hud-bg); color: var(--hud-text); }
 .meter-chip:has(input:focus-visible) { outline: 2px solid var(--hud-accent); outline-offset: 2px; }
 .meter-chip:has(input:disabled) { cursor: default; }
 .hud-badge.warn { border-color: var(--hud-mark); color: var(--hud-mark); }
+
+/* ---------- 건전지 브랜드 + 시작 화면(로고가 떴다가 위로 슥 사라짐) ---------- */
+.brand { display: flex; align-items: center; gap: 8px; }
+.brand small { font-size: 11px; font-weight: 500; color: var(--muted); letter-spacing: 0; }
+.battery-logo { flex: none; filter: drop-shadow(0 2px 6px rgba(14, 165, 233, 0.35)); }
+.intro-splash { position: fixed; inset: 0; z-index: 1000; display: grid; place-items: center; cursor: pointer;
+  background: radial-gradient(circle at 50% 45%, #e0f2fe 0, #f0f9ff 45%, #ffffff 100%); }
+[data-theme='dark'] .intro-splash { background: radial-gradient(circle at 50% 45%, #0c2a3d 0, #07131c 55%, #050607 100%); }
+.intro-mark { display: flex; flex-direction: column; align-items: center; gap: 6px; animation: intro-in 0.45s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+.intro-mark b { font-size: 34px; font-weight: 800; letter-spacing: -0.04em; color: #0284c7; }
+[data-theme='dark'] .intro-mark b { color: #38bdf8; }
+.intro-mark span { font-size: 14px; color: #64748b; letter-spacing: 0.02em; }
+.intro-splash.leave { animation: intro-out 0.55s cubic-bezier(0.6, 0, 0.3, 1) forwards; pointer-events: none; }
+@keyframes intro-in { from { opacity: 0; transform: translateY(12px) scale(0.92); } to { opacity: 1; transform: none; } }
+@keyframes intro-out { to { opacity: 0; transform: translateY(-40px); } }
+@media (prefers-reduced-motion: reduce) {
+  .intro-mark { animation: none; }
+  .intro-splash.leave { animation: intro-fade 0.2s forwards; }
+  @keyframes intro-fade { to { opacity: 0; } }
+}
