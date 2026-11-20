@@ -191,37 +191,51 @@
 /* ---------- 라이트: 연보라 + 흰색 ---------- */
 .v2.light {
   --lime: #8b5cf6; --lime-ink: #ffffff;
-  --card: rgba(255, 255, 255, 0.86); --tile: rgba(139, 92, 246, 0.08); --line: rgba(124, 58, 237, 0.14);
+  --card: rgba(255, 255, 255, 0.86); --tile: color-mix(in srgb, var(--lime) 8%, transparent); --line: color-mix(in srgb, var(--lime) 14%, transparent);
   --ink: #241a3d; --dim: rgba(36, 26, 61, 0.55);
-  background: #f4f0ff;
+  --bg: color-mix(in srgb, var(--lime) 6%, #ffffff); /* 흰 배경에 고른 색을 아주 옅게 */
+  background: var(--bg);
 }
-.v2.light .campus-pane.bare { background: #f4f0ff; }
-.v2.light .v2-shade { background: linear-gradient(180deg, rgba(237, 231, 255, 0.85) 0, rgba(237, 231, 255, 0) 22%, rgba(237, 231, 255, 0) 70%, rgba(237, 231, 255, 0.6) 100%), rgba(196, 181, 253, 0.08); }
-.v2.light .v2-card, .v2.light .v2-center { box-shadow: 0 8px 24px rgba(91, 33, 182, 0.08); }
+.v2.light .campus-pane.bare { background: var(--bg); }
+.v2.light .v2-shade { background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 85%, transparent) 0, transparent 22%, transparent 70%, color-mix(in srgb, var(--bg) 60%, transparent) 100%), color-mix(in srgb, var(--lime) 5%, transparent); }
+.v2.light .v2-card, .v2.light .v2-center { box-shadow: 0 8px 24px color-mix(in srgb, var(--lime) 8%, #241a3d); }
 .v2.light .v2-pills a, .v2.light .v2-tabs button, .v2.light .v2-bars span, .v2.light .v2-grid td { color: rgba(36, 26, 61, 0.78); }
 .v2.light .v2-pills a.on, .v2.light .v2-tabs button.on { color: #fff; }
 .v2.light .v2-chips .pill { background: rgba(255, 255, 255, 0.86); }
 .v2.light .v2-arrows button { background: rgba(255, 255, 255, 0.86); }
-.v2.light .round { background: #ede9fe; color: #5b21b6; }
+.v2.light .round { background: color-mix(in srgb, var(--lime) 12%, #fff); color: var(--lime); }
 .v2.light .round.lime { background: var(--lime); color: #fff; }
 .v2.light .v2-dial { border-color: rgba(36, 26, 61, 0.35); }
-.v2.light .v2-ring .track { stroke: rgba(139, 92, 246, 0.15); }
-.v2.light .v2-radar circle { stroke: rgba(91, 33, 182, 0.18); }
-.v2.light .v2-radar line { stroke: rgba(91, 33, 182, 0.12); }
+.v2.light .v2-ring .track { stroke: color-mix(in srgb, var(--lime) 15%, transparent); }
+.v2.light .v2-radar circle { stroke: color-mix(in srgb, var(--lime) 18%, #241a3d); }
+.v2.light .v2-radar line { stroke: color-mix(in srgb, var(--lime) 12%, #241a3d); }
 .v2.light .v2-radar circle[r="1.6"], .v2.light .v2-radar circle[r="3.2"] { fill: rgba(36, 26, 61, 0.55); }
 .v2.light .v2-radar circle.on { fill: var(--lime); }
-.v2.light .v2-histo i, .v2.light .v2-seg i { background: rgba(139, 92, 246, 0.25); }
+.v2.light .v2-histo i, .v2.light .v2-seg i { background: color-mix(in srgb, var(--lime) 25%, transparent); }
 .v2.light .v2-histo i.on, .v2.light .v2-seg i.mid { background: var(--lime); }
-.v2.light .v2-bars i { background: rgba(139, 92, 246, 0.12); }
-.v2.light .v2-bars i b { background: rgba(91, 33, 182, 0.35); }
+.v2.light .v2-bars i { background: color-mix(in srgb, var(--lime) 12%, transparent); }
+.v2.light .v2-bars i b { background: color-mix(in srgb, var(--lime) 35%, #241a3d); }
 .v2.light .v2-bars li.on i b { background: var(--lime); }
-.v2.light .v2-grid td.hit { background: rgba(139, 92, 246, 0.14); color: #6d28d9; }
+.v2.light .v2-grid td.hit { background: color-mix(in srgb, var(--lime) 14%, transparent); color: var(--lime); }
 .v2.light .v2-title h1 small { color: rgba(36, 26, 61, 0.7); }
 .v2.light .v2-title h1 { text-shadow: none; }
 .v2.light .campus-pane .cmp-badge { background: rgba(255, 255, 255, 0.92); color: #3b2a63; }
 .v2.light .campus-pane .cmp-badge.sel { background: var(--lime); color: #fff; }
 .v2.light .campus-pane .cmp-tip { background: rgba(255, 255, 255, 0.96); color: #241a3d; }
-.v2.light .campus-pane.bare .campus-tools { background: rgba(255, 255, 255, 0.86); border-color: rgba(124, 58, 237, 0.14); }
+.v2.light .campus-pane.bare .campus-tools { background: rgba(255, 255, 255, 0.86); border-color: color-mix(in srgb, var(--lime) 14%, transparent); }
 .v2.light .campus-pane.bare .campus-tools button { color: #3b2a63; }
-.v2.light .campus-pane.bare .campus-tools button:hover { background: rgba(139, 92, 246, 0.1); }
+.v2.light .campus-pane.bare .campus-tools button:hover { background: color-mix(in srgb, var(--lime) 10%, transparent); }
 .v2.light .v2-chips .pill.on { background: var(--lime); color: #fff; }
+
+/* 카드 안의 타일·선도 강조색을 따라간다 */
+.v2.light .v2-card, .v2.light .v2-center { --tile: color-mix(in srgb, var(--lime) 8%, transparent); --line: color-mix(in srgb, var(--lime) 16%, transparent); }
+
+/* ---------- 색 고르기 ---------- */
+.v2-colors { display: flex; align-items: center; gap: 5px; padding: 6px 8px; border-radius: 999px; background: var(--card); border: 1px solid var(--line);
+  -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
+.v2-colors .dot { width: 16px; height: 16px; padding: 0; border-radius: 50%; border: 2px solid rgba(255, 255, 255, 0.9); cursor: pointer; box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.15); }
+.v2-colors .dot.on { outline: 2px solid var(--ink); outline-offset: 1px; }
+.v2-colors .dot.auto { background: linear-gradient(135deg, #c6f432 50%, #8b5cf6 50%); }
+
+/* ---------- 강조색: 하늘색 (라이트 규칙 뒤에 둬서 우선) ---------- */
+.v2[data-accent='sky'] { --lime: #0ea5e9; --lime-ink: #fff; }
