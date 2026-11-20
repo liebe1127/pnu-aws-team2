@@ -8,7 +8,9 @@
 
 - 정의: "BDG2 실측 패턴 기반, 부산대 조건을 반영한 시뮬레이션 시나리오". 부산대 실제 사용량 추정치가 아니다.
 - 상태: **보류.** C가 변환 지시를 받기 전까지 코드 작업을 하지 않는다. 이 문서는 근거와 설계를 미리 정리한 것이다.
-- 평면도: 다시 넣을 가능성이 높다 (2026-11-20 C 의견). `widget-ui` 스펙은 floorplan 제외 상태라 A와 범위를 다시 정한다.
+- 디지털 트윈: 화면·API는 `.kiro/specs/digital-twin/`(다른 담당), **트윈 데이터(층·방·시간표·방별 사용량)는 C 담당** (2026-11-20).
+  방 단위 출력 형식은 그 스펙의 `twin_floors.json`, `twin_rooms`, `twin_schedule`, `twin_room_hourly`를 따른다.
+- 확인 필요: 트윈 스펙 초안은 기간을 "가상 학기 2017-2"(BDG2 날짜)와 `Moose_education_Marina`로 잡았다. 이 스펙은 2026-01~10월이라 맞춰야 한다.
 
 기준 문서: `.kiro/steering/product.md`, `data-schema.md`. 근거와 출처는 `design.md` 1장.
 
