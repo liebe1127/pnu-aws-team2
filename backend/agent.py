@@ -140,6 +140,28 @@ def normalize_plan(plan: dict, q: str, history: list | None, site: str | None = 
     return {"intent": intent, "calls": calls, "assumption": plan.get("assumption")}
 
 
+def _more_less(pct) -> str:
+    """'예상보다 -7.9% 많았어요' 같은 문장을 막는다."""
+    if pct is None:
+        return "얼마나 많은지 계산할 수 없어요"
+    return f"{pct}% 많았어요" if pct > 0 else (f"{abs(pct)}% 적었어요(평소 수준)" if pct < 0 else "예상과 같았어요")
+
+
+def _room_in(q: str, s: str, history: list | None) -> str | None:
+    """IT관 호실 번호. 날짜·연도·'405호관'(건물 번호)은 빼고, 실제 있는 호실만.
+    접미사 '호'가 없으면 질문이나 직전 대화에 IT관이 나올 때만 호실로 본다."""
+    t = re.sub(r"\d{4}-\d{1,2}(-\d{1,2})?|\d{4}\s*년|\d+\s*호관", " ", q)
+    try:
+        valid = set(T.rooms().room_id)
+    except Exception:  # noqa: BLE001  (호실 표가 없는 데이터)
+        return None
+    ctx = "it관" in s or "호실" in s or any("it관" in str(h.get("content", "")).lower() for h in (history or [])[-2:])
+    for m in re.finditer(r"(?<!\d)(\d{3,4})(?!\d)\s*(호)?", t):
+        if m.group(1) in valid and (m.group(2) or ctx):
+            return m.group(1)
+    return None
+
+
 def _prev_buildings(history: list | None) -> list[str]:
     for m in reversed(history or []):
         ids = A.resolve_buildings(str(m.get("content", "")))
@@ -174,9 +196,10 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
     ids = A.resolve_buildings(q, A.site_of(named[0] if named else site))
     base = {k: v for k, v in {"meter": meter, "period_name": pname, "start": start, "end": end}.items() if v}
     calls = []
-    room = re.search(r"(?<!\d)(\d{3,4})\s*호", q) or (re.search(r"(?<!\d)(\d{3,4})(?!\d)", q) if "it관" in s else None)
+    room = _room_in(q, s, history)
     if room:
-        calls.append({"tool": "room", "args": {"room_id": room.group(1)}})
+        dm = re.search(r"\d{4}-\d{2}-\d{2}", q)
+        calls.append({"tool": "room", "args": {"room_id": room, **({"date": dm.group(0)} if dm else {"month": start[:7]} if start else {})}})
     elif re.search(r"it관", s) and re.search(r"이상|어느 방|어디", s):
         calls.append({"tool": "twin_overview", "args": {}})
     elif re.search(r"데이터.*(통합|현황|품질|몇)|결측", s):
@@ -419,12 +442,12 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
         elif tool == "anomalies":
             if f["rows"]:
                 a = f["rows"][0]
-                parts.append(f"{f['period']} 이상 징후 {f['count']}건. 가장 큰 건 {a['building']}의 {a['meter']}로 예상보다 {a['excess_pct']}% 많았어요.")
+                parts.append(f"{f['period']} 이상 징후 {f['count']}건. 가장 큰 건 {a['building']}의 {a['meter']}로 예상보다 {_more_less(a['excess_pct'])}.")
                 sug += [f"{a['building']} 왜 많이 썼어?"]
             else:
                 parts.append(f"{f['period']}에는 뚜렷한 이상 징후가 없어요.")
         elif tool == "explain":
-            parts.append(f"{f['building']} {f['meter']} 사용이 예상보다 {f['excess_pct']}% 많았어요")
+            parts.append(f"{f['building']} {f['meter']} 사용이 예상보다 {_more_less(f['excess_pct'])}")
             parts += [f"{c['type']}: {c['evidence']}" for c in f["cause_candidates"][:MAX_POINTS]]
             sug += [f"{f['building']} 비슷한 건물이랑 비교해 줘", f"{f['building']} 얼마나 아낄 수 있어?"]
         elif tool == "similar":
@@ -452,7 +475,8 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
         elif tool == "briefing":
             items = [f"{t['building']}({t['meter']}, 예상 대비 {t['excess_pct']}%)" for t in f["top3"]]
             parts.append(f"{f['period']} 살펴볼 이상 {len(items)}건: " + ", ".join(items) + ".")
-            sug += [f"{t['building']} 왜 많이 썼어?" for t in f["top3"][:2]]
+            ph = f" {f['period_hint']}" if f.get("period_hint") else ""
+            sug += [f"{t['building']}{ph} 왜 많이 썼어?" for t in f["top3"][:2]]
         elif tool == "room" and "room" in f:
             mo, an = f.get("month") or {}, f.get("anomaly")
             if an:

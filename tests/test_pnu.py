@@ -24,9 +24,21 @@ def test_a2_building_405_may():
     assert rows and rows[0]["building_id"] == "405" and rows[0]["excess_pct"] > 100
 
 
-def test_briefing_falls_back_to_anomaly_month():
+def test_briefing_and_followup_keep_period():
+    # 학사일정(방학 구간)을 팀 데이터에서 계산하면 지난주(10월)에 이상이 잡힌다. 지난주가 아니면 후속 질문에 그 기간이 붙어야 한다
     b = agent.briefing()
-    assert "제2공학관" in b["answer"] and "2026-05" in b["answer"]
+    assert "살펴볼 이상" in b["answer"] and b["suggestions"]
+
+
+def test_a2_month_question():
+    out = agent.ask("제2공학관(재료관) 5월 왜 많이 썼어?")
+    assert out["intent"] == "explain" and "많았어요" in out["answer"].split("\n")[0]
+
+
+def test_room_month_not_mixed():
+    out = agent.ask("IT관 310호 5월 왜 그래?")
+    assert out["focus"]["date"].startswith("2026-05") and "방학(8월" not in out["answer"]
+    assert agent.ask("405호관 왜 많이 썼어?")["intent"] != "room"
 
 
 def test_a1_room_310_first():

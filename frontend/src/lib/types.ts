@@ -1,4 +1,4 @@
-export type WidgetType = 'kpi' | 'bar' | 'line' | 'table' | 'campus_map';
+export type WidgetType = 'kpi' | 'bar' | 'line' | 'table' | 'campus_map' | 'floorplan';
 
 export interface Highlight {
   from: string;

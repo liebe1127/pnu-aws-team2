@@ -36,10 +36,19 @@ def main() -> None:
     h = pd.read_parquet(ath / "pnu_hourly" / "part-0.parquet")
     pd.DataFrame({"building_id": h.building_code.astype(str), "timestamp": h.ts.dt.strftime("%Y-%m-%d %H:%M"),
                   "meter": "electricity", "value": h.kwh}).to_csv(csv / "meters.csv", index=False)
-    # 부산대 2026 학사일정(팀 데이터의 term 열 기준): 1~3월 방학, 7~8월 방학·계절, 공휴일은 holidays(KR)
+    # 방학 구간 = 팀 데이터 it_room_daily.term == '방학'인 날짜의 연속 구간 (캠퍼스·호실이 같은 학사일정을 쓴다)
+    t = pd.read_parquet(ath / "it_room_daily" / "part-0.parquet", columns=["date", "term"]).drop_duplicates("date")
+    off = sorted(pd.to_datetime(t[t.term == "방학"].date).dt.date)
+    breaks = []
+    for d in off:
+        if breaks and (d - breaks[-1][1]).days == 1:
+            breaks[-1][1] = d
+        else:
+            breaks.append([d, d])
+    breaks = [[x.strftime("%m-%d"), y.strftime("%m-%d")] for x, y in breaks]
     (csv / "dataset.json").write_text(json.dumps({
         "name": "부산대 장전캠퍼스 (가상)", "country": "KR", "timezone": "Asia/Seoul", "default_site": SITE,
-        "breaks": [["01-01", "03-31"], ["07-01", "08-31"]], "closures": [],
+        "breaks": breaks, "closures": [],
         "today": meta.get("today"),
         "unit_note": meta.get("label", "가상 데이터") + " · 단위 kWh(시간 합계)",
     }, ensure_ascii=False, indent=2))

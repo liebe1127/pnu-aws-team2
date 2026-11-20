@@ -157,6 +157,12 @@ export default function Home() {
     const m = sub.match(/(\d{4})-(\d{2})-(\d{2})\s*~\s*(\d{4})-(\d{2})-(\d{2})/);
     return m ? `${m[2]}.${m[3]}–${m[5]}.${m[6]}` : '';
   }, [brief]);
+  // 브리핑이 지난주가 아닌 기간(이상이 난 달·최근 30일)이면 후속 조사도 같은 기간으로
+  const periodHint = useMemo(() => {
+    const s = brief?.suggestions?.[0] ?? '';
+    const m = s.match(/\s(\d{1,2}월|최근 30일) 왜 많이 썼어\?$/);
+    return m ? m[1] : '';
+  }, [brief]);
 
   const pick = useCallback(
     (name: string, meter?: string) => {
@@ -164,7 +170,7 @@ export default function Home() {
       // 후보의 미터를 질문에 넣어 같은 미터를 조사하게 한다 (예: Theodore 온수 → 온수)
       const m = meter ?? candidates.find((c) => c.name === name)?.meter;
       const short = m ? METER_SHORT[m] || m : '';
-      const q = `${name}${short ? ` ${short}` : ''} 왜 많이 썼어?`;
+      const q = `${name}${short ? ` ${short}` : ''}${periodHint ? ` ${periodHint}` : ''} 왜 많이 썼어?`;
       const found = entries.find((e) => e.question === q);
       if (found) {
         // 이미 조사한 후보: 그 카드를 맨 위로
@@ -174,7 +180,7 @@ export default function Home() {
       }
       runAsk(q, { record: false });
     },
-    [entries, runAsk, candidates],
+    [entries, runAsk, candidates, periodHint],
   );
 
   // 브리핑이 오면 1순위 후보를 바로 조사

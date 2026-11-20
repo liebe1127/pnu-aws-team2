@@ -45,7 +45,7 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
             if p == "/twin/room":
                 return 200, twin.room_detail(query.get("room_id"), query.get("date"))
             if p == "/twin/anomalies":
-                return 200, twin.anomalies(int(query.get("top") or 8))
+                return 200, twin.anomalies(query.get("top") or 8)
         except twin.TwinError as e:
             raise HTTPError(400, str(e)) from e
         except ValueError as e:

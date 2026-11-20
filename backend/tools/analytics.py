@@ -721,7 +721,10 @@ ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
                 "pct_basis": "분석 기간 전체, 기온·일정 보정 예상 대비",
                 "cause": [c_["type"] for c_ in ex.facts.get("cause_candidates", [])]} for r, ex in picked]
     w = [dict(x) for x in a.widgets[:1]] + c.widgets + [dict(x) for x in a.widgets[1:2]]
-    return ToolResult({"site": site, "period": a.facts["period"], "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
+    # 후속 질문에 붙일 기간 말(지난주가 아니면 그 기간을 그대로 조사하게)
+    hint = "" if win.get("period_name") == "last_week" else ("최근 30일" if win.get("period_name") == "last_30d"
+                                                             else f"{int(win['start'][5:7])}월")
+    return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
 
 
 TOOLS = {

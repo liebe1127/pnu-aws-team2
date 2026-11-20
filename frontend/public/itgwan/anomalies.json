@@ -1,0 +1,21 @@
+{
+ "source": "backend /twin/anomalies 스냅샷 (오프라인 대체용)",
+ "anomalies": [
+  {
+   "room_id": "310",
+   "floor": 3,
+   "name": "SW실습실",
+   "use": "실습실",
+   "month": "2026-08",
+   "title": "310 SW실습실 · 방학 8월 +50%",
+   "story": "방학(8월, 수업 0시간)인데 학기 중 최고 달보다 50% 많이 사용",
+   "metric": "월 kWh vs 학기 최고 달",
+   "value": 3320.6,
+   "baseline": 2213.8,
+   "pct": 50.0,
+   "injected": true,
+   "start": "2026-08-24",
+   "end": "2026-08-31"
+  }
+ ]
+}
