@@ -62,6 +62,16 @@ export default function V2Page() {
   const [entries, setEntries] = useState<Entry[]>([]);
   const [picked, setPicked] = useState<string | null>(null);
   const [detail, setDetail] = useState(false); // 지도 안 IT관 3D 자세히 보기(다른 패널을 숨긴다)
+  // 아래 가운데 분석 패널 높이 → --center-h (자세히 보기 버튼을 패널 바로 위에 둔다)
+  const root = useRef<HTMLDivElement>(null);
+  const center = useRef<HTMLElement>(null);
+  useEffect(() => {
+    const el = center.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    const ro = new ResizeObserver(() => root.current?.style.setProperty('--center-h', `${el.offsetHeight}px`));
+    ro.observe(el);
+    return () => ro.disconnect();
+  }, [detail]);
   const [busy, setBusy] = useState<string | null>(null);
   const [input, setInput] = useState('');
   const [tab, setTab] = useState<'summary' | 'chart' | 'history'>('summary');
@@ -183,7 +193,7 @@ export default function V2Page() {
   };
 
   return (
-    <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
+    <div ref={root} className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
       <div className="v2-map">
         <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name) => pick(name)} bare onDetail={setDetail} />
       </div>
@@ -276,7 +286,7 @@ export default function V2Page() {
       </aside>
 
       {/* 아래 가운데 */}
-      <section className={`v2-center${mins.includes('center') ? ' min' : ''}`} aria-label="분석">
+      <section ref={center} className={`v2-center${mins.includes('center') ? ' min' : ''}`} aria-label="분석">
         <div className="v2-tabs" role="tablist">
           <button className="v2-minbtn" style={{ order: 9, marginLeft: 'auto' }} onClick={() => toggleMin('center')} aria-expanded={!mins.includes('center')}
             aria-label={mins.includes('center') ? '펼치기' : '최소화'} title={mins.includes('center') ? '펼치기' : '최소화'}>{mins.includes('center') ? '+' : '−'}</button>

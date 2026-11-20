@@ -243,5 +243,5 @@
 /* 지도 안 IT관 3D 자세히 보기: 건물 패널을 숨기고 지도와 3D 패널만 */
 .v2.detail .v2-left, .v2.detail .v2-right, .v2.detail .v2-center, .v2.detail .v2-title, .v2.detail .v2-arrows { display: none; }
 .v2.detail .campus-pane.bare .cmp-detail { left: var(--gap); }
-/* 버튼은 아래 가운데 분석 패널을 피해 위쪽(건물 넘김 화살표 아래)에 */
-.v2 .campus-pane.bare .cmp-detail-open { top: 136px; bottom: auto; }
+/* 버튼은 아래 가운데 분석 패널 바로 위(10px 간격). 패널 높이는 page.tsx가 --center-h로 넣는다 */
+.v2 .campus-pane.bare .cmp-detail-open { bottom: calc(var(--gap) + var(--center-h, 0px) + 10px); }
