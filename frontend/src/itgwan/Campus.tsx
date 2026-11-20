@@ -32,8 +32,10 @@ export function campusFrame(c: CampusFile) {
   return { center: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()) };
 }
 
-export default function Campus({ campus, status, visible, overlay, onPick, mode = 'dark', withSelf = false, colorOf, floorsOf }: {
+export default function Campus({ campus, status, visible, ground, overlay, onPick, mode = 'dark', withSelf = false, colorOf, floorsOf }: {
   campus: CampusFile; status: CampusStatus; visible: React.MutableRefObject<number>; // 0~1 불투명도
+  /** 바닥(지면·도로) 불투명도. 없으면 visible과 같다(건물만 숨기고 바닥은 남길 때, /v2 자세히 보기) */
+  ground?: React.MutableRefObject<number>;
   overlay: React.RefObject<HTMLDivElement | null>; onPick: (b: CampusBuilding) => void; mode?: Mode;
   /** true면 IT관(102)도 다른 건물처럼 윤곽으로 그린다(IT관 3D 모델이 없는 단독 지도) */
   withSelf?: boolean;
@@ -191,10 +193,11 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
   const v = new THREE.Vector3();
   useFrame(({ clock }) => {
     const o = visible.current;
-    if (grp.current) grp.current.visible = o > 0.01;
+    const og = ground ? Math.max(o, ground.current) : o;
+    if (grp.current) grp.current.visible = og > 0.01;
     mats.b.forEach((m, i) => { m.opacity = o * (groups[i].color === 'alert' || (colorOf && groups[i].color === 'data') ? 0.9 : mode === 'light' ? 0.85 : 0.4); });
     mats.e.forEach((m, i) => { m.opacity = o * (groups[i].color === 'plain' ? (mode === 'light' ? 0.5 : 0.35) : 0.75); });
-    mats.road.opacity = o; mats.casing.opacity = o; mats.ground.opacity = o;
+    mats.road.opacity = og; mats.casing.opacity = og; mats.ground.opacity = og;
     const t = clock.elapsedTime;
     if (ring.current) {
       const k = (t * 0.6) % 1;
