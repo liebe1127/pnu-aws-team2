@@ -64,7 +64,7 @@ export async function saveDashboard(userId: string, name: string, questions: str
   if (MOCK) {
     const id = `d${Date.now()}`;
     const list = mock.dashboards.get(userId) || [];
-    list.push({ dashboardId: id, name, questions, createdAt: new Date().toISOString() });
+    list.push({ dashboardId: id, name, questions, createdAt: Math.floor(Date.now() / 1000) });
     mock.dashboards.set(userId, list);
     return { dashboardId: id };
   }

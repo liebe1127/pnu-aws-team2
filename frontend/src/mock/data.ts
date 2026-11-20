@@ -16,7 +16,7 @@ export const meta: MetaResponse = {
     x_pct: 10 + (i % 4) * 25,
     y_pct: 15 + Math.floor(i / 4) * 30,
   })),
-  data_quality: { rows: 2716000, buildings: 63, missing_filled: 18234, outliers_flagged: 912 },
+  data_quality: { rows: 3017568, buildings: 63, missing_raw: 4568, missing_filled: 4056, outliers_spike: 463, outliers_zero_run: 25618 },
 };
 
 function dailySeries() {
@@ -135,7 +135,7 @@ const top5: AskResponse = {
 let askCount = 0;
 export function askMock(question: string): AskResponse {
   askCount++;
-  const base = /왜|이상|원인/.test(question) ? { ...briefing, intent: 'anomaly' } : top5;
+  const base = /왜|이상|원인/.test(question) ? { ...briefing, intent: 'explain' } : top5;
   return {
     ...base,
     answer: base.answer,
@@ -144,5 +144,5 @@ export function askMock(question: string): AskResponse {
 }
 
 export const dashboards = new Map<string, Dashboard[]>([
-  ['u1', [{ dashboardId: 'd1', name: '월요일 아침 점검', questions: ['지난주 전기 사용량 Top 5 건물', 'Luke관 지난주 왜 많이 썼어?'], createdAt: '2026-11-20T02:00:00Z' }]],
+  ['u1', [{ dashboardId: 'd1', name: '월요일 아침 점검', questions: ['지난주 전기 사용량 Top 5 건물', 'Luke관 지난주 왜 많이 썼어?'], createdAt: 1763604000 }]],
 ]);

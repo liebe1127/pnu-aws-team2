@@ -3,16 +3,21 @@
 import Widget from './Widget';
 import type { AskResponse } from '@/lib/types';
 
+// 백엔드 backend/agent.py 의 INTENTS + briefing·sql·chat
 const INTENT_LABEL: Record<string, string> = {
   briefing: '자동 브리핑',
   ranking: '순위',
-  timeseries: '추이',
-  anomaly: '이상 분석',
-  compare: '비교',
+  trend: '추이',
+  compare_period: '기간 비교',
+  anomalies: '이상 징후',
+  explain: '원인 분석',
   similar: '유사 건물',
+  clusters: '패턴 분류',
   saving: '절감',
+  campus: '캠퍼스 지도',
+  overview: '데이터 현황',
   sql: '자유 조회',
-  clarify: '되묻기',
+  chat: '안내',
 };
 
 export interface Entry {

@@ -256,6 +256,8 @@ export default function Home() {
 const DQ_LABEL: Record<string, string> = {
   rows: '통합 행 수',
   buildings: '건물 수',
+  missing_raw: '원본 결측',
   missing_filled: '결측 보간',
-  outliers_flagged: '이상값 표시',
+  outliers_spike: '급등값 표시',
+  outliers_zero_run: '연속 0 구간 표시',
 };
