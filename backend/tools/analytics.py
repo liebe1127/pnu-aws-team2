@@ -152,7 +152,7 @@ def explain_anomaly(building_id: str, date: str, meter: str = "electricity") -> 
     """특정 건물이 특정 날 왜 많이 썼는지 근거를 계산한다.
 
     근거: 기온 보정 예상 대비 초과량, 같은 군집 건물 중 그날 면적당 사용량 분위,
-    야간(0~5시) 사용량과 평소 기저 사용량 비교, 주말·공휴일 여부, 직전 7일 평균.
+    새벽(0~6시) 사용량과 최근 4주 평소 새벽 비교, 주말·공휴일 여부, 직전 7일 평균.
 
     Args:
         building_id: BDG2 건물 ID (예: Lamb_education_Eula)
@@ -162,6 +162,7 @@ def explain_anomaly(building_id: str, date: str, meter: str = "electricity") -> 
     b, d, m = _check_id(building_id), _check_date(date), _check_meter(meter)
     week_ago = (_date_of(d) - timedelta(days=7)).isoformat()
     day_before = (_date_of(d) - timedelta(days=1)).isoformat()
+    month_ago = (_date_of(d) - timedelta(days=28)).isoformat()
     sqls = {
         "day": f"""
 SELECT actual_kwh, expected_kwh, residual, residual_z, avg_temp, is_holiday, is_weekend
@@ -184,14 +185,16 @@ SELECT building_id, peer_rank, peers FROM (
     AND p.cluster_id = (SELECT cluster_id FROM {DB}.team2_building_profile WHERE building_id = '{b}')
 ) t WHERE building_id = '{b}'
 LIMIT 1""",
+        # 새벽(0~6시) 평균을 그날 포함 최근 4주 날짜별로 구해 평소 새벽과 비교한다
         "night": f"""
-SELECT AVG(e.value) AS night_avg, MAX(p.base_load) AS base_load
-FROM {DB}.team2_energy e
-JOIN {DB}.team2_building_profile p ON p.building_id = e.building_id
-WHERE e.meter = '{m}' AND e.building_id = '{b}'
-  AND e."timestamp" >= TIMESTAMP '{d} 00:00:00' AND e."timestamp" < TIMESTAMP '{d} 06:00:00'
-  AND NOT e.is_outlier
-LIMIT 1""",
+SELECT CAST("timestamp" AS DATE) AS day, AVG(value) AS night_avg
+FROM {DB}.team2_energy
+WHERE meter = '{m}' AND building_id = '{b}'
+  AND "timestamp" >= TIMESTAMP '{month_ago} 00:00:00' AND "timestamp" < TIMESTAMP '{d} 06:00:00'
+  AND hour("timestamp") < 6 AND NOT is_outlier
+GROUP BY CAST("timestamp" AS DATE)
+ORDER BY day
+LIMIT 40""",
     }
     res = {k: _r(_run(q)) for k, q in sqls.items()}
     if not res["day"]:
@@ -202,8 +205,11 @@ LIMIT 1""",
     if res["peer"]:
         row["peer_pctl"] = round(res["peer"][0]["peer_rank"] * 100, 1)
         row["peers"] = res["peer"][0]["peers"]
-    if res["night"] and res["night"][0]["night_avg"] is not None:
-        row.update(res["night"][0])
+    nights = {r["day"]: r["night_avg"] for r in res["night"]}
+    usual = sorted(v for k, v in nights.items() if k != d)
+    if d in nights and len(usual) >= 7:
+        row["night_avg"] = nights[d]
+        row["usual_night_avg"] = round(usual[len(usual) // 2], 2)
 
     reasons = []
     if row["expected_kwh"]:
@@ -215,11 +221,11 @@ LIMIT 1""",
         top = max(100 - row["peer_pctl"], 1)
         reasons.append(f"비슷한 건물 {row['peers']}곳 중 면적당 사용량 상위 {top:.0f}%"
                        + (" 이내" if top == 1 else ""))
-    if row.get("base_load") and m == "electricity":
-        ratio = row["night_avg"] / row["base_load"]
-        row["night_vs_base"] = round(ratio, 2)
-        if ratio > 1.5:
-            reasons.append(f"새벽(0~6시) 사용량이 평소 기저의 {ratio:.1f}배 — 야간 설비 미정지 가능성")
+    if row.get("usual_night_avg"):
+        ratio = row["night_avg"] / row["usual_night_avg"]
+        row["night_vs_usual"] = round(ratio, 2)
+        if ratio > 1.3:
+            reasons.append(f"새벽(0~6시) 사용량이 최근 4주 평소 새벽의 {ratio:.1f}배 — 야간 설비 미정지 가능성")
     if row.get("prev7_avg_kwh"):
         reasons.append(f"직전 7일 평균 {row['prev7_avg_kwh']:,.0f} kWh 대비 {row['actual_kwh'] / row['prev7_avg_kwh']:.1f}배")
 

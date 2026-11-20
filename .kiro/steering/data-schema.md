@@ -22,7 +22,7 @@ fileMatchPattern: ["data_prep/**/*", "backend/**/*.py", "prompts/**/*"]
 | `team2_building` | 건물 | building_id, site_id, primary_use, sub_use, sqm, lat, lng, timezone, year_built, meters | 1, 5, 7 |
 | `team2_daily_model` | 건물×일×미터 | building_id, site_id, meter, date, actual_kwh, expected_kwh, residual, residual_z, avg_temp, is_holiday, is_weekend | 4 |
 | `team2_building_profile` | 건물 (전기 기준) | building_id, site_id, primary_use, sub_use, sqm, cluster_id, avg_daily_kwh, kwh_per_sqm, usage_pctl, base_load, peak_load, weekend_ratio, slope_per_degc, heating_slope | 4, 5 |
-| `team2_idu_status` (가상) | IDU×시간 | timestamp, idu_id, power_state, setpoint_c, indoor_temp_c, power_kwh, occupied | 7, 8 |
+| `team2_idu_status` (가상) | IDU×시간 | timestamp, building_id, room_id, idu_id, power_state, setpoint_c, indoor_temp_c, power_kwh, occupied | 7, 8 |
 
 ### 컬럼 정의
 - `timestamp`: timestamp, 현지 시각. `date`: date (현지 날짜)
@@ -52,14 +52,20 @@ fileMatchPattern: ["data_prep/**/*", "backend/**/*.py", "prompts/**/*"]
 - `similar_buildings(building_id, limit)`: 같은 cluster_id에서 면적이 가까운 건물, 중앙값 대비 %
 - 반환 `{"summary", "rows", "sql"}`. `rows`는 WidgetSpec `data`로, `sql`은 `trace`에 그대로 쓴다. `analytics.TOOLS`로 한 번에 등록
 - 로컬 확인: `python data_prep/try_analytics.py` (LOCAL_PARQUET_DIR로 DuckDB 실행, AWS 불필요)
-- 생성: `python data_prep/build_energy.py --bdg2 <BDG2 data 폴더>` → `python data_prep/build_model.py` → `data_prep/output/`. 테이블 등록 SQL은 `data_prep/athena_ddl.sql`
+- 생성: `python data_prep/build_energy.py --bdg2 <BDG2 data 폴더>` → `build_model.py` → `build_virtual.py` → `data_prep/output/`. 테이블 등록 SQL은 `data_prep/athena_ddl.sql`
 
 ## DynamoDB
 `team2-dashboards`: PK userId, SK dashboardId, name, questions, widgets
 
-## 정적 JSON (frontend/public/)
-- `campus_pins.json`: `[{name, bdg2_id, x_pct, y_pct, use}]`
-- `floorplan.json`: `{building: "IT관", floor, rooms: [{room_id, use, x, y, w, h, idu_id}]}`
+## 가상 데이터 (7, 8번)
+- IT관 = `Moose_education_Marina` (대학 강의동 6,000㎡). 캠퍼스 = BDG2 Moose 사이트 중 전기 미터가 있는 13개 건물
+- `team2_idu_status`: IT관 3층 방 11개, 2017-11-15 ~ 2017-12-15, 8,184행. 매시 방별 power_kwh 합계 = IT관 실제 전기 값
+- 이상 모델이 z>2로 본 날의 초과분은 비어 있는 303 실습실·309 세미나실에 간다 (예: 12/09~10 주말 새벽 가동). OFF 방에도 환기·대기전력 몫이 조금 있다
+- `power_state`: ON | OFF. `setpoint_c`·`indoor_temp_c`: °C
+
+## 정적 JSON (data_prep/static/ 에서 만들고 A가 frontend/public/ 에 복사)
+- `campus_pins.json`: `[{name, bdg2_id, x_pct, y_pct, use}]`. BDG2 좌표는 익명화돼 모두 같아서 x_pct·y_pct는 5열 격자 임시 배치 → 지도 이미지에 맞게 A가 고친다
+- `floorplan.json`: `{building: "IT관", bdg2_id, floor: 3, virtual: true, rooms: [{room_id, use, x, y, w, h, idu_id}]}`. x·y·w·h는 층 평면 0~100 좌표
 
 ## 쿼리 규칙
 - 일·주 단위 질문은 `team2_energy_daily`를 먼저 쓴다 (시간 단위 테이블은 느림).

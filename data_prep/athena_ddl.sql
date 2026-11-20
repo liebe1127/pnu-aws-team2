@@ -88,3 +88,18 @@ CREATE EXTERNAL TABLE IF NOT EXISTS team2.team2_building_profile (
 )
 STORED AS PARQUET
 LOCATION 's3://team2-data-<ACCOUNT_ID>/data/team2_building_profile/';
+
+-- 가상 데이터 (build_virtual.py). IT관 = Moose_education_Marina, 2017-11-15 ~ 2017-12-15
+CREATE EXTERNAL TABLE IF NOT EXISTS team2.team2_idu_status (
+  `timestamp`    timestamp,
+  building_id    string,
+  room_id        string,
+  idu_id         string,
+  power_state    string,
+  setpoint_c     double,
+  indoor_temp_c  double,
+  power_kwh      double,
+  occupied       boolean
+)
+STORED AS PARQUET
+LOCATION 's3://team2-data-<ACCOUNT_ID>/data/team2_idu_status/';

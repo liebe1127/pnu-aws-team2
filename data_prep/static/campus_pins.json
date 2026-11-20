@@ -1,0 +1,93 @@
+[
+  {
+    "name": "IT관",
+    "bdg2_id": "Moose_education_Marina",
+    "x_pct": 14,
+    "y_pct": 20,
+    "use": "강의·실습동"
+  },
+  {
+    "name": "본관",
+    "bdg2_id": "Moose_education_Clark",
+    "x_pct": 32,
+    "y_pct": 20,
+    "use": "강의동"
+  },
+  {
+    "name": "중앙도서관",
+    "bdg2_id": "Moose_education_Gladys",
+    "x_pct": 50,
+    "y_pct": 20,
+    "use": "강의동"
+  },
+  {
+    "name": "공학관",
+    "bdg2_id": "Moose_education_Leland",
+    "x_pct": 68,
+    "y_pct": 20,
+    "use": "강의동"
+  },
+  {
+    "name": "자연과학관",
+    "bdg2_id": "Moose_education_Abbie",
+    "x_pct": 86,
+    "y_pct": 20,
+    "use": "강의동"
+  },
+  {
+    "name": "인문관",
+    "bdg2_id": "Moose_education_Rene",
+    "x_pct": 14,
+    "y_pct": 48,
+    "use": "강의동"
+  },
+  {
+    "name": "사회과학관",
+    "bdg2_id": "Moose_education_Maria",
+    "x_pct": 32,
+    "y_pct": 48,
+    "use": "강의동"
+  },
+  {
+    "name": "경영관",
+    "bdg2_id": "Moose_education_Florence",
+    "x_pct": 50,
+    "y_pct": 48,
+    "use": "강의동"
+  },
+  {
+    "name": "학생회관",
+    "bdg2_id": "Moose_education_Marlon",
+    "x_pct": 68,
+    "y_pct": 48,
+    "use": "강의동"
+  },
+  {
+    "name": "기계관",
+    "bdg2_id": "Moose_education_Diane",
+    "x_pct": 86,
+    "y_pct": 48,
+    "use": "강의동"
+  },
+  {
+    "name": "화학관",
+    "bdg2_id": "Moose_education_Ricardo",
+    "x_pct": 14,
+    "y_pct": 76,
+    "use": "강의동"
+  },
+  {
+    "name": "예술관",
+    "bdg2_id": "Moose_education_Lori",
+    "x_pct": 32,
+    "y_pct": 76,
+    "use": "강의동"
+  },
+  {
+    "name": "약학관",
+    "bdg2_id": "Moose_education_Sasha",
+    "x_pct": 50,
+    "y_pct": 76,
+    "use": "강의동"
+  }
+]
