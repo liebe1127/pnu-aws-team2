@@ -709,6 +709,15 @@ body { background: var(--hud-bg); color: var(--hud-text); }
 .campus-pane-head b { font-size: 15px; }
 .campus-pane-head span { font-size: 12px; color: var(--muted); }
 .campus-pane-msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
+/* 지도 파일이 없는 현장: 동(건물) 목록 HUD 격자. 테두리·점 색 = 예상 대비 % (데이터 색 척도) */
+.campus-grid { position: absolute; inset: 80px 16px 56px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-content: start; overflow: auto; }
+.campus-tile { display: grid; grid-template-columns: 10px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left;
+  padding: 10px 12px; background: var(--hud-panel); border: 1px solid var(--hud-line); border-left-width: 3px; color: var(--hud-text); cursor: pointer; }
+.campus-tile:hover, .campus-tile:focus-visible { border-color: var(--hud-line-strong); outline: none; }
+.campus-tile.on { box-shadow: inset 0 0 0 1px var(--hud-line-strong); }
+.campus-tile i { grid-row: 1 / 3; width: 10px; height: 10px; background: var(--hud-line); }
+.campus-tile b { font-weight: 600; font-size: 14px; }
+.campus-tile small { grid-column: 2; color: var(--hud-sub); font-variant-numeric: tabular-nums; }
 .campus-tools { position: absolute; right: 12px; bottom: 12px; z-index: 2; display: flex; gap: 4px; padding: 4px; border-radius: var(--r-in); background: color-mix(in srgb, var(--surface) 92%, transparent); border: 1px solid var(--line); }
 .campus-tools button { width: 36px; height: 36px; border: 0; border-radius: 6px; background: transparent; color: var(--text); font-size: 18px; line-height: 1; cursor: pointer; }
 .campus-tools button:hover { background: var(--surface-2); }
@@ -780,3 +789,31 @@ body { background: var(--hud-bg); color: var(--hud-text); }
 /* 지도 창: 번호 배지에 마우스 → 건물 이름 툴팁, 클릭 → 그 건물 분석 */
 .campus-pane .cmp-badge { pointer-events: auto; cursor: pointer; }
 .campus-pane .cmp-badge:hover { opacity: 1; border-color: var(--accent); color: var(--accent); z-index: 2; }
+/* 건물 간략 카드: 지도에서 건물을 누르면 지도 오른쪽 위에 바로 뜬다(LLM 없음). [원인 조사]·[3D 모델] */
+.with-map .map-col { position: relative; }
+.bcard { position: absolute; top: 28px; right: 12px; z-index: 5; width: min(300px, calc(100% - 40px)); padding: 12px 14px; display: flex; flex-direction: column; gap: 8px;
+  background: var(--surface); color: var(--text); border: 1px solid var(--line); box-shadow: 0 4px 16px rgba(0, 0, 0, 0.18); }
+.bcard header { display: flex; align-items: center; gap: 8px; }
+.bcard h2 { margin: 0; flex: 1; font-size: 16px; line-height: 1.3; word-break: keep-all; }
+.bcard-code { padding: 0 6px; border: 1px solid var(--line); color: var(--accent); font-size: 12px; }
+.bcard p { margin: 0; font-size: 13px; }
+.bcard-meta { color: var(--muted); }
+.bcard-status { display: flex; align-items: center; gap: 6px; }
+.bcard-status i { width: 10px; height: 10px; display: inline-block; }
+.bcard-warn { margin-left: auto; padding: 0 6px; color: var(--hud-mark); border: 1px solid var(--hud-mark); font-size: 12px; }
+.bcard-actions { display: flex; gap: 8px; }
+.bcard-actions .btn { flex: 1; }
+.bcard-note { font-size: 12px !important; }
+@media (max-width: 760px) { .bcard { top: 20px; right: 20px; } }
+
+
+/* 미터 체크박스 (HUD 칩) */
+.meter-toggle { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+.meter-chip { display: inline-flex; align-items: center; gap: 6px; height: 30px; padding: 0 10px; cursor: pointer;
+  border: 1px solid var(--hud-line); color: var(--hud-sub); font-size: 13px; user-select: none; }
+.meter-chip input { accent-color: var(--hud-accent); width: 14px; height: 14px; margin: 0; cursor: pointer; }
+.meter-chip.on { border-color: var(--hud-line-strong); color: var(--hud-text); }
+.meter-chip.ref.on { border-color: var(--hud-mark); }
+.meter-chip:has(input:focus-visible) { outline: 2px solid var(--hud-accent); outline-offset: 2px; }
+.meter-chip:has(input:disabled) { cursor: default; }
+.hud-badge.warn { border-color: var(--hud-mark); color: var(--hud-mark); }

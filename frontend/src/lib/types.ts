@@ -42,6 +42,11 @@ export interface AskResponse {
   error?: string;
 }
 
+/** POST /ask context: 화면이 지금 보고 있는 것 (api-contract). 질문에 대상이 없을 때만 그 건물로 해석된다 */
+export interface AskContext {
+  building_code: string;
+}
+
 export interface HistoryItem {
   role: 'user' | 'assistant';
   content: string;
@@ -59,12 +64,20 @@ export interface BuildingMeta {
   floors_below?: number | null; // 지하 층수
 }
 
+import type { Profile } from './terms';
+
+/** GET /datasets 한 줄 */
+export interface DatasetInfo { id: string; name: string; domain: string }
+
 export interface MetaResponse {
+  profile?: Partial<Profile>; // 현장 프로필(용어·미터·확인 항목). 없으면 화면이 부산대 기본값
   name?: string;
   today: string;
   campus?: string;
   period: [string, string];
   meters?: string[]; // 지금은 ['electricity'] 하나. 가스·수도가 오면 늘어난다
+  /** 미터 체크박스용: primary = 브리핑 기준 미터, reliability 'reference' = 예상 모델 신뢰 낮음(참고용) */
+  meters_info?: { key: string; label: string; unit: string; primary: boolean; reliability: 'normal' | 'reference' }[];
   buildings: BuildingMeta[];
   data_quality?: Record<string, number | Record<string, number>>;
   has_weather?: boolean; // 기온 데이터가 있는 데이터셋인지

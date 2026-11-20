@@ -1,5 +1,6 @@
 // 화면에 내부 용어(z>3, last_week, electricity …)가 그대로 보이지 않게, 그리고 저장할 질문에 대상·기간을 붙이는 도우미.
 import type { AskResponse, BuildingMeta } from './types';
+import { getProfile } from './terms';
 
 const WORDS: [RegExp, string][] = [
   [/최대\s*z\s*(?:값)?\s*(-?\d+(?:\.\d+)?)/gi, '최대 표준점수 $1'],
@@ -16,6 +17,8 @@ const WORDS: [RegExp, string][] = [
 /** 사용자에게 보이는 문장 다듬기(숫자·의미는 바꾸지 않는다) */
 export function humanize(text: string | null | undefined): string {
   let s = String(text ?? '');
+  // 현장 프로필의 미터 이름(물 water → 물 등) 먼저
+  for (const [k, m] of Object.entries(getProfile().meters)) if (/^[a-z_]+$/.test(k)) s = s.replace(new RegExp(`\\b${k}\\b`, 'g'), m.label);
   for (const [re, to] of WORDS) s = s.replace(re, to);
   return s.replace(/\s{2,}/g, ' ').replace(/\(\s*\)/g, '').trim();
 }

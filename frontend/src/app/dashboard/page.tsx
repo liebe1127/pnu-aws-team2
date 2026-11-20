@@ -3,19 +3,29 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import dynamic from 'next/dynamic';
 import AnswerCard, { periodWord, type Entry } from '@/components/AnswerCard';
+import BuildingCard, { type CardBuilding } from '@/components/BuildingCard';
 import { notSavable, scopedQuestion } from '@/lib/humanize';
 import { IconBookmark, IconBrief, IconSearch, IconTrash } from '@/components/Icons';
 import ThemeToggle from '@/components/ThemeToggle';
+import MeterToggle from '@/components/MeterToggle';
 import { fmt } from '@/components/Widget';
 import { HEAT_GRADIENT, pctColor, PCT_RANGE } from '@/lib/campus-status';
 import * as api from '@/lib/api';
-import { CAMPUS_NAME } from '@/lib/campus';
-import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from '@/lib/types';
+import { DEFAULT_DATASET, useDatasetId, withDatasetHref } from '@/lib/dataset';
+import { dataKind, dataLabel, EU, T, useProfile } from '@/lib/terms';
+import type { DatasetInfo } from '@/lib/types';
+import { CAMPUS_NAME, codeOf, has3D } from '@/lib/campus';
+import type { AskContext, AskResponse, Dashboard, HistoryItem, MetaResponse } from '@/lib/types';
 
 // 캠퍼스 3D 지도 창(three.js) — 브라우저에서만
 const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
   ssr: false,
   loading: () => <section className="campus-pane"><div className="campus-pane-msg" role="status">캠퍼스 지도를 불러오는 중…</div></section>,
+});
+// 건물 3D 모델(도면이 있는 건물만, 지금 IT관). 건물 카드 [3D 모델]로 열리는 화면 전체 창 — 별도 페이지 없음
+const ItgwanApp = dynamic(() => import('@/itgwan/ItgwanApp'), {
+  ssr: false,
+  loading: () => <div className="itg-root"><div className="itg-loading" role="status"><b>IT관 3D를 준비하고 있습니다</b></div></div>,
 });
 const USERS = ['u1', 'u2', 'u3'];
 const FALLBACK_BASIS = '학사일정(주말·휴일·방학)';
@@ -42,12 +52,20 @@ const targetOf = (q: string) => q.match(/^(.+?)(?:\s+\d{1,2}월|\s+최근 30일)
 export default function DashboardPage() {
   const [userId, setUserId] = useState('u1');
   const [meta, setMeta] = useState<MetaResponse | null>(null);
+  // 현장 프로필(용어)과 현장 목록 — 프로필은 getMeta()가 채운다. 현장이 하나면 선택 칸을 숨긴다
+  const prof = useProfile();
+  const TM = prof.terms;
+  const [datasets, setDatasets] = useState<DatasetInfo[]>([]);
+  const datasetId = useDatasetId();
+  useEffect(() => { api.listDatasets().then(setDatasets).catch(() => setDatasets([])); }, []);
   const metaRef = useRef<MetaResponse | null>(null);
   metaRef.current = meta;
   const [brief, setBrief] = useState<AskResponse | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [picked, setPicked] = useState<string | null>(null);
+  const [card, setCard] = useState<CardBuilding | null>(null); // 지도에서 누른 건물(간략 카드)
+  const [view3d, setView3d] = useState<string | null>(null); // 3D 모델로 연 건물 번호
   const [history, setHistory] = useState<HistoryItem[]>([]);
   const [sessionQs, setSessionQs] = useState<string[]>([]);
   const [savedQs, setSavedQs] = useState<string[]>([]);
@@ -112,15 +130,19 @@ export default function DashboardPage() {
     [showError],
   );
 
-  /** 질문 → 결과 카드(맨 위, 첫 화면 크게). 모든 조사는 저장 대상(현재 질문)에 들어간다 */
+  /**
+   * 모든 자연어 질문이 지나가는 하나뿐인 함수(대시보드 입력창·결과 카드 후속 질문·건물 카드·저장본·3D 보기).
+   * 질문 → 결과 카드(맨 위). 같은 사용자·같은 대화 이력으로 /ask를 부르고, 화면 맥락은 context로만 붙인다.
+   * 반환 = 응답(실패하거나 다른 분석 중이면 null)
+   */
   const runAsk = useCallback(
-    async (q: string) => {
+    async (q: string, context?: AskContext): Promise<AskResponse | null> => {
       const question = q.trim();
-      if (!question || busyRef.current) return false;
-      let ok = false;
+      if (!question || busyRef.current) return null;
+      let out: AskResponse | null = null;
       setFailedQuestion(null);
       await run(`「${question}」 AI 분석 중`, async () => {
-        const res = await api.ask(question, userId, histRef.current);
+        const res = await api.ask(question, userId, histRef.current, context);
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         setEntries((prev) => [{ id, question, res }, ...prev]);
         // 차단된 질문은 이력에 넣지 않는다(가드레일이 이력까지 검사해 뒤의 정상 질문도 막힌다)
@@ -134,9 +156,9 @@ export default function DashboardPage() {
         const t = targetOf(question);
         if (t) setPicked(t);
         mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
-        ok = true;
+        out = res;
       }).catch(() => setFailedQuestion(question));
-      return ok;
+      return out;
     },
     [userId, run],
   );
@@ -151,6 +173,18 @@ export default function DashboardPage() {
     void loadBriefing();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 미터 체크박스가 바뀌면 브리핑(지도·후보)을 다시 받고, 열려 있던 조사 카드는 비워 새 미터로 다시 조사하게 한다
+  useEffect(() => {
+    const on = () => {
+      setEntries([]);
+      setSelectedId(null);
+      setPicked(null);
+      void loadBriefing();
+    };
+    window.addEventListener('meterchange', on);
+    return () => window.removeEventListener('meterchange', on);
+  }, [loadBriefing]);
 
   const candidates: Candidate[] = useMemo(() => {
     const bar = brief?.widgets.find((w) => w.type === 'bar' && w.y === 'excess_kwh');
@@ -178,10 +212,12 @@ export default function DashboardPage() {
       if (c?.q) return c.q; // 브리핑 후보: 백엔드 질문 그대로(예: '제2공학관(재료관) 5월 왜 많이 썼어?')
       // 주의 목록(같은 브리핑 기간): 1순위 질문의 기간 말을 붙인다
       const span = candidates[0]?.q.match(/\s(\d{1,2}월|최근 30일) 왜 많이 썼어\?$/)?.[1];
+      const rowQ = campusRows.find((r) => String(r.name) === name)?.q; // 지도 주의 건물: 브리핑이 준 질문(기간 포함)
+      if (typeof rowQ === 'string' && rowQ.trim()) return rowQ.trim();
       return brief?.suggestions?.find((s) => s.startsWith(`${name} `) && s.endsWith('왜 많이 썼어?'))
         ?? `${name}${span ? ` ${span}` : ''} 왜 많이 썼어?`;
     },
-    [brief, candidates],
+    [brief, candidates, campusRows],
   );
   const pick = useCallback(
     (name: string) => {
@@ -199,6 +235,41 @@ export default function DashboardPage() {
     [entries, runAsk, questionFor],
   );
 
+  /** 주소의 일부 파라미터만 바꾼다(null = 지움). 새로고침·공유해도 같은 카드·3D가 열리게 */
+  const setUrl = (kv: Record<string, string | null>) => {
+    const u = new URL(window.location.href);
+    for (const [k, v] of Object.entries(kv)) {
+      if (v === null) u.searchParams.delete(k);
+      else u.searchParams.set(k, v);
+    }
+    window.history.replaceState(null, '', `${u.pathname}${u.search}`);
+  };
+  const openCard = useCallback((name: string, code: string) => {
+    setCard({ name, code });
+    setUrl({ building: code || null, view: null, room: null });
+  }, []);
+  const closeCard = () => { setCard(null); setUrl({ building: null, view: null, room: null }); };
+  const open3D = (code: string) => {
+    if (!has3D(code)) return;
+    setView3d(code);
+    setUrl({ building: code, view: '3d' });
+  };
+  const close3D = () => { setView3d(null); setUrl({ view: null, room: null }); };
+  // 주소로 바로 열기: ?building=405 → 카드, ?building=102&view=3d(&room=310) → IT관 3D (예전 /itgwan 주소도 여기로 온다)
+  useEffect(() => {
+    const sp = new URLSearchParams(window.location.search);
+    const code = sp.get('building')?.trim();
+    if (!code) return;
+    setCard((c) => c ?? { code, name: code });
+    if (sp.get('view') === '3d' && has3D(code)) setView3d(code);
+  }, []);
+  // 카드 이름: 주소로 열어 번호만 있으면 /meta가 오면 건물 이름으로
+  useEffect(() => {
+    if (!card || card.name !== card.code || !meta) return;
+    const m = meta.buildings.find((x) => codeOf(x) === card.code);
+    if (m) setCard({ code: card.code, name: m.name });
+  }, [meta, card]);
+
   // 캠퍼스 지도에서 건물을 눌러 들어오면 ?q=질문 → 브리핑이 끝난 뒤 그 질문을 조사
   const urlQ = useMemo(() => (typeof window === 'undefined' ? '' : new URLSearchParams(window.location.search).get('q')?.trim() ?? ''), []);
   const urlQDone = useRef(false);
@@ -208,7 +279,7 @@ export default function DashboardPage() {
     const t = setTimeout(() => {
       if (busyRef.current) return; // 다음 busy 변화 때 다시 시도
       urlQDone.current = true;
-      window.history.replaceState(null, '', window.location.pathname);
+      setUrl({ q: null });
       void runAsk(urlQ);
     }, 0);
     return () => clearTimeout(t);
@@ -227,8 +298,8 @@ export default function DashboardPage() {
     e.preventDefault();
     if (busy || !input.trim()) return;
     const q = input;
-    const ok = await runAsk(q);
-    if (ok) setInput((cur) => (cur === q ? '' : cur));
+    const res = await runAsk(q);
+    if (res) setInput((cur) => (cur === q ? '' : cur));
   };
 
   const onSaveSession = async () => {
@@ -308,12 +379,23 @@ export default function DashboardPage() {
   const today = meta?.today?.replace(/-/g, '.') ?? '';
   const pending = !focus && (busy || (!brief && !briefError));
 
+  const isPnu = datasetId === DEFAULT_DATASET;
   return (
     <div className="app hud-app with-map">
       <header className="topbar">
-        <div className="brand">캠퍼스 에너지</div>
+        <div className="brand">{TM.site} 에너지</div>
+        {datasets.length > 1 && (
+          <label className="user-pick">
+            <span className="sr">현장</span>
+            <select value={datasetId} aria-label="현장(데이터셋) 선택"
+              onChange={(e) => { const u = new URL(window.location.href); if (e.target.value === DEFAULT_DATASET) u.searchParams.delete('dataset'); else u.searchParams.set('dataset', e.target.value); window.location.assign(u.toString()); }}>
+              {datasets.map((d) => <option key={d.id} value={d.id}>{d.name || d.id}</option>)}
+            </select>
+          </label>
+        )}
         {today && <span className="hud-badge">기준일 {today} · 사후 분석</span>}
-        <span className="hud-badge mark" title={campus}>{api.MOCK ? '시연 데이터' : '가상 데이터 · 팀 생성'}</span>
+        <span className="hud-badge mark" title={isPnu ? campus : dataLabel()}>{api.MOCK ? '시연 데이터' : dataKind()}</span>
+        {meta?.meters_info && <MeterToggle info={meta.meters_info} />}
         <span className="spacer" />
         <label className="user-pick">
           <span className="sr">사용자</span>
@@ -349,7 +431,7 @@ export default function DashboardPage() {
         </div>
         <hr />
         <button className="nav-title row" onClick={() => setDqOpen((v) => !v)} aria-expanded={dqOpen}>데이터 {dqOpen ? '−' : '+'}</button>
-        <p className="dq-line num">{fmt(dq.rows)}행 · {fmt(dq.buildings)}개 건물</p>
+        <p className="dq-line num">{fmt(dq.rows)}행 · {fmt(dq.buildings)}개 {TM.unit}</p>
         {dqOpen && (
           <dl className="small dq">
             <dt>기간</dt><dd>{meta?.period?.join(' ~ ')}</dd>
@@ -360,7 +442,20 @@ export default function DashboardPage() {
       </aside>
 
       <div className="map-col">
-        <CampusMapPane rows={campusRows} dataCodes={dataCodes} selected={picked} onPick={(name) => pick(name)} />
+        <CampusMapPane rows={campusRows} dataCodes={dataCodes} selected={card?.name ?? picked} onPick={openCard} />
+        {card && (
+          <BuildingCard
+            key={card.code || card.name}
+            b={card}
+            info={meta?.buildings.find((x) => codeOf(x) === card.code)}
+            row={campusRows.find((r) => String(r.building_code ?? r.building_id ?? '') === card.code)}
+            hasData={!!card.code && dataCodes.has(card.code)}
+            busy={!!busy}
+            onInvestigate={() => pick(card.name)}
+            onOpen3D={() => open3D(card.code)}
+            onClose={closeCard}
+          />
+        )}
       </div>
 
       <main className="main" ref={mainRef}>
@@ -441,7 +536,7 @@ export default function DashboardPage() {
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={picked ? `${picked} 비슷한 건물이랑 비교해 줘` : '지난주 전기 사용량 Top 5'}
+              placeholder={picked ? `${picked} 비슷한 ${TM.unit}이랑 비교해 줘` : '지난주 전기 사용량 Top 5'}
               onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }}
               aria-label="질문 입력"
             />
@@ -451,6 +546,10 @@ export default function DashboardPage() {
       </main>
 
       {toast && <div className={`toast ${toast.ok ? 'ok' : ''}`} role={toast.ok ? 'status' : 'alert'}>{toast.text}</div>}
+      {view3d === '102' && (
+        // 3D 안의 질문도 같은 runAsk(같은 사용자·이력). 보고 있는 건물은 context로만 알린다
+        <ItgwanApp onClose={close3D} onAsk={(q) => runAsk(q, { building_code: view3d })} busy={!!busy} />
+      )}
     </div>
   );
 }
@@ -460,20 +559,22 @@ function WatchList({ candidates, rows, picked, busy, loading, period, basis, onP
   candidates: Candidate[]; rows: Record<string, unknown>[]; picked: string | null; busy: boolean; loading: boolean;
   period: string; basis: string; onPick: (name: string) => void;
 }) {
-  const pri = new Set(candidates.map((c) => c.name));
+  // 후보 이름은 '인문관·가스'처럼 미터가 붙을 수 있어 지도 행과는 건물 번호로 맞춘다
+  const pri = new Set(candidates.map((c) => c.code || c.name));
   const byName = new Map(rows.map((r) => [String(r.name), r]));
+  const byCode = new Map(rows.map((r) => [String(r.building_code ?? r.building_id ?? ''), r]));
   const warn = rows
-    .filter((r) => (r.level === 'warn' || r.level === 'alert') && !pri.has(String(r.name)))
+    .filter((r) => (r.level === 'warn' || r.level === 'alert') && !pri.has(String(r.building_code ?? r.building_id ?? r.name)))
     .map((r) => ({ name: String(r.name), code: String(r.building_code ?? r.building_id ?? ''), pct: typeof r.value === 'number' ? r.value : null }));
   const items = [
     ...candidates.map((c) => {
-      const r = byName.get(c.name);
+      const r = byCode.get(c.code) ?? byName.get(c.name);
       return { name: c.name, code: c.code || String(r?.building_code ?? ''), pct: typeof r?.value === 'number' ? (r.value as number) : null, pri: true, excess: c.excess };
     }),
     ...warn.sort((a, b) => (b.pct ?? -1e9) - (a.pct ?? -1e9)).map((w) => ({ ...w, pri: false, excess: null as number | null })),
   ];
   return (
-    <aside className="watch" aria-label="우선 조사·주의 건물">
+    <aside className="watch" aria-label={`우선 조사·주의 ${T().unit}`}>
       <h2>우선 조사 <b className="num">{candidates.length}</b> · 주의 <b className="num">{warn.length}</b></h2>
       <p className="rule">{period ? `${period} · ` : ''}예상({basis} 보정) 대비. ◆ = 직전 4주 대비로도 급증</p>
       {loading ? (
@@ -489,7 +590,7 @@ function WatchList({ candidates, rows, picked, busy, loading, period, basis, onP
                 <span className="code">{b.code}</span>
                 <span className="nm">{b.name}</span>
                 <span className="v">{b.pct !== null ? `${b.pct > 0 ? '+' : ''}${b.pct.toFixed(1)}%` : '—'}</span>
-                {b.pri && <span className="pri">◆ 우선 조사{b.excess ? ` · 이상일 초과 ${fmt(b.excess)} kWh` : ''}</span>}
+                {b.pri && <span className="pri">◆ 우선 조사{b.excess ? ` · 이상일 초과 ${fmt(b.excess)} ${EU()}` : ''}</span>}
               </button>
             </li>
           ))}

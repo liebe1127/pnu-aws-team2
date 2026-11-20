@@ -1,6 +1,7 @@
 'use client';
 
 import type { AskResponse } from '@/lib/types';
+import { intentLabels, roomSuffix, twinName, unitSuffix } from '@/lib/terms';
 import { humanize } from '@/lib/humanize';
 
 const STEP_KO: Record<string, string> = {
@@ -11,20 +12,16 @@ const STEP_KO: Record<string, string> = {
   compose: '답변 작성',
 };
 
-const INTENT_KO: Record<string, string> = {
-  briefing: '자동 브리핑', ranking: '순위', trend: '추이', compare_period: '기간 비교', anomalies: '이상 징후', explain: '원인 분석',
-  similar: '유사 건물', clusters: '패턴 분류', saving: '절감', campus: '캠퍼스 상태', overview: '데이터 현황',
-  room: 'IT관 호실', twin_overview: 'IT관 이상', room_ranking: 'IT관 호실 순위', sql: '자유 조회', chat: '안내',
-};
+// 의도 이름표는 현장 용어로(부산대는 기존 문구 그대로) — lib/terms.ts intentLabels()
 
 /** 질문 이해 결과(JSON 문자열)는 '의도 · 도구 · 대상'으로 줄여 보여 준다. 원문은 title에. */
 function summarize(step: string, s: string): string {
   if (step !== 'understand') return s.length > 90 ? `${s.slice(0, 90)}…` : s;
   const intent = s.match(/intent=(\w+)/)?.[1];
-  const tools = Array.from(s.matchAll(/"tool":\s*"(\w+)"/g)).map((m) => INTENT_KO[m[1]] || m[1]);
+  const tools = Array.from(s.matchAll(/"tool":\s*"(\w+)"/g)).map((m) => intentLabels()[m[1]] || m[1]);
   const bld = Array.from(s.matchAll(/building=(\d{3}(?:-\d)?)/g)).map((m) => m[1]);
   if (!intent) return s.length > 90 ? `${s.slice(0, 90)}…` : s;
-  return [`의도 ${INTENT_KO[intent] || intent}`, tools.length ? `도구 ${Array.from(new Set(tools)).join('·')}` : '',
+  return [`의도 ${intentLabels()[intent] || intent}`, tools.length ? `도구 ${Array.from(new Set(tools)).join('·')}` : '',
     bld.length ? `대상 ${Array.from(new Set(bld)).join(', ')}` : ''].filter(Boolean).join(' · ');
 }
 
@@ -92,7 +89,7 @@ function judgment(res: AskResponse) {
   const pname = u.match(/"period_name":\s*"(\w+)"/)?.[1];
   const room = u.match(/"room_id":\s*"(\w+)"/)?.[1];
   const period = start && end ? `${start} ~ ${end}` : pname ? PERIOD_KO[pname] || pname : '';
-  const parse = [intent && `의도 ${INTENT_KO[intent] || intent}`, targets.length ? `대상 ${targets.join(', ')}동` : room ? `대상 IT관 ${room}호` : '',
+  const parse = [intent && `의도 ${intentLabels()[intent] || intent}`, targets.length ? `대상 ${targets.join(', ')}${unitSuffix()}` : room ? `대상 ${twinName()} ${room}${roomSuffix()}` : '',
     period && `기간 ${period}`].filter(Boolean).join(' · ');
 
   const kpi = res.widgets.find((w) => w.type === 'kpi');

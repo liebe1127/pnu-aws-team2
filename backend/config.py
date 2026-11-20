@@ -8,11 +8,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 IN_LAMBDA = bool(os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
 # Lambda: 메타 JSON과 정적 Parquet를 backend/meta에 포함. 자유 SQL은 Athena 유지.
-DATA_DIR = Path(os.environ.get("TEAM2_DATA_DIR", (Path(__file__).resolve().parent / "meta") if IN_LAMBDA else ROOT / "data"))
-META = json.loads((DATA_DIR / "meta.json").read_text())
-TODAY = os.environ.get("TEAM2_TODAY", META["today"])  # 기준일 "오늘"
-DATASET_NAME = META.get("name") or "에너지 데이터"
-PERIOD = META.get("period") or ["", ""]
+# 기본 현장(pnu) 데이터 폴더. 다른 현장은 <BASE_DATA_DIR>/sites/<id>/ (backend/profile.py)
+BASE_DATA_DIR = Path(os.environ.get("TEAM2_DATA_DIR", (Path(__file__).resolve().parent / "meta") if IN_LAMBDA else ROOT / "data"))
+_TODAY_ENV = os.environ.get("TEAM2_TODAY", "")  # 기본 현장의 기준일 덮어쓰기(시험·시연용)
 
 # LLM: bedrock | claude_cli | rule
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "bedrock")
@@ -36,8 +34,33 @@ STORE_DIR = Path(os.environ.get("TEAM2_STORE_DIR", "/tmp/dashboards" if IN_LAMBD
 
 API_KEY = os.environ.get("TEAM2_API_KEY", "")
 # 원화 환산 단가(가정값, 교육용 전력 평균 단가 근사). 발표 전 실제 단가로 교체.
-# 기온 데이터가 있는 데이터셋인지(없으면 '기온 보정'이라고 말하지 않는다). 옛 meta.json은 기온 값이 하나뿐인지로 추정
-HAS_WEATHER = bool(META.get("has_weather", True))
-ADJ = "기온·학사일정" if HAS_WEATHER else "학사일정(주말·휴일·방학)"  # 예상 사용량이 무엇을 보정했는지
 PRICE_KRW_PER_KWH = float(os.environ.get("PRICE_KRW_PER_KWH", "130"))
 SQL_ROW_LIMIT = 200
+
+
+# ---------- 현재 현장(요청의 dataset)을 따르는 값 ----------
+# DATA_DIR·META·TODAY·DATASET_NAME·PERIOD·HAS_WEATHER·ADJ 는 모듈 상수가 아니라 요청마다 현장에 따라 바뀐다.
+# 코드는 지금처럼 config.META 처럼 읽으면 된다(속성 접근 시점에 현재 현장 값).
+def __getattr__(name: str):
+    if name not in ("DATA_DIR", "META", "TODAY", "DATASET_NAME", "PERIOD", "HAS_WEATHER", "ADJ"):
+        raise AttributeError(name)
+    from . import profile
+
+    d = profile.current()
+    meta = d.meta
+    if name == "DATA_DIR":
+        return d.dir
+    if name == "META":
+        return meta
+    if name == "TODAY":
+        return (_TODAY_ENV if (_TODAY_ENV and d.id == profile.DEFAULT) else meta["today"])  # 기준일 "오늘"
+    if name == "DATASET_NAME":
+        return meta.get("name") or d.profile["name"] or "에너지 데이터"
+    if name == "PERIOD":
+        return meta.get("period") or ["", ""]
+    # 기온 데이터가 있는 데이터셋인지(없으면 '기온 보정'이라고 말하지 않는다)
+    has_w = bool(meta.get("has_weather", True))
+    if name == "HAS_WEATHER":
+        return has_w
+    t = d.terms  # 예상 사용량이 무엇을 보정했는지 (pnu: '기온·학사일정' / '학사일정(주말·휴일·방학)')
+    return f"기온·{t['schedule']}" if has_w else f"{t['schedule']}(주말·휴일·{t['break']})"

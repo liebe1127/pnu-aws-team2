@@ -1,5 +1,5 @@
 'use client';
-// 첫 화면 왼쪽 창: 부산대 캠퍼스 3D 지도(IT관 포함). 건물 = 예상 대비 사용량 색(초록→노랑→빨강), 클릭 = 오른쪽에 그 건물 분석.
+// 첫 화면 왼쪽 창: 부산대 캠퍼스 3D 지도(IT관 포함). 건물 = 예상 대비 사용량 색(초록→노랑→빨강), 클릭 = 그 건물 간략 카드(대시보드가 그림).
 // 조작: 드래그 회전 · 휠 확대/축소 · 오른쪽 드래그 이동 + 버튼(전체 화면, 확대, 축소, 왼쪽/오른쪽 회전, 처음 위치).
 import { Canvas, useFrame, useThree } from '@react-three/fiber';
 import { CameraControls } from '@react-three/drei';
@@ -23,8 +23,11 @@ function Fader({ pairs }: { pairs: [React.MutableRefObject<number>, React.Mutabl
   useFrame((_, dt) => { for (const [v, want] of pairs) v.current += (want.current - v.current) * Math.min(1, dt * 3); });
   return null;
 }
+import { currentDataset, DEFAULT_DATASET, siteAsset } from '@/lib/dataset';
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
+import { useProfile } from '@/lib/terms';
+
 
 export interface MapRow { building_code?: unknown; name?: unknown; value?: unknown; level?: unknown }
 
@@ -48,9 +51,21 @@ function homeView(campus: CampusFile, aspect: number, bare = false) {
   return { pos, tgt };
 }
 
+/** 러버밴드(애플식): 한계 밖으로 나가면 넘친 만큼 저항이 커지고, 손을 떼면 스프링으로 한계 안으로 돌아온다.
+ *  - 줌 한계(최대 축소) = 처음 화면 거리 × 1.15 → 바탕(지도 바깥) 가장자리가 보이기 전에 멈춘다
+ *  - 이동 한계 = 지도 범위(가운데 기준 ±반폭) → 지도 밖 빈 곳으로 끌려가지 않는다
+ *  - 모션 줄이기 설정이면 되돌아옴 애니메이션 없이 즉시 고정 */
+export const RUBBER = { zoomOut: 1.15, give: 0.35, k: 2.2, settleMs: 140, springTime: 0.32 };
+/** 넘친 비율 x(0~) → 실제로 더 움직이는 비율(0~give): 1 - 1/(1 + x·k) 꼴의 감쇠 */
+export const rubberGain = (x: number) => 1 / (1 + Math.max(0, x) * RUBBER.k);
+
 function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefObject<CameraControls | null>; bare: boolean }) {
   const { size } = useThree();
   const ref = useRef<CameraControls>(null);
+  const lim = useRef<{ maxD: number; half: THREE.Vector3; center: THREE.Vector3 } | null>(null);
+  const last = useRef(0); // 마지막 입력 시각(ms)
+  const springing = useRef(false);
+  const base = useRef({ dolly: 1, truck: 1 });
   useEffect(() => {
     api.current = ref.current;
     const c = ref.current;
@@ -58,18 +73,53 @@ function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefO
     const v = homeView(campus, size.width / Math.max(1, size.height), bare);
     c.setLookAt(v.pos.x, v.pos.y, v.pos.z, v.tgt.x, v.tgt.y, v.tgt.z, false);
     (c as CameraControls & { _home?: typeof v })._home = v;
+    const f = campusFrame(campus);
+    lim.current = { maxD: v.pos.distanceTo(v.tgt) * RUBBER.zoomOut, half: f.size.clone().multiplyScalar(0.5), center: f.center.clone() };
+    // 하드 한계는 러버밴드가 늘어날 수 있는 끝(한계 × (1+give)) — 그 안에서는 저항만 준다
+    c.maxDistance = lim.current.maxD * (1 + RUBBER.give);
+    base.current = { dolly: c.dollySpeed, truck: c.truckSpeed };
+    const mark = () => { last.current = performance.now(); springing.current = false; };
+    c.addEventListener('control', mark);
+    c.addEventListener('controlstart', mark);
+    return () => { c.removeEventListener('control', mark); c.removeEventListener('controlstart', mark); };
   }, [campus, size.width, size.height, api, bare]);
+  useFrame(() => {
+    const c = ref.current, L = lim.current;
+    if (!c || !L) return;
+    // 1) 저항: 한계를 넘은 만큼 줌·이동 속도를 줄인다(넘을수록 끈적하게)
+    const overZ = Math.max(0, c.distance / L.maxD - 1);
+    const tgt = c.getTarget(new THREE.Vector3());
+    const dx = Math.max(0, Math.abs(tgt.x - L.center.x) - L.half.x) / Math.max(1, L.half.x);
+    const dz = Math.max(0, Math.abs(tgt.z - L.center.z) - L.half.z) / Math.max(1, L.half.z);
+    c.dollySpeed = base.current.dolly * (overZ > 0 ? rubberGain(overZ / RUBBER.give) : 1);
+    c.truckSpeed = base.current.truck * rubberGain(Math.max(dx, dz) / RUBBER.give);
+    // 2) 손을 뗀 뒤(settleMs 동안 입력 없음): 스프링으로 한계 안으로 되돌림
+    if (springing.current || performance.now() - last.current < RUBBER.settleMs) return;
+    if (overZ <= 1e-3 && dx <= 1e-3 && dz <= 1e-3) return;
+    springing.current = true;
+    const reduce = typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches;
+    const prev = c.smoothTime;
+    c.smoothTime = RUBBER.springTime;
+    const cx = Math.min(L.center.x + L.half.x, Math.max(L.center.x - L.half.x, tgt.x));
+    const cz = Math.min(L.center.z + L.half.z, Math.max(L.center.z - L.half.z, tgt.z));
+    if (dx > 1e-3 || dz > 1e-3) void c.moveTo(cx, tgt.y, cz, !reduce);
+    if (overZ > 1e-3) void c.dollyTo(L.maxD, !reduce);
+    window.setTimeout(() => { if (ref.current) ref.current.smoothTime = prev; }, RUBBER.springTime * 2500);
+  });
   return <CameraControls ref={ref} makeDefault smoothTime={0.6} minPolarAngle={0.05} maxPolarAngle={Math.PI / 2.3} minDistance={4} maxDistance={400} />;
 }
 
 export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false, onDetail }: {
-  rows: MapRow[]; dataCodes: Set<string>; selected: string | null; onPick: (name: string, code: string) => void;
+  rows: MapRow[]; dataCodes: Set<string>; selected: string | null;
+  /** 건물 클릭(사용량 데이터가 없는 건물·번호 없는 건물도). code = 지도 번호, 없으면 '' */
+  onPick: (name: string, code: string) => void;
   /** true = 머리글·범례 없이 지도와 조작 버튼만(화면 전체 배경으로 쓸 때, /v2) */
   bare?: boolean;
   /** 주면 방 데이터가 있는 건물(IT관)을 골랐을 때 "3D 자세히 보기" 버튼이 생긴다. 열고 닫을 때 알림 */
   onDetail?: (on: boolean) => void;
 }) {
   const pal = useScene();
+  const TM = useProfile().terms;
   const [campus, setCampus] = useState<CampusFile | null>(null);
   const [failed, setFailed] = useState(false);
   const [full, setFull] = useState(false); // 브라우저 전체 화면 또는(막힌 환경) 창을 화면 가득
@@ -82,6 +132,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   // IT관(102) 자리에는 실제 IT관 3D 모델(창마다 그 시각 사용량 색). 데이터 = /twin 대표 주(배포 설정)의 월요일 14시
   const [itg, setItg] = useState<{ floors: Floor[]; usage: Usage; norm: number } | null>(null);
   useEffect(() => {
+    if (currentDataset() !== DEFAULT_DATASET) return; // IT관 실물 모델은 부산대 현장 전용
     (async () => {
       const f = await loadFloors();
       const u = await loadRoomUsage(f.floors).catch(() => mockUsage(f.floors));
@@ -101,12 +152,14 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   // 건물 높이 = 부산대 데이터의 지상 층수(public/itgwan/campus-floors.json). 지도 파일(OSM)에는 층수가 거의 없다
   const [floors, setFloors] = useState<Record<string, number> | null>(null);
   useEffect(() => {
+    if (currentDataset() !== DEFAULT_DATASET) { setFloors({}); return; } // 층수 파일은 부산대 전용
     fetch(`${BASE_PATH}/itgwan/campus-floors.json`).then((r) => (r.ok ? r.json() : null))
       .then((j) => setFloors(j?.floors ?? {})).catch(() => setFloors({}));
   }, []);
   const floorsOf = useCallback((b: CampusBuilding) => (b.code && floors ? floors[b.code] ?? null : null), [floors]);
   useEffect(() => {
-    fetch(`${BASE_PATH}/itgwan/campus.json`).then((r) => { if (!r.ok) throw new Error('campus'); return r.json(); })
+    // 데이터셋별 지도: pnu = /itgwan/campus.json, 다른 현장 = /sites/<id>/campus.json (없으면 '동 목록' 격자로)
+    fetch(siteAsset('campus.json')).then((r) => { if (!r.ok) throw new Error('campus'); return r.json(); })
       .then(setCampus).catch(() => setFailed(true));
   }, []);
   useEffect(() => {
@@ -141,7 +194,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     mo.observe(root, { childList: true });
     return () => mo.disconnect();
   }, [selCode, campus]);
-  // 건물 클릭: 지도가 그 건물로 확대되며 다가가고(IT관은 더 가까이), 오른쪽에 그 건물 분석
+  // 건물 클릭: 지도가 그 건물로 확대되며 다가간다(IT관은 더 가까이)
   const flyTo = (b: CampusBuilding) => {
     const c = ctl.current;
     if (!c || !b.poly.length) return;
@@ -158,10 +211,11 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     const h = ((b.code && floors?.[b.code]) || b.levels || 4) * 0.62; // 건물 높이(층 × 층 높이)
     void c.setLookAt(t.x + 14, h + 18, t.z + 20, t.x, h / 2, t.z, true);
   };
+  // 모든 건물이 카드를 연다(데이터 없는 건물은 카드에 '사용량 데이터 없음'). 이름은 백엔드 이름 우선(질문에 그대로 쓰므로)
   const pick = (b: CampusBuilding) => {
     flyTo(b);
-    if (!b.code || !(dataCodes.has(b.code) || byCode.has(b.code))) return;
-    onPick(String(byCode.get(b.code)?.name ?? b.name), b.code);
+    const code = b.code ?? '';
+    onPick(String((code && byCode.get(code)?.name) || b.name || (code ? `${code}동` : '이름 없는 건물')), code);
   };
 
   const openDetail = () => {
@@ -176,8 +230,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     onDetail?.(false);
     if (back) void ctl.current?.setLookAt(17, 9, 13, 1.4, 3.2, -0.6, true);
   };
-  // k < 1 = 확대, k > 1 = 축소. dolly(d)는 "앞으로 d만큼"이라 양수면 둘 다 확대가 됐다 → 목표 거리로 dollyTo
-  const dolly = (k: number) => { const c = ctl.current; if (c) void c.dollyTo(c.distance * k, true); };
+  // 버튼 축소·확대: 정해진 비율만큼 dollyTo — 한계 밖이면 Rig의 러버밴드가 되돌린다
+  const dolly = (k: number) => { const c = ctl.current; if (c) { c.dispatchEvent({ type: 'control' }); void c.dollyTo(c.distance * k, true); } };
   const rotate = (deg: number) => { void ctl.current?.rotate((deg * Math.PI) / 180, 0, true); };
   const reset = () => {
     const c = ctl.current as (CameraControls & { _home?: { pos: THREE.Vector3; tgt: THREE.Vector3 } }) | null;
@@ -196,10 +250,10 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   };
 
   return (
-    <section className={`campus-pane${full ? ' full' : ''}${bare ? ' bare' : ''}`} ref={wrap} aria-label="캠퍼스 3D 지도">
+    <section className={`campus-pane${full ? ' full' : ''}${bare ? ' bare' : ''}`} ref={wrap} aria-label={`${TM.site} 3D 지도`}>
       {!bare && <div className="campus-pane-head">
-        <b>캠퍼스 지도</b>
-        <span>건물 색 = 예상 대비 사용량 · 클릭하면 오른쪽에 분석{selected ? ` · 선택: ${selected}` : ''}</span>
+        <b>{TM.site} {campus || !failed ? '지도' : `${TM.unit} 목록`}</b>
+        <span>{TM.unit} 색 = 예상 대비 사용량 · 클릭하면 {TM.unit} 카드{selected ? ` · 선택: ${selected}` : ''}</span>
       </div>}
       {campus ? (
         <Canvas className="campus-canvas" camera={{ fov: 40, near: 0.5, far: 4000, position: [0, 200, 80] }} dpr={[1, 2]}>
@@ -230,8 +284,24 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
           <Fader pairs={[[visible, visibleTo], [itgFade, itgFadeTo]]} />
           <Rig campus={campus} api={ctl} bare={bare} />
         </Canvas>
+      ) : failed && rows.length ? (
+        // 지도 파일이 없는 현장: 동(건물) 목록을 HUD 격자로 — 색 = 예상 대비 %, 누르면 분석
+        <div className="campus-grid" role="list">
+          {rows.map((r) => {
+            const code = String(r.building_code ?? '');
+            const pct = typeof r.value === 'number' ? (r.value as number) : null;
+            return (
+              <button key={code || String(r.name)} role="listitem" className={`campus-tile${selected === r.name ? ' on' : ''}`}
+                style={{ borderColor: pct == null ? undefined : pctColor(pct) }} onClick={() => onPick(String(r.name), code)}>
+                <i style={{ background: pct == null ? undefined : pctColor(pct) }} />
+                <b>{String(r.name)}</b>
+                <small className="num">{pct == null ? '데이터 없음' : `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`}</small>
+              </button>
+            );
+          })}
+        </div>
       ) : (
-        <div className="campus-pane-msg" role="status">{failed ? '캠퍼스 지도를 불러오지 못했습니다.' : '캠퍼스 지도를 불러오는 중…'}</div>
+        <div className="campus-pane-msg" role="status">{failed ? `${TM.site} 지도를 불러오지 못했습니다.` : `${TM.site} 지도를 불러오는 중…`}</div>
       )}
       <div className="cmp-overlay" ref={overlay}><div className="cmp-tip" /></div>
       {onDetail && !detail && itg && DETAIL_CODES.has(selCode) && (

@@ -195,7 +195,7 @@ export default function V2Page() {
   return (
     <div ref={root} className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
       <div className="v2-map">
-        <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name) => pick(name)} bare onDetail={setDetail} />
+        <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }} bare onDetail={setDetail} />
       </div>
       <div className="v2-shade" aria-hidden="true" />
 
