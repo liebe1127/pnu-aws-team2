@@ -128,6 +128,7 @@ export default function V2Page() {
     document.body.style.cursor = 'ns-resize';
     addEventListener('pointermove', move); addEventListener('pointerup', up);
   };
+  const [roomFocus, setRoomFocus] = useState<{ room?: string; floor?: number; seq: number } | null>(null);
   // AI 분석(오른쪽 대화창): /ask (배포 = Bedrock). 처리 중이면 새 질문을 받지 않고 알린다.
   // 지도 안 IT관 3D를 열어 둔 동안은 context로 IT관(102)을 보낸다(질문에 건물이 없을 때만 IT관으로 해석, api-contract)
   const runAsk = useCallback(async (q: string) => {
@@ -138,6 +139,9 @@ export default function V2Page() {
     try {
       const res = await api.ask(question, userId, hist.current, detail ? { building_code: '102' } : undefined);
       setChat((p) => [...p, { id: `${Date.now()}`, question, res }]);
+      // 답에 IT관 호실·층이 있으면 답과 동시에 지도가 층·방 3D로 들어가 그 방으로 다가간다
+      const fc = res.focus;
+      if (fc && (fc.room_id || typeof fc.floor === 'number')) setRoomFocus({ room: fc.room_id ?? undefined, floor: fc.floor ?? undefined, seq: Date.now() });
       setSelId(null);
       if (!res.blocked) hist.current = [...hist.current, { role: 'user' as const, content: question }, { role: 'assistant' as const, content: res.answer }].slice(-6);
     } catch (e) { say(e instanceof Error ? e.message : String(e)); } finally { busyRef.current = false; setBusy(null); }
@@ -396,7 +400,7 @@ export default function V2Page() {
     <div className={`v2 ${mode}${detail ? ' detail' : ''}${ready ? ' ready' : ''}`} data-accent="sky">
       <div className="v2-map">
         <CampusMapPane rows={(mRows.length ? mRows : rows) as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }}
-          bare onStep={step} onDetail={setDetail} focus={focusReq} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
+          bare onStep={step} onDetail={setDetail} focus={focusReq} roomFocus={roomFocus} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
       </div>
       {/* 배경 빛 번짐: 지도 가장자리에 하늘·청록·보라 빛이 아주 천천히 흐른다(가운데 지도는 비워 둠) */}
       <div className="v2-aurora" aria-hidden="true"><i className="a1" /><i className="a2" /><i className="a3" /></div>
