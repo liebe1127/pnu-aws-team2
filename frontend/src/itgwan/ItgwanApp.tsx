@@ -6,7 +6,7 @@ import type { Floor, FloorsFile, Usage } from './data';
 import { NON_METERED, loadFloors, loadRoomUsage } from './data';
 import {
   DOW, buildingAt, buildingDay, dateAt, dayOf, dayTotal, findAnomalies, floorDay, hourOf, indexRooms,
-  maxRoomKw, peakHour, topRoom, vsType, vsUsual, type Anomaly,
+  activeAlertRooms, maxRoomKw, peakHour, topRoom, vsType, vsUsual, type Anomaly,
 } from './analysis';
 import { C, heatColor } from './tokens';
 import type { SceneProps } from './Building3D';
@@ -35,17 +35,35 @@ export default function ItgwanApp() {
   useEffect(() => {
     loadFloors().then(async (f) => { setFile(f); setUsage(await loadRoomUsage(f.floors)); }).catch((e) => setErr(String(e)));
   }, []);
-  // 재생: 0.25초에 1시간
+  // 재생(타임랩스): 하루 ≈ 20초(1시간 ≈ 0.83초) — 하늘·창빛이 함께 바뀐다
   useEffect(() => {
     if (!playing || !usage) return;
-    const t = setInterval(() => setHour((h) => (h + 1) % usage.hours), 250);
+    const t = setInterval(() => setHour((h) => (h + 1) % usage.hours), 833);
     return () => clearInterval(t);
   }, [playing, usage]);
+
+  // 발표 오프닝 자동 연출(약 25초): 낮 3/4 외관 → 해 지며 창빛 → 새벽 3시 903만 → 903으로 줌 → 내부 분해·903 패널
+  const [directing, setDirecting] = useState(false);
+  const timers = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const stopDirect = () => { timers.current.forEach(clearTimeout); timers.current = []; setDirecting(false); };
+  const startDirect = () => {
+    stopDirect();
+    setDirecting(true); setPlaying(false);
+    setMode('exterior'); setExploded(false); setSelRoom(null); setSelFloor(null);
+    setFocus({ kind: 'ext', view: 'front' }); setHour(3 * 24 + 14); // 목 14시
+    const at = (ms: number, f: () => void) => timers.current.push(setTimeout(f, ms));
+    for (let i = 1; i <= 13; i++) at(900 * i, () => setHour(3 * 24 + 14 + i)); // → 금 03시
+    at(15000, () => setFocus({ kind: 'ext', view: 'zoom', room: '903' }));
+    at(19500, () => { setMode('interior'); setExploded(true); setSelRoom('903'); setSelFloor(9); setFocus({ kind: 'room', id: '903' }); });
+    at(25000, () => setDirecting(false));
+  };
+  useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   const floors = file?.floors ?? [];
   const idx = useMemo(() => indexRooms(floors), [floors]);
   const anomalies = useMemo(() => (usage ? findAnomalies(floors, usage) : []), [floors, usage]);
   const alertRooms = useMemo(() => new Set(anomalies.flatMap((a) => a.rooms)), [anomalies]);
+  const activeAlerts = useMemo(() => activeAlertRooms(anomalies, hour), [anomalies, hour]);
   const norm = useMemo(() => (usage ? maxRoomKw(usage) : 1), [usage]);
 
   if (err) return <div className="itg-root"><div className="itg-loading">불러오기 실패: {err}</div></div>;
@@ -132,7 +150,7 @@ export default function ItgwanApp() {
     <div className="itg-root">
       <div className="itg-canvas">
         <Building3D floors={floors} usage={usage} hour={hour} norm={norm} exploded={exploded} shadows={shadows} bloom={bloom}
-          selectedFloor={selFloor} selectedRoom={selRoom} alertRooms={alertRooms} labels={labels} focus={focus} onPickRoom={pickRoom} mode={mode} />
+          selectedFloor={selFloor} selectedRoom={selRoom} alertRooms={alertRooms} labels={labels} focus={focus} onPickRoom={pickRoom} mode={mode} activeAlerts={activeAlerts} />
       </div>
 
       <header className="itg-top">
@@ -223,6 +241,9 @@ export default function ItgwanApp() {
             </div>
           </div>
           <div className="itg-toggles">
+            <button className={`itg-direct ${directing ? 'on' : ''}`} onClick={() => (directing ? stopDirect() : startDirect())}>
+              {directing ? '연출 정지' : '자동 연출'}
+            </button>
             <span className="itg-seg" role="group" aria-label="보기">
               <button className={mode === 'exterior' && (focus as { view?: string }).view === 'front' ? 'on' : ''} onClick={() => exterior('front')}>외관 정면</button>
               <button className={mode === 'exterior' && (focus as { view?: string }).view === 'rear' ? 'on' : ''} onClick={() => exterior('rear')}>뒤(필로티)</button>

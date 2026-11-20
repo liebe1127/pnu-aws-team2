@@ -131,3 +131,15 @@ export function vsType(floors: Floor[], u: Usage, id: string, day: number) {
   const mine = dayTotal(u, id, day) / (me.room.w * me.room.h);
   return { pct: med > 0 ? (mine / med - 1) * 100 : 0, n: peers.length, type: me.room.type };
 }
+
+/** 이 시각에 실제로 진행 중인 이상의 방들(야간 = 0~6시, 주말 = 토·일 9~18시). 그 외 시각엔 위치만 흐리게 알린다. */
+export function activeAlertRooms(anomalies: Anomaly[], k: number): Set<string> {
+  const h = k % 24;
+  const d = Math.floor(k / 24) % 7;
+  const out = new Set<string>();
+  for (const a of anomalies) {
+    const on = a.kind === 'night' ? h < 6 : d >= 5 && h >= 9 && h < 18;
+    if (on) a.rooms.forEach((r) => out.add(r));
+  }
+  return out;
+}

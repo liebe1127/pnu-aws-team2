@@ -1,8 +1,8 @@
 'use client';
 // IT관 3D: 층 슬랩 + 방 블록(사용량 히트맵) + 유리 외피 + 이상 방 맥동 발광 + 층 분해
 import { Canvas, useFrame } from '@react-three/fiber';
-import { CameraControls, Html } from '@react-three/drei';
-import { Bloom, EffectComposer, Vignette } from '@react-three/postprocessing';
+import { CameraControls, ContactShadows, Environment, Html } from '@react-three/drei';
+import { Bloom, EffectComposer, N8AO, Vignette } from '@react-three/postprocessing';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Floor, Room, Usage } from './data';
@@ -25,9 +25,10 @@ export interface SceneProps {
   bloom: boolean;
   selectedFloor: number | null;
   selectedRoom: string | null;
-  alertRooms: Set<string>;
+  alertRooms: Set<string>; // 이상으로 판정된 방(위치 표시)
+  activeAlerts: Set<string>; // 지금 시각에 실제로 이상이 진행 중인 방(맥동·빨간 창)
   labels: { room: string; text: string }[];
-  focus: { kind: 'building' } | { kind: 'floor'; level: number } | { kind: 'room'; id: string } | { kind: 'ext'; view: 'front' | 'rear' | 'corner' };
+  focus: { kind: 'building' } | { kind: 'floor'; level: number } | { kind: 'room'; id: string } | { kind: 'ext'; view: 'front' | 'rear' | 'corner' | 'zoom'; room?: string };
   mode: 'exterior' | 'interior';
   onPickRoom: (id: string) => void;
 }
@@ -109,7 +110,7 @@ function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: b
   const mesh = useRef<THREE.Mesh>(null);
   const metered = !NON_METERED.includes(room.type);
   const isCore = room.type === 'EV' || room.type === '계단' || room.type === '화장실';
-  const alert = props.alertRooms.has(room.id);
+  const alert = props.activeAlerts.has(room.id);
   const sel = props.selectedRoom === room.id;
   const kw = props.usage.rooms[room.id]?.[props.hour] ?? 0;
   const t = metered ? Math.min(1, kw / props.norm) : 0;
@@ -169,19 +170,19 @@ function Labels({ props, explode }: { props: SceneProps; explode: React.MutableR
       {props.labels.map(({ room, text }) => {
         const it = idx.get(room);
         if (!it) return null;
-        return <FloatingLabel key={room} room={it.r} level={it.level} text={text} explode={explode} alert={props.alertRooms.has(room)} />;
+        return <FloatingLabel key={room} room={it.r} level={it.level} text={text} explode={explode} alert={props.activeAlerts.has(room)} dim={props.alertRooms.has(room) && !props.activeAlerts.has(room)} />;
       })}
     </>
   );
 }
 
-function FloatingLabel({ room, level, text, explode, alert }: { room: Room; level: number; text: string; explode: React.MutableRefObject<number>; alert: boolean }) {
+function FloatingLabel({ room, level, text, explode, alert, dim }: { room: Room; level: number; text: string; explode: React.MutableRefObject<number>; alert: boolean; dim?: boolean }) {
   const g = useRef<THREE.Group>(null);
   useFrame(() => { if (g.current) g.current.position.y = floorY(level, explode.current) + 0.5; });
   return (
     <group ref={g} position={[(room.x + room.w / 2) * S - CX, 0, (room.y + room.h / 2) * S - CZ]}>
       <Html center distanceFactor={9} zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
-        <div className={`itg-tag ${alert ? 'alert' : ''}`}>{text}</div>
+        <div className={`itg-tag ${alert ? 'alert' : ''} ${dim ? 'dim' : ''}`}>{dim && <i className="tag-dot" />}{text}</div>
       </Html>
     </group>
   );
@@ -200,9 +201,21 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
     const sh = (k: number) => [0.75 * k, 0.66 * k] as const;
     if (props.focus.kind === 'ext') {
       // 외관 프리셋(사진 구도): 정면 = 북쪽에서 약간 올려다봄, 뒤 = 남동쪽 필로티, 모서리 = 북동 높게
-      if (props.focus.view === 'front') c.setLookAt(1.6, 0.35, -16.5, 2.0, 3.55, 0, true); // 정면 왼쪽 패널만큼 비켜서
-      else if (props.focus.view === 'rear') c.setLookAt(5.4, 0.7, 11.2, -0.6, 2.7, 0.6, true);
-      else c.setLookAt(13.5, 7.5, -12, 1.2, 2.8, 1.0, true);
+      if (props.focus.view === 'front') {
+        // 사진 2 구도: 동쪽 앞 모서리에서 낮게 올려다보는 3/4 시점(정면·동쪽 면이 함께 보여 입체감)
+        c.setLookAt(10.5, 0.45, -13.2, 1.4, 3.5, -0.6, true);
+      } else if (props.focus.view === 'zoom' && props.focus.room) {
+        const id = props.focus.room;
+        const f = props.floors.find((fl) => fl.rooms.some((r) => r.id === id));
+        const r = f?.rooms.find((rr) => rr.id === id);
+        if (f && r) {
+          const x = (r.x + r.w / 2) * S - CX;
+          const y = floorY(f.level, 1) + WORLD.floorH / 2;
+          c.setLookAt(x + 3.2, y - 0.6, -8.4, x + 0.6, y, -1.2, true);
+        }
+      }
+      if (props.focus.view === 'rear') c.setLookAt(5.4, 0.7, 11.2, -0.6, 2.7, 0.6, true);
+      if (props.focus.view === 'corner') c.setLookAt(13.5, 7.5, -12, 1.2, 2.8, 1.0, true);
     } else if (props.focus.kind === 'building') {
       const [ox, oz] = sh(1.5);
       const mid = top * 0.45;
@@ -259,28 +272,44 @@ function Scene(props: SceneProps) {
       <color attach="background" args={[ext ? sky.horizon.getStyle() : C.stage]} />
       <fog attach="fog" args={[ext ? sky.horizon.getStyle() : C.stage, ext ? 30 : 22, ext ? 70 : 48]} />
       <SkyDome sky={sky} visible={ext} />
-      <ambientLight intensity={ext ? 0.2 + 0.45 * sky.daylight : 0.45} />
+      <ambientLight intensity={ext ? 0.18 + 0.3 * sky.daylight : 0.45} />
       <hemisphereLight args={[ext ? sky.top : new THREE.Color('#bcd4e6'), ext ? new THREE.Color('#2a2622') : new THREE.Color('#0a0f14'), ext ? 0.25 + 0.6 * sky.daylight : 0.5]} />
       <directionalLight position={ext ? [sunPos.x, sunPos.y, sunPos.z] : [6, 14, 8]} color={ext ? sky.sunColor : '#ffffff'}
         intensity={ext ? sky.sunI : 1.15} castShadow={props.shadows} shadow-mapSize={[2048, 2048]}
         shadow-camera-left={-9} shadow-camera-right={9} shadow-camera-top={9} shadow-camera-bottom={-9} />
       {/* 외관 보조광: 사진처럼 정면(북쪽)도 밝게 — 하늘에서 오는 확산광 근사 */}
-      {ext && <directionalLight position={[2, 6, -14]} color={sky.horizon} intensity={0.15 + 0.9 * sky.daylight} />}
+      {ext && <directionalLight position={[8, 6, -14]} color={sky.horizon} intensity={0.2 + 0.55 * sky.daylight} />}
+      {/* 밤: 달빛 림라이트(북서쪽 위) — 실루엣이 보이게 */}
+      {ext && <directionalLight position={[-10, 14, -6]} color="#9DB8E8" intensity={0.4 * (1 - sky.daylight)} />}
+      {/* 유리 반사용 환경맵: 하늘 돔을 오프라인으로 큐브맵화(외부 HDR 없음). 시각이 바뀌면 다시 굽는다 */}
+      {ext && (
+        <Environment key={`env${Math.round((props.hour % 24) * 2)}`} frames={1} resolution={64}>
+          <SkyDome sky={sky} visible />
+        </Environment>
+      )}
       <group>
         {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={fade} />)}
       </group>
-      <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.alertRooms}
+      <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
         sky={sky} fade={fade} onPickRoom={props.onPickRoom} />
-      {/* 지면: 외관은 넓은 포장면, 내부는 무대 원판 + 격자 */}
+      {/* 지면: 외관은 아스팔트 + 건물 둘레 보도, 내부는 무대 원판 + 격자 */}
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} receiveShadow={props.shadows}>
         <circleGeometry args={[ext ? 40 : 11, 64]} />
-        <meshStandardMaterial color={ext ? '#3E4246' : '#0E151C'} roughness={0.95} />
+        <meshStandardMaterial color={ext ? '#46494C' : '#0E151C'} roughness={0.95} />
       </mesh>
+      {ext && (
+        <mesh rotation-x={-Math.PI / 2} position={[0, -0.012, 0]}>
+          <planeGeometry args={[12.4, 5.6]} />
+          <meshStandardMaterial color="#9A968F" roughness={0.9} />
+        </mesh>
+      )}
+      {ext && <ContactShadows position={[0, -0.005, 0]} scale={16} blur={2.4} far={3} opacity={0.55} resolution={512} frames={1} />}
       {!ext && <gridHelper args={[22, 44, '#1B2733', '#121B24']} position={[0, -0.01, 0]} />}
       <Labels props={props} explode={explode} />
       <CameraRig props={props} explode={explode} />
       {props.bloom && (
         <EffectComposer>
+          {ext ? <N8AO aoRadius={0.5} intensity={1.4} distanceFalloff={0.6} halfRes /> : <></>}
           <Bloom luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={ext ? 0.9 + 0.8 * (1 - sky.daylight) : 1.1} mipmapBlur />
           <Vignette offset={0.3} darkness={ext ? 0.35 : 0.55} />
         </EffectComposer>
@@ -291,7 +320,7 @@ function Scene(props: SceneProps) {
 
 export default function Building3D(props: SceneProps) {
   return (
-    <Canvas shadows={props.shadows} dpr={[1, 1.75]} camera={{ position: [1.6, 0.35, -16.5], fov: 40, near: 0.1, far: 140 }}
+    <Canvas shadows={props.shadows} dpr={[1, 1.75]} camera={{ position: [10.5, 0.45, -13.2], fov: 40, near: 0.1, far: 140 }}
       gl={{ antialias: true, preserveDrawingBuffer: true }}>
       <Scene {...props} />
     </Canvas>

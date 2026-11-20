@@ -67,15 +67,15 @@ function stoneTexture() {
   const cv = document.createElement('canvas');
   cv.width = cv.height = 256;
   const g = cv.getContext('2d')!;
-  g.fillStyle = '#D6CEC2';
+  g.fillStyle = '#E4DED4'; // 사진: 밝은 베이지-그레이 석재
   g.fillRect(0, 0, 256, 256);
   // 약한 얼룩(석재 결)
   for (let i = 0; i < 900; i++) {
     g.fillStyle = `rgba(${150 + Math.random() * 60},${140 + Math.random() * 50},${125 + Math.random() * 40},0.10)`;
     g.fillRect(Math.random() * 256, Math.random() * 256, 2, 2);
   }
-  g.strokeStyle = '#B9AE9F';
-  g.lineWidth = 2;
+  g.strokeStyle = '#D2CABE'; // 줄눈은 약하게
+  g.lineWidth = 1.5;
   for (const v of [0, 128]) { g.beginPath(); g.moveTo(v, 0); g.lineTo(v, 256); g.stroke(); g.beginPath(); g.moveTo(0, v); g.lineTo(256, v); g.stroke(); }
   const t = new THREE.CanvasTexture(cv);
   t.wrapS = t.wrapT = THREE.RepeatWrapping;
@@ -121,10 +121,11 @@ export default function Exterior(p: ExteriorProps) {
 
   // ---------- 재질(외관 전체 페이드용으로 공유) ----------
   const mats = useMemo(() => {
-    const stone = new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 0.85, metalness: 0.02 });
+    const stone = new THREE.MeshStandardMaterial({ map: stoneTexture(), roughness: 0.88, metalness: 0.0, envMapIntensity: 0.25, color: '#E9E3DA' });
     const stoneDark = new THREE.MeshStandardMaterial({ color: '#3B4148', roughness: 0.7 });
     const backing = new THREE.MeshStandardMaterial({ color: '#16212B', roughness: 0.9 });
-    const glass = new THREE.MeshPhysicalMaterial({ color: '#9CC0DA', roughness: 0.05, metalness: 0.3, transparent: true, opacity: 0.22, clearcoat: 1, depthWrite: false });
+    // 하늘을 비추는 유리(환경맵 = 하늘 돔 큐브맵)
+    const glass = new THREE.MeshPhysicalMaterial({ color: '#7FA5BF', roughness: 0.05, metalness: 0.9, transparent: true, opacity: 0.4, clearcoat: 1, envMapIntensity: 1.1, depthWrite: false });
     const frame = new THREE.MeshStandardMaterial({ color: '#ECEAE4', roughness: 0.6 });
     const metal = new THREE.MeshStandardMaterial({ color: '#7D858C', roughness: 0.5, metalness: 0.6 });
     const win = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true });
@@ -192,13 +193,18 @@ export default function Exterior(p: ExteriorProps) {
         const tH = Math.min(1, w.pos.y / towTop);
         c = reflLow.clone().lerp(reflTop, tH).multiplyScalar(0.75);
       }
+      const night = 1 - p.sky.daylight;
       if (w.room && !w.dark) {
         const kw = p.usage.rooms[w.room]?.[p.hour] ?? 0;
         const t = Math.min(1, kw / p.norm);
+        // 평상시 쓰는 방은 은은하게(밤에도 실루엣), 많이 쓰는 방은 확실히 밝게 → 903 대비 유지
+        const soft = 0.11 * THREE.MathUtils.smoothstep(t, 0.04, 0.14); // 실제로 쓰는 방만 은은하게
         const lit = THREE.MathUtils.smoothstep(t, 0.12, 0.55);
-        c.add(WARM.clone().multiplyScalar(lit * lightGain));
+        c.add(WARM.clone().multiplyScalar(soft * (0.4 + night) + lit * lightGain));
       } else if (w.room) {
-        c.add(new THREE.Color('#7FB4FF').multiplyScalar(0.08 * (1 - p.sky.daylight))); // 설비실: 아주 약한 상시등
+        c.add(new THREE.Color('#7FB4FF').multiplyScalar(0.08 * night)); // 설비실: 아주 약한 상시등
+      } else {
+        c.add(new THREE.Color('#BFE8D6').multiplyScalar(0.07 * night)); // 복도·계단 코어: 비상등 수준
       }
       return c;
     });
@@ -212,7 +218,7 @@ export default function Exterior(p: ExteriorProps) {
     const f = p.fade.current;
     if (grp.current) grp.current.visible = f > 0.01;
     for (const m of Object.values(mats)) {
-      const baseOp = m === mats.glass ? 0.22 : 1;
+      const baseOp = m === mats.glass ? 0.42 : 1;
       m.opacity = baseOp * f;
       m.transparent = m === mats.glass || m === mats.win || m === mats.sign || m === mats.name || f < 0.999;
     }

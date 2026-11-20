@@ -101,3 +101,8 @@
 .itg-seg button { border: 0 !important; border-radius: 0 !important; border-right: 1px solid #223040 !important; }
 .itg-seg button:last-child { border-right: 0 !important; }
 .itg-seg button.on { background: #5FD3E8; color: #0A0F14 !important; font-weight: 600; }
+
+.itg-tag.dim { border-color: #3a4652; color: #8C9BAA; font-size: 11px; padding: 2px 7px; background: rgba(10, 15, 20, 0.6); box-shadow: none; }
+.itg-tag .tag-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #FF4F45; margin-right: 6px; vertical-align: 1px; opacity: 0.7; }
+.itg-toggles button.itg-direct { border-color: #E3B341; color: #E3B341; }
+.itg-toggles button.itg-direct.on { background: #E3B341; color: #0A0F14; font-weight: 600; }
