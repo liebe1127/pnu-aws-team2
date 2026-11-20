@@ -165,8 +165,8 @@ export default function V2Page() {
   const [meter, setMeter] = useState('electricity');
   const meterInfo = (m: string) => meta?.meters_info?.find((x) => x.key === m);
   const meterLabel = (m: string) => meterInfo(m)?.label ?? (m === 'gas' ? '가스' : '전기');
-  const mMap = (meter === 'electricity' ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map');
-  const mRows = (mMap?.data ?? []) as Row[];
+  const mMap = useMemo(() => (meter === 'electricity' ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map'), [meter, brief, otherBriefs]);
+  const mRows = useMemo(() => (mMap?.data ?? []) as Row[], [mMap]); // 지도 색도 이 미터 값(배열이 매번 바뀌면 지도가 다시 만들어진다)
   const mMonth = mMap?.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
   const sel = picked ? mRows.find((r) => String(r.name) === picked) : undefined;
   const selCode = String(sel?.building_code ?? rows.find((r) => String(r.name) === picked)?.building_code ?? candidates.find((c) => c.name === picked)?.code ?? '');
@@ -210,7 +210,7 @@ export default function V2Page() {
   return (
     <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
       <div className="v2-map">
-        <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }}
+        <CampusMapPane rows={(mRows.length ? mRows : rows) as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }}
           bare onDetail={setDetail} focus={focusReq} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
       </div>
       <div className="v2-shade" aria-hidden="true" />

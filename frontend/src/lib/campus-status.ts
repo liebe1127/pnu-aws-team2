@@ -21,8 +21,9 @@ export const colorOf = (v: unknown): string => LEVEL_COLOR[levelOf(v)];
 /** 데이터 색 = 초록 → 노랑 → 빨강 (사용자 지정 그라데이션). 지도·증감 표시가 같은 척도를 쓴다 */
 export const HEAT_STOPS = ['#7CF24E', '#A8F04C', '#F7EF4A', '#EC8A30', '#E03A22'];
 export const HEAT_GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.join(', ')})`;
-/** 예상 대비 % 척도: −10% 이하 = 초록, +50% 이상 = 빨강 */
-export const PCT_RANGE: [number, number] = [-10, 50];
+/** 예상 대비 % 척도: −15% 이하 = 초록, 약 +8% = 노랑, +30% 이상 = 빨강.
+ *  (건물 대부분이 −15~+15%라 예전 −10~+50%에서는 거의 다 같은 초록이었다) */
+export const PCT_RANGE: [number, number] = [-15, 30];
 
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));
 export function heatColor(t: number): string {
