@@ -14,3 +14,6 @@ node_modules/
 frontend/out/
 frontend/.next/
 data/athena/
+
+# 현장 패키지의 표준 CSV(공개·가상 데이터)는 재현을 위해 저장소에 둔다
+!sites/*/data/
