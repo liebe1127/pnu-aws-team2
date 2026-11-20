@@ -69,3 +69,17 @@ def test_agent_room_question_with_focus(q):
 def test_agent_twin_overview():
     r = agent.ask("IT관 어느 방이 이상해?")
     assert r["intent"] == "twin_overview" and "310" in r["answer"]
+
+
+def test_prompts_match_current_data():
+    """LLM에 주는 표 설명·미터 목록이 지금 데이터(전기 단일 미터, 2026)와 맞는가. BDG2 시절 문구가 남으면 없는 미터·연도로 SQL을 쓴다."""
+    from backend import db
+    doc = db.schema_doc()
+    assert "2017" not in doc and "chilledwater" not in doc and "'electricity'" in doc
+    assert "chilledwater" not in agent.UNDERSTAND_SYS and "steam(" not in agent.UNDERSTAND_SYS
+
+
+def test_similar_scope_text():
+    bid = A.buildings().building_id.iloc[0]
+    f = A.similar([bid], start="2026-05-01", end="2026-05-31").facts
+    assert "error" in f or (f["peer_scope"] == "장전캠퍼스" and "15개" not in f["peer_scope"])

@@ -6,13 +6,26 @@ import { ChartContainer, ChartTooltipContent, type ChartConfig } from '@/compone
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { cn } from '@/lib/utils';
 import type { WidgetSpec } from '@/lib/types';
+import { useTheme } from './ThemeToggle';
 
-// 디자인 토큰 (A안). 색은 CSS 변수가 아니라 값으로 둔다: 지도·차트·범례가 같은 값을 공유한다.
-export const SERIES = ['#007F7B', '#2563EB', '#7C3AED', '#A65A00', '#B83280', '#455A74'];
-export const EXPECTED = '#69788C';
+// 차트 색 (테마별). SVG 속성에는 CSS 변수가 안정적으로 먹지 않아 값으로 둔다. 다크 = IT관 HUD, 라이트 = 같은 구조 밝은 버전
+const PALETTE = {
+  dark: {
+    series: ['#00F5FF', '#F7EF4A', '#A8F04C', '#EC8A30', '#C4B5FD', '#94A3B8'], expected: '#94A3B8',
+    grid: 'rgba(148,163,184,0.18)', ink: '#E5E7EB', sub: '#94A3B8', alert: '#FF2E63', hlFill: 'rgba(255,46,99,0.16)', labelBg: '#0B1220',
+    cursor: 'rgba(148,163,184,0.12)', muted: '#475569', mapBg: '#05090F',
+  },
+  light: {
+    series: ['#0E7490', '#2563EB', '#7C3AED', '#A65A00', '#B83280', '#455A74'], expected: '#64748B',
+    grid: '#E2E8F0', ink: '#0F172A', sub: '#475569', alert: '#BE123C', hlFill: '#FDE2E7', labelBg: '#FFFFFF',
+    cursor: '#EEF2F7', muted: '#A9B6C4', mapBg: '#F8FAFC',
+  },
+} as const;
+export function usePalette() {
+  return PALETTE[useTheme()];
+}
+export const SERIES = PALETTE.light.series;
 export const STATUS = { normal: '#237A50', warn: '#8A5700', alert: '#B42318' } as const;
-const GRID = '#E5EAF0';
-const INK = '#172B4D';
 
 export function fmt(v: unknown, digits = 1): string {
   if (typeof v === 'number') {
@@ -91,9 +104,9 @@ function KpiWidget({ w }: { w: WidgetSpec }) {
         const tone = typeof delta === 'number' ? deltaTone(delta, ctx) : 'neutral';
         if (d.value === null || d.value === undefined) return null; // 값 없는 카드는 만들지 않는다
         return (
-          <Card key={i} className="gap-1 rounded-lg border-0 bg-muted px-3.5 py-3 shadow-none">
+          <Card key={i} className="gap-1 rounded-none border-0 bg-muted px-3.5 py-3 shadow-none">
             <div className="text-sm text-muted-foreground">{String(d.label ?? '')}</div>
-            <div className="text-[28px] font-bold leading-snug">
+            <div className="num text-[28px] font-bold leading-snug">
               {fmt(d.value)}
               <small className="ml-1 text-sm font-medium text-muted-foreground">{String(d.unit ?? w.unit ?? '')}</small>
             </div>
@@ -103,8 +116,8 @@ function KpiWidget({ w }: { w: WidgetSpec }) {
                   variant="outline"
                   className={cn(
                     'h-5 bg-card font-semibold tabular-nums',
-                    tone === 'bad' && 'border-[#B42318]/40 text-[#B42318]',
-                    tone === 'good' && 'border-[#237A50]/40 text-[#237A50]',
+                    tone === 'bad' && 'border-[var(--bad)] text-[var(--bad)]',
+                    tone === 'good' && 'border-[var(--ok)] text-[var(--ok)]',
                     tone === 'neutral' && 'text-muted-foreground',
                   )}
                 >
@@ -134,11 +147,12 @@ export function BarWidget({ w, height }: { w: WidgetSpec; height?: number }) {
   // 순위·항목 비교 = 가로 막대 (시간 축은 세로 막대 유지)
   const horizontal = !TIME_KEYS.has(xKey) && w.data.length >= 3;
   const hasTarget = w.data.some((x) => x.is_target);
-  const colors = ys.map((_, i) => SERIES[i % SERIES.length]);
+  const P = usePalette();
+  const colors = ys.map((_, i) => P.series[i % P.series.length]);
   const cellColor = (d: Record<string, unknown>, i: number) => {
-    if (d.is_target) return SERIES[0];
-    if (ys.length === 1 && hasTarget) return '#B8C4D2';
-    if (/\(방학\)/.test(String(d[xKey] ?? ''))) return '#9AA7B8';
+    if (d.is_target) return P.series[0];
+    if (ys.length === 1 && hasTarget) return P.muted;
+    if (/\(방학\)/.test(String(d[xKey] ?? ''))) return P.muted;
     return colors[i];
   };
   const h = height ?? (horizontal ? Math.max(180, labels.length * 30 + 40) : 240);
@@ -154,24 +168,24 @@ export function BarWidget({ w, height }: { w: WidgetSpec; height?: number }) {
           margin={{ top: horizontal ? 0 : 18, right: horizontal ? 56 : 4, left: 0, bottom: 0 }}
           barCategoryGap={horizontal ? '28%' : '20%'}
         >
-          <CartesianGrid stroke={GRID} horizontal={!horizontal} vertical={horizontal} />
+          <CartesianGrid stroke={P.grid} horizontal={!horizontal} vertical={horizontal} />
           {horizontal ? (
             <>
-              <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={(v) => fmt(v, 0)} />
-              <YAxis type="category" dataKey="x" tickLine={false} axisLine={false} width={yAxisWidth} interval={0} />
+              <XAxis type="number" tickLine={false} axisLine={false} tick={{ fill: P.sub }} tickFormatter={(v) => fmt(v, 0)} />
+              <YAxis type="category" dataKey="x" tickLine={false} axisLine={false} tick={{ fill: P.ink }} width={yAxisWidth} interval={0} />
             </>
           ) : (
             <>
-              <XAxis dataKey="x" tickLine={false} axisLine={{ stroke: GRID }} interval="preserveStartEnd" minTickGap={12} />
-              <YAxis tickLine={false} axisLine={false} width={52} tickFormatter={(v) => fmt(v, 0)} />
+              <XAxis dataKey="x" tickLine={false} axisLine={{ stroke: P.grid }} tick={{ fill: P.sub }} interval="preserveStartEnd" minTickGap={12} />
+              <YAxis tickLine={false} axisLine={false} tick={{ fill: P.sub }} width={52} tickFormatter={(v) => fmt(v, 0)} />
             </>
           )}
-          <Tooltip cursor={{ fill: '#EEF2F7' }} content={<ChartTooltipContent hideIndicator formatter={tipFormatter(w.unit)} />} />
+          <Tooltip cursor={{ fill: P.cursor }} content={<ChartTooltipContent hideIndicator formatter={tipFormatter(w.unit)} />} />
           {ys.map((y, si) => (
             <Bar key={y} dataKey={`s${si}`} name={y} radius={3} maxBarSize={horizontal ? 22 : 36} isAnimationActive={false}>
               {w.data.map((d, i) => <Cell key={i} fill={cellColor(d, si)} />)}
               {showEnd && (
-                <LabelList dataKey={`s${si}`} position={horizontal ? 'right' : 'top'} offset={6} fill={INK} fontSize={12} fontWeight={500}
+                <LabelList dataKey={`s${si}`} position={horizontal ? 'right' : 'top'} offset={6} fill={P.ink} fontSize={12} fontWeight={500}
                   formatter={(v: unknown) => fmt(v)} />
               )}
             </Bar>
@@ -182,15 +196,15 @@ export function BarWidget({ w, height }: { w: WidgetSpec; height?: number }) {
   );
 }
 
-/** highlight 구간 라벨: 흰 바탕 + 빨간 테두리 */
-function HighlightLabel({ viewBox, value }: { viewBox?: { x?: number; y?: number; width?: number }; value?: string }) {
+/** highlight 구간 라벨: 패널 바탕 + 이상 색 테두리 */
+function HighlightLabel({ viewBox, value, bg, color }: { viewBox?: { x?: number; y?: number; width?: number }; value?: string; bg: string; color: string }) {
   if (!value || !viewBox || viewBox.x === undefined || viewBox.y === undefined) return null;
   const tw = textWidth(value) + 12;
   const bx = Math.min(viewBox.x + 6, viewBox.x + (viewBox.width ?? tw) - tw);
   return (
     <g>
-      <rect x={bx} y={viewBox.y + 6} width={tw} height={20} rx={4} fill="#FFFFFF" stroke={STATUS.alert} />
-      <text x={bx + 6} y={viewBox.y + 20} fill={STATUS.alert} fontSize={12} fontWeight={600}>{value}</text>
+      <rect x={bx} y={viewBox.y + 6} width={tw} height={20} rx={1} fill={bg} stroke={color} />
+      <text x={bx + 6} y={viewBox.y + 20} fill={color} fontSize={12} fontWeight={600}>{value}</text>
     </g>
   );
 }
@@ -214,8 +228,9 @@ export function LineWidget({ w, height = 260 }: { w: WidgetSpec; height?: number
   const xKey = w.x || Object.keys(w.data[0] || {})[0];
   const ys = yList(w.y);
   let ci = 0;
+  const P = usePalette();
   const base = ys.map(isBaseline);
-  const colors = ys.map((_, i) => (base[i] ? EXPECTED : SERIES[ci++ % SERIES.length]));
+  const colors = ys.map((_, i) => (base[i] ? P.expected : P.series[ci++ % P.series.length]));
   const rows = toRows(w, xKey, ys);
   // highlight: from~to 안에 드는 첫·마지막 눈금(문자열 비교)
   const hl = w.highlight;
@@ -229,13 +244,13 @@ export function LineWidget({ w, height = 260 }: { w: WidgetSpec; height?: number
       <ChartHead w={w} ys={ys} colors={colors} dashed={base} />
       <ChartContainer config={toConfig(ys, colors)} className="aspect-auto w-full" style={{ height }}>
         <LineChart data={rows} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
-          <CartesianGrid stroke={GRID} vertical={false} />
-          <XAxis dataKey="x" tickLine={false} axisLine={{ stroke: GRID }} interval="preserveStartEnd" minTickGap={36} />
-          <YAxis tickLine={false} axisLine={false} width={52} domain={ticks ? [ticks[0], ticks[ticks.length - 1]] : ['auto', 'auto']} ticks={ticks} tickFormatter={(v) => fmt(v, 0)} />
+          <CartesianGrid stroke={P.grid} vertical={false} />
+          <XAxis dataKey="x" tickLine={false} axisLine={{ stroke: P.grid }} tick={{ fill: P.sub }} interval="preserveStartEnd" minTickGap={36} />
+          <YAxis tickLine={false} axisLine={false} tick={{ fill: P.sub }} width={52} domain={ticks ? [ticks[0], ticks[ticks.length - 1]] : ['auto', 'auto']} ticks={ticks} tickFormatter={(v) => fmt(v, 0)} />
           <Tooltip content={<ChartTooltipContent hideIndicator formatter={tipFormatter(w.unit)} />} />
           {showHl && (
-            <ReferenceArea x1={hx1} x2={hx2} fill="#FDECEA" fillOpacity={0.9} stroke="none" ifOverflow="visible"
-              label={<HighlightLabel value={hl?.label} />} />
+            <ReferenceArea x1={hx1} x2={hx2} fill={P.hlFill} fillOpacity={0.9} stroke="none" ifOverflow="visible"
+              label={<HighlightLabel value={hl?.label ? `◆ ${hl.label}` : undefined} bg={P.labelBg} color={P.alert} />} />
           )}
           {ys.map((y, i) => (
             <Line key={y} dataKey={`s${i}`} name={y} type="linear" stroke={colors[i]} strokeWidth={base[i] ? 2 : 2.5}
@@ -287,7 +302,7 @@ export function TableWidget({ w, onRow, selected }: { w: WidgetSpec; onRow?: (ro
                 const n = typeof v === 'number';
                 const up = n && signed.has(c) && v > 0;
                 return (
-                  <TableCell key={c} className={cn('px-2.5 py-2', n && 'text-right tabular-nums', up && 'text-[#B42318]')}>
+                  <TableCell key={c} className={cn('px-2.5 py-2', n && 'text-right tabular-nums', up && 'text-[var(--bad)]')}>
                     {up ? '+' : ''}
                     {fmt(v, 1)}
                     {n && c === 'excess_vs_peers' ? '%p' : n && signed.has(c) ? '%' : ''}
@@ -358,7 +373,7 @@ export function CampusMap({
   return (
     <div className={`map ${compact ? 'compact' : ''}`}>
       <svg viewBox={`0 0 100 ${H}`} preserveAspectRatio="none" role="img" aria-label={w.title}>
-        <rect width="100" height={H} fill="#F8FAFC" />
+        <rect width="100" height={H} fill="var(--surface-2)" />
         {order.map((d, i) => {
           const [px, py] = pos.get(d) ?? [Number(d.x_pct ?? 50), Number(d.y_pct ?? 50)];
           const x = 2 + px * 0.96;
@@ -406,7 +421,7 @@ function FloorplanWidget({ w, onAsk }: { w: WidgetSpec; onAsk: (q: string) => vo
   const vals = w.data.map((d) => Number(d.value) || 0);
   const max = Math.max(1, ...vals);
   return (
-    <div style={{ position: 'relative', width: '100%', aspectRatio: '2.4 / 1', background: 'var(--muted, #f4f4f5)', borderRadius: 6 }}>
+    <div style={{ position: 'relative', width: '100%', aspectRatio: '2.4 / 1', background: 'var(--surface-2)', borderRadius: 0 }}>
       {w.data.map((d) => {
         const id = String(d.room_id);
         const alert = d.level === 'alert';

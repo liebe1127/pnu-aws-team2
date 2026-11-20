@@ -25,6 +25,10 @@ os.environ.setdefault("LLM_PROVIDER", "bedrock")
 os.environ.setdefault("TEAM2_STORE_DIR", "/tmp/team2-precompute-store")  # 미리 답하기의 질문 이력이 로컬 저장소에 섞이지 않게
 if not os.environ.get("MODEL_ID") and (ROOT / "infra" / ".model_id").exists():
     os.environ["MODEL_ID"] = (ROOT / "infra" / ".model_id").read_text().strip()
+# 미리 답하는 문장도 Lambda와 같은 Bedrock Guardrail을 거친다 (07_guardrail.sh가 만든 값)
+for env, name in (("GUARDRAIL_ID", ".guardrail_id"), ("GUARDRAIL_VERSION", ".guardrail_version")):
+    if not os.environ.get(env) and (ROOT / "infra" / name).exists():
+        os.environ[env] = (ROOT / "infra" / name).read_text().strip()
 
 
 def twin_weeks(first: date, last: date) -> list[tuple[str, int]]:
