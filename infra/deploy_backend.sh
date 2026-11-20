@@ -23,6 +23,12 @@ printf 'from backend.handler import lambda_handler as handler  # noqa: F401\n' >
 mkdir -p "$BUILD/backend/meta"
 cp "$ROOT_DIR/data/meta.json" "$BUILD/backend/meta/"
 [ -f "$ROOT_DIR/data/twin_anomalies.json" ] && cp "$ROOT_DIR/data/twin_anomalies.json" "$BUILD/backend/meta/"  # IT관 트윈: 팀이 심은 이상·기준일
+# 첫 화면 응답(/meta, /briefing, /twin/anomalies, /twin 주별)을 미리 계산 → 요청마다 Athena·LLM을 부르지 않음
+# 로컬 data/*.parquet 가 Athena에 올린 것과 같아야 한다 (06_data_tables.sh 로 같은 data/athena 를 올린 뒤 배포)
+if [ "${SKIP_PRECOMPUTE:-}" != "1" ]; then
+  echo "첫 화면 응답 미리 계산 중..."
+  "${PYTHON:-python3}" "$ROOT_DIR/infra/precompute.py" "$BUILD/backend/meta/precomputed"
+fi
 if [ -d "$ROOT_DIR/prompts" ]; then
   rsync -a --exclude '.gitkeep' "$ROOT_DIR/prompts/" "$BUILD/prompts/"
 fi
