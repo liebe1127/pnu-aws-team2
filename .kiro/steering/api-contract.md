@@ -135,5 +135,4 @@ LLM을 부르지 않는 조회 API. 데이터는 모두 가상(`"virtual": true`
 - `GET /meta` 에 `"dataset"`, `"profile": {"id","name","domain","terms":{"site","unit","subunit","schedule","occupied",…},"meters":{key:{"label","unit"}},"checks":[…],"data_label","primary_meter"}`
   - `primary_meter` = 브리핑·기본 이상 목록·3D 색의 기준 미터(화면 단위 표시용)
 - 모든 미터 단위가 같고 kWh가 아닌 현장(예: 온실 Wh/m²)은 응답의 `kWh`·`kW` 표기가 그 단위(`Wh/m²`, `Wh/m²/h`)로 바뀐다. `kWh/m²`(면적당)는 그대로
-- `/twin/anomalies` 맨 앞에 "방 묶음" 항목이 올 수 있다 (2026-11-21): 마지막 온전한 주 새벽(0~5시) 평균 kW가 직전 4주의 1.3배 이상인 방들을 한 항목으로 묶는다. 추가 필드 `rooms`(그 방 id 목록, `room_id` = 대표 방), `hour`(3D를 열 시각, 새벽 = 2), `metric`="새벽 평균 kW vs 직전 4주", `value`·`baseline` = 묶음 새벽 평균 kW. 화면은 `rooms`가 있으면 모두 이상으로 칠한다
 - 호실 표가 없고 도면만 있는 현장(구역 = 동): `/twin`(동 단위 시간 사용량), `/twin/anomalies`(브리핑 우선 조사 동, `metric`="예상 대비", `story`) 지원, `/twin/room`은 404
