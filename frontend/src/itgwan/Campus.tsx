@@ -156,7 +156,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     if (ring.current) {
       const k = (t * 0.6) % 1;
       ring.current.scale.setScalar(1 + k * 1.6);
-      mats.ring.opacity = o * (1 - k) * 0.9;
+      mats.ring.opacity = o * (1 - k) * (mode === 'light' ? 1 : 0.9) + (mode === 'light' ? o * 0.25 : 0); // 라이트 바탕에서도 보이게 바닥 불투명도
     }
     // 배지: 화면 투영 + 겹침 숨김(앞 순위가 자리를 차지)
     const taken: number[][] = [];

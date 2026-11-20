@@ -371,8 +371,8 @@ def anomalies(start=None, end=None, period_name=None, meter=None, building_ids=N
 FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.date BETWEEN DATE '{s}' AND DATE '{e}' {mfilt} {bfilt}
 GROUP BY b.name, d.building_id, d.meter HAVING COUNT(*) FILTER (WHERE d.residual_z > {z}) > 0
-ORDER BY excess_kwh DESC LIMIT {limit}"""
-    df = _q(sql)
+ORDER BY excess_kwh DESC LIMIT 200"""
+    df = _q(sql)  # 전체를 받아 '전체 N곳 중 상위 top'을 정확히 말한다 (예전엔 LIMIT 뒤 행 수를 전체 건수처럼 썼다)
     rows = [{"building": r["name"], "building_id": r.building_id, "meter": _mk(r.meter), "meter_key": r.meter,
              "anomaly_days": int(r.anomaly_days),
              "max_z": _r(r.max_z), "excess_kwh": _r(r.excess_kwh, 0),
@@ -381,18 +381,19 @@ ORDER BY excess_kwh DESC LIMIT {limit}"""
              else "예상값이 거의 0 — 계량 시작·고장 의심"} for _, r in df.iterrows()]
     if reliable_only:  # 예상≈0(계량 시작·고장 의심) 행은 브리핑 후보에서 뺀다
         rows = [r for r in rows if r["excess_pct"] is not None]
+    total = len(rows)
     rows = rows[:top]
     w = []
     if rows:
         w.append({"type": "kpi", "title": "이상 요약", "size": "sm", "data": [
-            {"label": "이상 건물·미터", "value": len(rows), "unit": "건", "sub": _fmt_period(s, e)},
+            {"label": "이상 건물·미터", "value": total, "unit": "건", "sub": _fmt_period(s, e) + (f" · 상위 {len(rows)}건 표시" if total > len(rows) else "")},
             {"label": f"최대 초과 {rows[0]['building']}", "value": rows[0]["excess_kwh"], "unit": "kWh",
              "delta_pct": rows[0]["excess_pct"], "sub": f"{rows[0]['meter']} · 예상 대비"}]})
         w.append({"type": "bar", "title": "예상보다 더 쓴 양 (이상일 합계)", "size": "md", "x": "label", "y": "excess_kwh", "unit": "kWh",
                   "data": _bar_rows(rows, str(s))})
         w.append({"type": "table", "title": "이상 목록", "size": "lg", "x": "building",
                   "y": ["building", "meter", "anomaly_days", "max_z", "excess_kwh", "excess_pct"], "data": rows})
-    facts = {"site": site, "period": _fmt_period(s, e), "threshold_z": z, "count": len(rows), "rows": rows,
+    facts = {"site": site, "period": _fmt_period(s, e), "threshold_z": z, "count": total, "shown": len(rows), "rows": rows,
              **({} if config.HAS_WEATHER else {"caveat": "기온 데이터가 없어 여름·겨울 계절 변화도 이상으로 잡힐 수 있음(특히 7월). 급증 여부는 원인 조사로 확인"}),
              "method": f"{config.ADJ}{'(난방도·냉방도 포함)' if config.HAS_WEATHER else ''}으로 보정한 예상 사용량 대비 잔차 z>3"}
     return ToolResult(facts, w, [sql])
@@ -516,6 +517,17 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
              "prev4w_daily_avg_kwh": _r(base.kwh.mean(), 0) if len(base) else None,
              "cause_candidates": causes or [{"type": "뚜렷한 이상 없음", "evidence": f"예상 대비 {excess_pct}%"}],
              "note": "설비별 데이터가 없어 원인은 '후보'로 제시"}
+    # 급증인가? 예상 대비로는 많아도 직전 4주와 비슷하면 '갑자기 늘어난 것'이 아니라 기준선(예상) 치우침일 수 있다
+    ch = max((v for v in (day_chg, night_chg) if v is not None), default=None)
+    facts["vs_prev4w_pct"] = ch
+    facts["sudden"] = bool(ch is not None and ch >= SUDDEN_PCT)
+    if (excess_pct or 0) > 5 and not facts["sudden"]:
+        facts["caveat"] = (f"직전 4주 대비 변화는 {ch}%로 작아 급증은 아님 — 예상(기준선)이 이 시기를 낮게 잡은 치우침일 수 있음"
+                           if ch is not None else "직전 4주 비교가 없어 급증 여부를 판단할 수 없음")
+        for x in w:  # 그래프의 '이상 구간' 표시도 같은 뜻으로
+            hl = x.get("highlight")
+            if isinstance(hl, dict) and hl.get("label") == "이상 구간":
+                x["highlight"] = {**hl, "label": "예상 초과(급증 아님)"}
     return ToolResult(facts, w, sqls)
 
 

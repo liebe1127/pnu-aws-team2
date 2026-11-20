@@ -1,6 +1,7 @@
 'use client';
 
 import type { AskResponse } from '@/lib/types';
+import { humanize } from '@/lib/humanize';
 
 const STEP_KO: Record<string, string> = {
   understand: '질문 이해',
@@ -58,7 +59,7 @@ export function TraceTimeline({ res, label }: { res: AskResponse | null; label?:
                   <span className="tool">{t.tool}</span>
                   <span className="ms">{t.ms !== undefined ? `${t.ms.toLocaleString('ko-KR')}ms` : '—'}</span>
                 </div>
-                <div className="sum" title={t.output_summary}>{summarize(t.step, t.output_summary)}</div>
+                <div className="sum" title={t.output_summary}>{humanize(summarize(t.step, t.output_summary))}</div>
                 {isSql ? (
                   <details>
                     <summary>SQL 보기</summary>
@@ -105,7 +106,8 @@ function judgment(res: AskResponse) {
   const points = lines.filter((l) => /^[-·•]\s/.test(l)).map((l) => l.replace(/^[-·•]\s*/, ''));
   const observed = [head, ...points.map((pt) => pt.split(/\s—\s/)[0])].filter(Boolean).slice(0, 3);
   const checks = points.map((pt) => pt.split(/\s—\s/)[1]).filter(Boolean) as string[];
-  return { parse, basis: Array.from(new Set(basis)), observed, checks };
+  const h = (xs: string[]) => xs.map(humanize);
+  return { parse, basis: h(Array.from(new Set(basis))), observed: h(observed), checks: h(checks) };
 }
 
 export function Judgment({ res }: { res: AskResponse }) {
