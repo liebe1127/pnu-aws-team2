@@ -63,27 +63,28 @@ def main():
     problems = []
     for sql in sorted(ATHENA_DIR.glob("*.sql")):
         table = sql.stem
-        files = sorted((root / table).glob("*.parquet"))
+        files = sorted((root / table).rglob("*.parquet"))  # meter=gas/ 같은 파티션 폴더 포함
         if not files:
             print(f"- {table}: 파일 없음 (건너뜀)")
             continue
         want = expected_columns(sql)
         for f in files:
             schema = pq.read_schema(f)
+            name = f.relative_to(root / table).as_posix()
             have = {n: athena_type(pa, schema.field(n).type) for n in schema.names}
             for col, typ in want.items():
                 if col not in have:
-                    problems.append(f"{table}/{f.name}: 열 없음 '{col}' ({typ})")
+                    problems.append(f"{table}/{name}: 열 없음 '{col}' ({typ})")
                 elif have[col] == "timestamp_ns" and typ == "timestamp":
                     problems.append(
-                        f"{table}/{f.name}: '{col}' 가 나노초 timestamp. "
+                        f"{table}/{name}: '{col}' 가 나노초 timestamp. "
                         "to_parquet(..., coerce_timestamps='ms', allow_truncated_timestamps=True) 로 저장"
                     )
                 elif have[col] != typ:
-                    problems.append(f"{table}/{f.name}: '{col}' 타입 {have[col]} ≠ 기대 {typ}")
+                    problems.append(f"{table}/{name}: '{col}' 타입 {have[col]} ≠ 기대 {typ}")
             extra = sorted(set(have) - set(want) - {"__index_level_0__"})
             if extra:
-                print(f"  참고 {table}/{f.name}: 정의에 없는 열 {extra} (Athena에서 안 보임)")
+                print(f"  참고 {table}/{name}: 정의에 없는 열 {extra} (Athena에서 안 보임)")
         print(f"- {table}: 파일 {len(files)}개 확인")
 
     if problems:

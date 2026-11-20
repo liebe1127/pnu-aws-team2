@@ -51,6 +51,10 @@ for SQL in "$INFRA_DIR"/athena/*.sql; do
     athena_run "DROP TABLE IF EXISTS ${T}" >/dev/null
   fi
   athena_run "$(sed "s/__DATA_BUCKET__/${DATA_BUCKET}/g" "$SQL")" >/dev/null
+  # meter=gas/ 같은 파티션 폴더를 쓰는 테이블은 파티션 목록을 S3에서 다시 읽는다
+  if grep -q "PARTITIONED BY" "$SQL"; then
+    athena_run "MSCK REPAIR TABLE ${T}" >/dev/null
+  fi
   QID=$(athena_run "SELECT count(*) FROM ${T}")
   ROWS=$(aws athena get-query-results --query-execution-id "$QID" \
     --query 'ResultSet.Rows[1].Data[0].VarCharValue' --output text)
