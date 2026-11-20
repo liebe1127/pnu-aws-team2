@@ -37,6 +37,8 @@ def buildings() -> pd.DataFrame:
         b = db.q("SELECT * FROM buildings ORDER BY name")
         if "site" not in b.columns and "site_id" in b.columns:  # C 데이터 열 이름(site_id) → 코드 안에서는 site
             b = b.rename(columns={"site_id": "site"})
+        # 옛 열 이름(2017 고정) 호환
+        b = b.rename(columns={"elec_kwh_2017": "elec_kwh_year", "kwh_per_sqm_2017": "kwh_per_sqm_year"})
         _buildings = b
     return _buildings
 
@@ -482,7 +484,7 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
              "hot_hours": hot_range, "avg_temp": _r(temp_now), "avg_temp_prev4w": _r(temp_base),
              "prev4w_daily_avg_kwh": _r(base.kwh.mean(), 0) if len(base) else None,
              "cause_candidates": causes or [{"type": "뚜렷한 이상 없음", "evidence": f"예상 대비 {excess_pct}%"}],
-             "note": "BDG2에는 설비별 데이터가 없어 원인은 '후보'로 제시"}
+             "note": "설비별 데이터가 없어 원인은 '후보'로 제시"}
     return ToolResult(facts, w, sqls)
 
 
@@ -536,7 +538,7 @@ CLUSTER_DESC = {
 def clusters(site=None) -> ToolResult:
     sf = f"WHERE site_id = '{site_of(site)}'" if site else ""
     sql = f"""SELECT cluster, COUNT(*) AS n, ROUND(AVG(night_ratio), 2) AS night_ratio, ROUND(AVG(weekend_ratio), 2) AS weekend_ratio,
-  ROUND(AVG(kwh_per_sqm_2017), 1) AS kwh_per_sqm_2017
+  ROUND(AVG(kwh_per_sqm_year), 1) AS kwh_per_sqm_year
 FROM buildings {sf} GROUP BY cluster ORDER BY n DESC"""
     df = db.q(sql)
     hcols = ", ".join(f"s.h{h:02d}" for h in range(24))
@@ -545,10 +547,10 @@ FROM buildings {sf} GROUP BY cluster ORDER BY n DESC"""
     sh = db.q(shape_sql).groupby("cluster").mean(numeric_only=True)
     data = [{"hour": f"{h}시", **{c: _r(sh.loc[c, f"h{h:02d}"], 2) for c in sh.index}} for h in range(24)]
     rows = [{"cluster": r.cluster, "n": int(r.n), "night_ratio": r.night_ratio, "weekend_ratio": r.weekend_ratio,
-             "kwh_per_sqm_2017": r.kwh_per_sqm_2017, "desc": CLUSTER_DESC.get(r.cluster, "")} for _, r in df.iterrows()]
+             "kwh_per_sqm_year": r.kwh_per_sqm_year, "desc": CLUSTER_DESC.get(r.cluster, "")} for _, r in df.iterrows()]
     w = [{"type": "line", "title": "묶음별 평일 24시간 사용 모양 (평균=1)", "size": "lg", "x": "hour", "y": list(sh.index), "unit": "배", "data": data},
          {"type": "table", "title": "소비 패턴 묶음", "size": "lg", "x": "cluster",
-          "y": ["cluster", "n", "night_ratio", "weekend_ratio", "kwh_per_sqm_2017", "desc"], "data": rows}]
+          "y": ["cluster", "n", "night_ratio", "weekend_ratio", "kwh_per_sqm_year", "desc"], "data": rows}]
     return ToolResult({"clusters": rows, "method": "평일 24시간 곡선 모양 + 주말/평일 비 + 야간/주간 비 + 기온 민감도로 K-means 4묶음"}, w, [sql, shape_sql])
 
 
@@ -648,7 +650,7 @@ def overview(site=None) -> ToolResult:
     m = db.q(sql)
     per_site = b.groupby("site").agg(buildings=("building_id", "size"), sqm=("sqm", "sum")).reset_index()
     w = [{"type": "kpi", "title": "통합 데이터", "size": "lg", "data": [
-            {"label": "건물", "value": len(b), "unit": "개", "sub": f"BDG2 교육 건물 · {b.site.nunique()}개 캠퍼스"},
+            {"label": "건물", "value": len(b), "unit": "개", "sub": f"{config.DATASET_NAME} · {b.site.nunique()}개 캠퍼스"},
             {"label": "기간", "value": 2, "unit": "년", "sub": f"{meta['period'][0]} ~ {meta['period'][1]} 시간 단위"},
             {"label": "측정 행", "value": dq["rows"], "unit": "행", "sub": f"미터 {m.meter.nunique()}종 + 기상"},
             {"label": "결측 보간", "value": dq["missing_filled"], "unit": "건", "sub": f"원결측 {dq['missing_raw']:,}건 중 3시간 이하 구간만"},

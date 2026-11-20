@@ -69,7 +69,7 @@ def _history_text(history: list) -> str:
 
 # ---------------- understand ----------------
 UNDERSTAND_SYS = """너는 캠퍼스 에너지 데이터 에이전트의 '질문 이해' 단계다. 사용자의 질문을 실행 계획 JSON으로 바꾼다.
-데이터: BDG2 교육 건물(시간 단위, 기준일(오늘) = {today}, 2016~2017). 캠퍼스(site)는 {sites}이고 지금 보고 있는 캠퍼스는 {site}다. 다른 캠퍼스를 말하면 args.site에 그 이름을 넣는다.
+데이터: {dataset}(시간 단위, 기간 {period}, 기준일(오늘) = {today}). 캠퍼스(site)는 {sites}이고 지금 보고 있는 캠퍼스는 {site}다. 다른 캠퍼스를 말하면 args.site에 그 이름을 넣는다.
 캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 미터: electricity(전기), steam(증기=난방), chilledwater(냉수=냉방), hotwater(온수=난방), gas(가스).
 지금 캠퍼스({site}) 건물 이름: {buildings}
 
@@ -94,7 +94,7 @@ def understand(state: State) -> State:
     plan = None
     if config.LLM_PROVIDER in ("bedrock", "claude_cli"):
         site = state.get("site") or A.default_site()
-        sys = UNDERSTAND_SYS.format(today=config.TODAY, buildings=_building_list(site, q, state.get("history")), site=site,
+        sys = UNDERSTAND_SYS.format(today=config.TODAY, dataset=config.DATASET_NAME, period="~".join(config.PERIOD), buildings=_building_list(site, q, state.get("history")), site=site,
                                     sites=", ".join(sorted(A.buildings().site.unique())),
                                     tools="\n".join(f"- {k}: {v}" for k, v in INTENTS.items()), periods=PERIODS)
         try:
@@ -160,9 +160,11 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
     m = re.search(r"(\d{1,2})월", s)
     if m and not pname:
         mo = int(m.group(1))
-        start = f"2017-{mo:02d}-01"
+        ty = A.today()
+        yr = ty.year if mo <= ty.month else ty.year - 1  # 기준일보다 뒤 달이면 작년
+        start = f"{yr}-{mo:02d}-01"
         import calendar as _c
-        end = f"2017-{mo:02d}-{_c.monthrange(2017, mo)[1]}"
+        end = f"{yr}-{mo:02d}-{_c.monthrange(yr, mo)[1]}"
     named = [x for x in A.buildings().site.unique() if re.search(rf"(?<![A-Za-z]){x}(?![a-z])", q, re.I)]
     ids = A.resolve_buildings(q, A.site_of(named[0] if named else site))
     base = {k: v for k, v in {"meter": meter, "period_name": pname, "start": start, "end": end}.items() if v}
@@ -401,7 +403,7 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
         elif tool == "clusters":
             parts.append("건물을 사용 패턴으로 4묶음으로 나눴어요: " + ", ".join(f"{c['cluster']} {c['n']}개" for c in f["clusters"]) + ".")
         elif tool == "overview":
-            parts.append(f"BDG2 교육 건물 {f['buildings']}개({f['sites']}개 캠퍼스), {f['period'][0]}~{f['period'][1]} 시간 단위 데이터를 통합했어요.")
+            parts.append(f"{config.DATASET_NAME} {f['buildings']}개 건물({f['sites']}개 캠퍼스), {f['period'][0]}~{f['period'][1]} 시간 단위 데이터를 통합했어요.")
         elif tool == "briefing":
             items = [f"{t['building']}({t['meter']}, 예상 대비 {t['excess_pct']}%)" for t in f["top3"]]
             parts.append(f"{f['period']} 살펴볼 이상 {len(items)}건: " + ", ".join(items) + ".")

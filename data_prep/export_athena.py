@@ -1,6 +1,6 @@
 """data/*.parquet → data/athena/<테이블>/part-0.parquet (Athena용: 타임스탬프 ms) + infra/athena/<테이블>.sql
 
-사용: python data_prep/export_athena.py → (B 권한) ./infra/06_data_tables.sh data/athena --replace --recreate
+사용: python data_prep/export_athena.py [--src data] → (B 권한) ./infra/06_data_tables.sh data/athena --replace --recreate
 """
 from pathlib import Path
 
@@ -30,6 +30,14 @@ def athena_type(t: pa.DataType) -> str:
 
 
 def main() -> None:
+    import argparse
+
+    global SRC, DST
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--src", type=Path, default=SRC, help="build.py 출력 폴더 (기본 data/)")
+    ap.add_argument("--dst", type=Path, default=None, help="Athena 업로드 폴더 (기본 <src>/athena)")
+    a = ap.parse_args()
+    SRC, DST = a.src, a.dst or a.src / "athena"
     SQL.mkdir(parents=True, exist_ok=True)
     for t in TABLES:
         f = SRC / f"{t}.parquet"

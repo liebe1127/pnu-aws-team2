@@ -61,6 +61,7 @@ export interface SiteInfo {
 }
 
 export interface MetaResponse {
+  name?: string;
   today: string;
   site: string;
   default_site?: string;
