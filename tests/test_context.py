@@ -32,7 +32,7 @@ def test_unknown_or_bad_context_ignored():
 
 
 def test_it_context_routes_to_room_tools():
-    r = agent.ask("9층에서 가장 많이 쓰는 방?", [], None, IT)
+    r = agent.ask("9층에서 가장 많이 쓰는 방?", [], None, context=IT)
     assert r["intent"] == "room_ranking"
     u = next(t for t in r["trace"] if t["step"] == "understand")
     assert u["input"] == "9층에서 가장 많이 쓰는 방?" and "화면 대상=102" in u["output_summary"]

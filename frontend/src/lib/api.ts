@@ -2,6 +2,7 @@ import type { AskContext, AskResponse, Dashboard, DatasetInfo, HistoryItem, Meta
 import * as mock from '@/mock/data';
 import { currentDataset, withDatasetQuery } from './dataset';
 import { setProfile } from './terms';
+import { meterParam } from './meters';
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
 export const MOCK = process.env.NEXT_PUBLIC_MOCK === '1';
@@ -65,7 +66,8 @@ export async function getBriefing(userId: string): Promise<AskResponse> {
     await delay(400);
     return mock.briefing;
   }
-  return call<AskResponse>(`/briefing?userId=${encodeURIComponent(userId)}`);
+  const m = meterParam();
+  return call<AskResponse>(`/briefing?userId=${encodeURIComponent(userId)}${m ? `&meter=${encodeURIComponent(m)}` : ''}`);
 }
 
 /** 모든 화면의 자연어 질문이 쓰는 하나뿐인 호출. 질문 문장은 바꾸지 않고, 화면 맥락(보고 있는 건물)은 context로 따로 보낸다 */
@@ -76,7 +78,7 @@ export async function ask(question: string, userId: string, history: HistoryItem
   }
   return call<AskResponse>('/ask', {
     method: 'POST',
-    body: JSON.stringify({ question, userId, history: history.slice(-6), dataset: currentDataset(), ...(context ? { context } : {}) }),
+    body: JSON.stringify({ question, userId, history: history.slice(-6), dataset: currentDataset(), ...(meterParam() ? { meter: meterParam() } : {}), ...(context ? { context } : {}) }),
   });
 }
 

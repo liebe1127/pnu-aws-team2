@@ -169,6 +169,34 @@ def _primary() -> str:
     return pm or (config.META.get("meters") or ["electricity"])[0]
 
 
+def parse_meters(v) -> list[str]:
+    """요청의 meter 값('electricity' 또는 'electricity,gas' 또는 목록) → 데이터에 있는 미터 목록. 비면 기준 미터 하나."""
+    raw = v if isinstance(v, (list, tuple)) else str(v or "").split(",")
+    have = list(config.META.get("meters") or ["electricity"])
+    out = [str(m).strip() for m in raw if str(m).strip() in have]
+    return list(dict.fromkeys(out)) or [_primary()]
+
+
+def _unit(m: str) -> str:
+    return (profile.prof()["meters"].get(m) or {}).get("unit") or "kWh"
+
+
+def meters_info() -> list[dict]:
+    """화면 체크박스용 미터 정보(이름·단위는 현장 프로필). 기준 미터가 아닌 것은 예상 모델 검증이 덜 돼 '참고용'."""
+    pm = _primary()
+    return [{"key": m, "label": _mk(m), "unit": _unit(m), "primary": m == pm,
+             "reliability": "normal" if m == pm else "reference"}
+            for m in (config.META.get("meters") or ["electricity"])]
+
+
+def meter_caveat(meters: list[str]) -> str | None:
+    """기준 미터가 아닌 미터를 고르면 붙이는 안내(현장 공통 문구)."""
+    pm = _primary()
+    other = [_mk(m) for m in meters if m != pm]
+    return (f"{'·'.join(other)}는 기준 미터({_mk(pm)})가 아니라 예상 모델 검증이 덜 됨 — 계절 변화가 이상으로 잡힐 수 있어 참고용"
+            if other else None)
+
+
 def _meter(m: str | None) -> str:
     have = config.META.get("meters") or ["electricity"]
     return m if m in have else have[0]  # 데이터에 없는 미터는 쓰지 않는다(0 kWh 거짓 결과 방지)
@@ -705,7 +733,57 @@ def _saving_one(r) -> dict:
 
 
 # ---------------- 8. 캠퍼스 맵 ----------------
-def campus(start=None, end=None, period_name=None, meter=None, site=None) -> ToolResult:
+def meter_series(building_id: str, meters: list[str], period_str: str) -> dict | None:
+    """선택한 미터들의 일별 실제 vs 예상 꺾은선(미터별 색은 화면이 시리즈 순서로 정한다)."""
+    try:
+        s, e = (date.fromisoformat(x.strip()) for x in str(period_str).split(" ~ "))
+    except ValueError:
+        return None
+    b0 = s - timedelta(days=28)
+    ms = ", ".join(f"'{m}'" for m in meters)
+    d = _q(f"""SELECT date, meter, kwh, expected_kwh FROM energy_daily
+WHERE building_id = '{building_id}' AND meter IN ({ms}) AND date BETWEEN DATE '{b0}' AND DATE '{e}' ORDER BY date""")
+    if d.empty:
+        return None
+    rows: dict[str, dict] = {}
+    ys: list[str] = []
+    for m in meters:
+        k = _mk(m)
+        ys += [f"{k} 실제", f"{k} 예상"]
+    for _, r in d.iterrows():
+        k = _mk(r.meter)
+        row = rows.setdefault(pd.Timestamp(r.date).date().isoformat(), {"date": pd.Timestamp(r.date).date().isoformat()})
+        row[f"{k} 실제"] = _r(r.kwh, 0)
+        row[f"{k} 예상"] = _r(r.expected_kwh, 0)
+    cav = meter_caveat(meters)
+    return {"type": "line", "title": f"{name_of(building_id)} 미터별 일별: 실제 vs 예상 (직전 4주 포함)", "size": "lg",
+            "x": "date", "y": ys, "unit": "kWh", "data": list(rows.values()),
+            "highlight": {"from": s.isoformat(), "to": e.isoformat(), "label": "분석 기간"}, "note": cav}
+
+
+LEVEL_RANK = {"alert": 2, "warn": 1, "normal": 0}
+
+
+def campus(start=None, end=None, period_name=None, meter=None, site=None, meters=None) -> ToolResult:
+    if meters and len(meters) > 1:  # 미터별로 칠하고 건물마다 더 나쁜 미터를 쓴다(행에 meter 표시)
+        parts = [campus(start, end, period_name, m, site) for m in meters]
+        best = {}
+        for part in parts:
+            for d in part.widgets[0]["data"]:
+                cur = best.get(d["building_id"])
+                key = (LEVEL_RANK.get(d["level"], 0), d["value"] if d["value"] is not None else -1e9)
+                if cur is None or key > (LEVEL_RANK.get(cur["level"], 0), cur["value"] if cur["value"] is not None else -1e9):
+                    best[d["building_id"]] = d
+        data = list(best.values())
+        cnt = {k: sum(1 for d in data if d["level"] == k) for k in ("alert", "warn", "normal")}
+        w = [{**parts[0].widgets[0], "data": data, "title": parts[0].widgets[0]["title"].replace(parts[0].facts["meter"], "·".join(p.facts["meter"] for p in parts)),
+              "note": "건물마다 선택한 미터 중 더 이상한 쪽 기준" + (f" · {meter_caveat(meters)}" if meter_caveat(meters) else "")}]
+        alerts = sorted([d for d in data if d["level"] == "alert"], key=lambda d: -(d["value"] or 0))
+        return ToolResult({"site": parts[0].facts["site"], "period": parts[0].facts["period"], "meter": "·".join(p.facts["meter"] for p in parts),
+                           "counts": cnt, "alerts": [{"name": d["name"], "meter": d["meter"], "excess_pct": d["value"]} for d in alerts[:8]]},
+                          w, [q for p in parts for q in p.sql])
+    if meters:
+        meter = meters[0]
     s, e = period(period_name, start, end)
     site = site_of(site)
     meter = meter if meter in _meters() else _primary()  # 이상 목록·브리핑과 같은 기준(가스 모델 오탐을 지도에 섞지 않는다)
@@ -729,7 +807,8 @@ WHERE b.site_id = '{site}'"""
         lvl = "alert" if z > 3 and ex >= 15 else "warn" if z > 2 and ex >= 5 else "normal"
         data.append({"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "x_pct": r.x_pct, "y_pct": r.y_pct,
                      "value": _r(pct), "level": lvl if not pd.isna(r.max_z) else "normal", "cluster": r.cluster,
-                     "meter": _mk(r.worst_meter) if isinstance(r.worst_meter, str) else ""})
+                     "meter": _mk(r.worst_meter) if isinstance(r.worst_meter, str) else "",
+                     "meter_key": r.worst_meter if isinstance(r.worst_meter, str) else None})
     cnt = {k: sum(1 for d in data if d["level"] == k) for k in ("alert", "warn", "normal")}
     w = [{"type": "campus_map", "title": f"{site} 캠퍼스 {label} 상태 ({_fmt_period(s, e)}) · 핀 위치는 가상 배치", "size": "lg",
           "data": data, "note": "빨강 = 이상(z>3, 예상 대비 +15% 이상), 주황 = 주의(z>2, +5% 이상). 건물마다 가장 이상한 미터 기준"}]
@@ -784,19 +863,25 @@ def _month_win(d) -> dict:
     return {"start": first.date().isoformat(), "end": (first + pd.offsets.MonthEnd(0)).date().isoformat()}
 
 
-def briefing(site=None) -> ToolResult:
-    """오늘 볼 이상: 지난주 → 최근 30일 → 올해 이상이 난 달(급증이 큰 순) 중, 급증 기준까지 통과한 후보가 있는 첫 기간."""
+def briefing(site=None, meters=None) -> ToolResult:
+    """오늘 볼 이상: 지난주 → 최근 30일 → 올해 이상이 난 달(급증이 큰 순) 중, 급증 기준까지 통과한 후보가 있는 첫 기간.
+    meters = 볼 미터 목록(화면 체크박스). 기본 = 기준 미터(전기) 하나."""
     site = site_of(site)
+    meters = parse_meters(meters)
     from concurrent.futures import ThreadPoolExecutor
 
+    def rows_for(top, **win):
+        rs = [r for m in meters for r in anomalies(top=top, site=site, reliable_only=True, meter=m, **win).facts["rows"]]
+        return sorted(rs, key=lambda r: -(r["excess_kwh"] or 0))[:top]
+
     def evaluate(win):
-        rows = anomalies(top=6, site=site, reliable_only=True, **win).facts["rows"]
+        rows = rows_for(6, **win)
         with ThreadPoolExecutor(max_workers=4) as ex_:
             exs = [f.result() for f in [profile.submit(ex_, explain, [r["building_id"]], meter=r["meter_key"], **win) for r in rows]]
         return [(r, ex) for r, ex in zip(rows, exs) if _sudden(ex)][:3]
 
     wins = [{"period_name": "last_week"}, {"period_name": "last_30d"}]
-    for r in anomalies(period_name="this_year", top=6, site=site, reliable_only=True).facts["rows"]:
+    for r in rows_for(6, period_name="this_year"):
         peak = _q(f"""SELECT date FROM energy_daily WHERE building_id = '{r["building_id"]}' AND meter = '{r["meter_key"]}'
 ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
         mw = _month_win(peak)
@@ -808,11 +893,11 @@ ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
         if picked:
             win = w_
             break
-    a = anomalies(top=6, site=site, reliable_only=True, **win)
-    c = campus(site=site, **win)
+    a = anomalies(top=6, site=site, reliable_only=True, meter=meters[0], **win)
+    c = campus(site=site, meters=meters, **win)
     rows = [r for r, _ in picked]
     a.facts["rows"] = rows
-    a = anomalies(period_name="last_week", top=3, site=site, reliable_only=True) if not rows else _rewidget(a, rows)
+    a = anomalies(period_name="last_week", top=3, site=site, reliable_only=True, meter=meters[0]) if not rows else _rewidget(a, rows)
     details = [{"building": r["building"], "meter": r["meter"], "excess_pct": ex.facts.get("excess_pct"),
                 "vs_prev4w_pct": max(v for v in (ex.facts.get("day_change_pct"), ex.facts.get("night_change_pct")) if v is not None),
                 "anomaly_ranges": ex.facts.get("anomaly_ranges"),
@@ -824,11 +909,13 @@ ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
                                                              else f"{int(win['start'][5:7])}월")
     for x in w:  # 화면이 후보를 누르면 그대로 물을 질문(기간 포함) — 화면마다 질문을 만들다 기간을 빠뜨리지 않게
         if x.get("y") == "excess_kwh":
-            x["data"] = [{**d, "q": f"{d['label']}{' ' + hint if hint else ''} 왜 많이 썼어?"} for d in x["data"]]
+            # 가스 등 기준 미터가 아닌 행은 '건물·가스' → '건물 가스 …' (질문 해석이 미터를 알아듣게)
+            x["data"] = [{**d, "q": f"{d['label'].replace('·', ' ')}{' ' + hint if hint else ''} 왜 많이 썼어?"} for d in x["data"]]
         elif x.get("type") == "campus_map":  # 지도에서 주의로 칠한 건물을 누르면 칠한 기간으로 조사(기간이 없으면 지난주로 조사됨)
             x["data"] = [{**d, "q": f"{d['name']}{' ' + hint if hint else ''} 왜 많이 썼어?"} if d.get("level") in ("warn", "alert") else d
                          for d in x["data"]]
     return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "count": len(details), "top3": details,
+                       "meters": [_mk(x) for x in meters], **({"caveat_meter": meter_caveat(meters)} if meter_caveat(meters) else {}),
                        "rule": f"예상 대비 5% 이상 + 직전 4주 대비 {_sudden_pct():g}% 이상 급증", "campus_counts": c.facts["counts"]},
                       w, a.sql + c.sql)
 
