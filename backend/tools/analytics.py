@@ -484,9 +484,10 @@ def explain(building_ids=None, meter=None, start=None, end=None, period_name=Non
 FROM energy_daily WHERE building_id = '{bid}' AND date BETWEEN DATE '{s}' AND DATE '{e}' GROUP BY meter"""
     m = _q(sql_m)
     sqls.append(sql_m)
-    if meter not in _meters():  # 미터 지정 없으면 가장 많이 초과한 미터
+    if meter not in _meters():  # 미터 지정 없으면 기준 미터(브리핑·목록·지도와 같은 미터), 그 미터가 없을 때만 가장 많이 초과한 미터
         m["excess_pct"] = (m.actual - m.expected) / m.expected.replace(0, np.nan) * 100
-        meter = m.sort_values("excess_pct", ascending=False).meter.iloc[0] if len(m) else "electricity"
+        pm = _primary()
+        meter = pm if pm in set(m.meter) else (m.sort_values("excess_pct", ascending=False).meter.iloc[0] if len(m) else "electricity")
     by_meter = [{"meter": _mk(r.meter), "actual": _r(r.actual, 0), "expected": _r(r.expected, 0),
                  "excess_pct": _pct(r.actual, r.expected), "max_z": _r(r.max_z)} for _, r in m.iterrows()]
     # (b) 일별
