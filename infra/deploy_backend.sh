@@ -38,7 +38,9 @@ done
 # 위에서 넣은 것과 같은 data/*.parquet 로 계산한다 (06_data_tables.sh 로 같은 data/athena 를 올린 뒤 배포)
 if [ "${SKIP_PRECOMPUTE:-}" != "1" ]; then
   echo "첫 화면 응답 미리 계산 중..."
-  "${PYTHON:-python3}" "$ROOT_DIR/infra/precompute.py" "$BUILD/backend/meta/precomputed"
+  # 미리 계산은 pandas·numpy가 있는 프로젝트 가상환경으로 (시스템 python3엔 없음)
+  PYTHON="${PYTHON:-$( [ -x "$ROOT_DIR/.venv/bin/python" ] && echo "$ROOT_DIR/.venv/bin/python" || echo python3)}"
+  "$PYTHON" "$ROOT_DIR/infra/precompute.py" "$BUILD/backend/meta/precomputed"
 fi
 
 if [ -d "$ROOT_DIR/prompts" ]; then
