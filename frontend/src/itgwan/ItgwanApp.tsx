@@ -110,7 +110,7 @@ export default function ItgwanApp() {
   const goLeadRef = useRef<((a: UiAnomaly) => void) | null>(null);
 
   // ---- 첫 화면 서사: 캠퍼스(0) → IT관 하강(0.35) → 3/4 외관(0.7) → 대시보드(1). 페이지 스크롤 없음: IT관을 누르면 진행도가 시간에 따라 움직여 카메라를 이끈다 ----
-  const [campus, setCampus] = useState<CampusFile | null>(null);
+  const [campus] = useState<CampusFile | null>(null); // /itgwan에는 캠퍼스 지도 없음(첫 화면 /에서)
   const [campusRetry, setCampusRetry] = useState(0);
   const [campusMetaState, setCampusMetaState] = useState<'loading' | 'ready' | 'failed'>('loading');
   // 캠퍼스 첫 화면 그래프: 캠퍼스 월별 전기(/meta campus_monthly) + 기준일 브리핑 1순위(/briefing, 배포 때 미리 계산됨)
@@ -122,7 +122,7 @@ export default function ItgwanApp() {
   // 캠퍼스 이상 강조 = 브리핑 campus_map의 '주의'(level warn) 건물. 태그가 아니라 건물 자체를 칠한다(Campus.tsx)
   const [campusAlerts, setCampusAlerts] = useState<Map<string, string>>(new Map());
   const campusStatus: CampusStatus = useMemo(() => ({ data: campusData, alerts: campusAlerts }), [campusData, campusAlerts]);
-  const scroll = useRef(0);
+  const scroll = useRef(1); // /itgwan = IT관 3D만(캠퍼스 지도는 첫 화면 /에 있음) → 처음부터 IT관 단계
   const rootRef = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
   const bottomRef = useRef<HTMLElement>(null);
@@ -147,8 +147,7 @@ export default function ItgwanApp() {
   const rose = useRef<HTMLDivElement>(null); // 방위계(카메라 방위와 연동, 화면 표시 전용)
   useEffect(() => {
     setCampusMetaState('loading'); setCampusMapFailed(false);
-    fetch(`${BASE_PATH}/itgwan/campus.json`).then((r) => { if (!r.ok) throw new Error('campus'); return r.json(); })
-      .then(setCampus).catch(() => setCampusMapFailed(true));
+    // 캠퍼스 지도(campus.json)는 첫 화면(/)의 지도 창이 그린다. 여기서는 IT관만
     apiGet<{ buildings?: { building_code?: string; building_id?: string; name?: string }[]; campus_monthly?: { month: string; kwh: number }[] }>('/meta').then((m) => {
       setCampusMonthly(m.campus_monthly ?? []);
       const bs = m.buildings || [];
@@ -210,12 +209,6 @@ export default function ItgwanApp() {
     return () => { removeEventListener('resize', on); if (anim.current != null) cancelAnimationFrame(anim.current); };
   }, [file, usage, applyProgress]);
   const skip = () => animateTo(1);
-  const backToCampus = () => {
-    stopDirect(); setPlaying(false); setAnswer(null); pendingLead.current = null;
-    const url = new URL(location.href); url.searchParams.delete('room'); url.hash = '';
-    history.replaceState(null, '', `${url.pathname}${url.search}`);
-    animateTo(0);
-  };
   // 캠퍼스로 돌아가면 IT관은 외관 첫 구도로 되돌려 둔다(다시 내려왔을 때 이어지게)
   useEffect(() => {
     if (free) {
@@ -631,7 +624,7 @@ export default function ItgwanApp() {
           {weekBusy && <small role="status">선택한 주를 불러오는 중…</small>}
         </div>
         <div className="itg-top-r">
-          <button className="itg-link itg-back" onClick={backToCampus}>← 캠퍼스 지도</button>
+          <a className="itg-link itg-back" href={`${BASE_PATH}/`}>← 캠퍼스 지도</a>
           <span className="itg-badge" title={usage.label}>{online ? (usage.label ? shortLabel(usage.label) : '가상 데이터 · 팀 생성') : '오프라인 가상'}</span>
           <ThemeToggle className="itg-link" />
           <a className="itg-link" href={`${BASE_PATH}/dashboard/`}>대시보드 →</a>

@@ -147,12 +147,36 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       e.className = `cmp-badge${b.code === '102' ? ' me' : ''}`; // 주의 건물은 태그가 아니라 건물 색으로 표시
       e.style.setProperty('--zone', MAP.zone[z] ?? PM.ink); // 구역 색은 배지 왼쪽 띠로만
       e.textContent = b.code!;
+      e.setAttribute('aria-label', `${b.code} ${b.name || ''}`.trim());
+      // 번호에 마우스를 올리면 건물 이름(예: 102 → IT관), 누르면 건물 클릭과 같다(지도 창에서만 배지가 마우스를 받음 — CSS)
+      e.addEventListener('mouseenter', () => badgeTip(b, e));
+      e.addEventListener('mouseleave', () => untipRef.current());
+      e.addEventListener('click', (ev) => { ev.stopPropagation(); onPickRef.current(b); });
       box.appendChild(e);
       return e;
     });
     root.appendChild(box);
     return () => { box.remove(); };
-  }, [badges, overlay, status]);
+  }, [badges, overlay, status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const onPickRef = useRef(onPick);
+  onPickRef.current = onPick;
+  const untipRef = useRef<() => void>(() => {});
+  /** 배지 위 툴팁: 번호 + 건물 이름 + 상태 */
+  const badgeTip = (b: CampusBuilding, badge: HTMLElement) => {
+    const root = overlay.current;
+    const el = root?.querySelector<HTMLElement>('.cmp-tip');
+    if (!root || !el) return;
+    const note = b.code && status.alerts.get(b.code);
+    el.innerHTML = '';
+    const head = document.createElement('b');
+    head.textContent = `${b.code ? b.code + ' ' : ''}${b.name || '이름 없는 건물'}`;
+    const sub = document.createElement('span');
+    sub.textContent = (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 원인 분석' : '사용량 데이터 없음');
+    el.append(head, sub);
+    const r = badge.getBoundingClientRect(), o = root.getBoundingClientRect();
+    el.style.display = 'block';
+    el.style.transform = `translate(${(r.right - o.left + 8).toFixed(0)}px, ${(r.top - o.top - 4).toFixed(0)}px)`;
+  };
 
   const { camera, size } = useThree();
   const grp = useRef<THREE.Group>(null);
@@ -210,6 +234,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     document.body.style.cursor = b.code === '102' || (b.code && status.data.has(b.code)) ? 'pointer' : 'default';
     (el as HTMLElement & { _b?: CampusBuilding })._b = b;
   };
+  untipRef.current = () => untip();
   const untip = () => {
     const el = overlay.current?.querySelector<HTMLElement>('.cmp-tip');
     if (el) el.style.display = 'none';
