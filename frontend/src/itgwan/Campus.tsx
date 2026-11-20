@@ -6,7 +6,7 @@ import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
 import { useEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
-import { C, MAP, SCENE, type Mode } from './tokens';
+import { C, MAP, SCENE, WORLD, type Mode } from './tokens';
 
 type Kind = 'alert' | 'data' | 'plain';
 
@@ -32,14 +32,21 @@ export function campusFrame(c: CampusFile) {
   return { center: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()) };
 }
 
-export default function Campus({ campus, status, visible, overlay, onPick, mode = 'dark', withSelf = false, colorOf }: {
+export default function Campus({ campus, status, visible, overlay, onPick, mode = 'dark', withSelf = false, colorOf, floorsOf }: {
   campus: CampusFile; status: CampusStatus; visible: React.MutableRefObject<number>; // 0~1 불투명도
   overlay: React.RefObject<HTMLDivElement | null>; onPick: (b: CampusBuilding) => void; mode?: Mode;
   /** true면 IT관(102)도 다른 건물처럼 윤곽으로 그린다(IT관 3D 모델이 없는 단독 지도) */
   withSelf?: boolean;
   /** 건물별 색(초록→노랑→빨강 등). 주면 그 색을 건물 자체에 칠한다. null이면 기본 색 */
   colorOf?: (b: CampusBuilding) => string | null;
+  /** 건물별 지상 층수(부산대 데이터). 주면 IT관 모델과 같은 층 높이(WORLD.floorH)로 쌓고, 모르는 건물은 4층 */
+  floorsOf?: (b: CampusBuilding) => number | null;
 }) {
+  const hOf = (b: CampusBuilding) => {
+    if (!floorsOf) return heightOf(b);
+    const n = floorsOf(b) ?? b.levels ?? 4;
+    return Math.max(1, n) * WORLD.floorH;
+  };
   const PM = SCENE[mode].map;
   const others = useMemo(() => campus.buildings.filter((b) => (withSelf || b.code !== '102') && b.poly.length >= 4), [campus, withSelf]);
   // 건물: 세 묶음(일반·데이터 있음·이상)으로 병합. 삼각형 → 건물 찾기는 꼭짓점 오프셋 표로
@@ -57,7 +64,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       let n = 0;
       for (const b of list) {
         const shape = new THREE.Shape(b.poly.map(([x, y]) => toLocal(x, y)));
-        const g = new THREE.ExtrudeGeometry(shape, { depth: heightOf(b), bevelEnabled: false });
+        const g = new THREE.ExtrudeGeometry(shape, { depth: hOf(b), bevelEnabled: false });
         g.rotateX(-Math.PI / 2);
         const ng = g.index ? g.toNonIndexed() : g;
         n += ng.attributes.position.count;
@@ -87,7 +94,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       out.push({ geo, owners, color, edges: new THREE.EdgesGeometry(geo, 25) });
     }
     return out;
-  }, [others, status, colorOf, PM]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [others, status, colorOf, floorsOf, PM]); // eslint-disable-line react-hooks/exhaustive-deps
   // 도로: 폴리라인 → 평평한 띠(삼각형 2개씩) 하나의 지오메트리
   const ribbons = (list: { w: number; pts: number[][] }[], extra: number) => {
     const pos: number[] = [];
@@ -129,12 +136,12 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     const list = campus.buildings.filter((b) => b.code).map((b) => {
       const cx = b.poly.reduce((s, p) => s + p[0], 0) / b.poly.length;
       const cy = b.poly.reduce((s, p) => s + p[1], 0) / b.poly.length;
-      const top = b.code === '102' ? 7.2 : heightOf(b) + 0.4;
+      const top = b.code === '102' ? 7.2 : hOf(b) + 0.4;
       const pr = b.code === '102' ? 0 : status.alerts.has(b.code!) ? 1 : status.data.has(b.code!) ? 2 : 3;
       return { b, pos: b.code === '102' ? new THREE.Vector3(0, top, 0) : campusToWorld(cx, cy, top), pr };
     });
     return list.sort((a, b) => a.pr - b.pr);
-  }, [campus, status]);
+  }, [campus, status, floorsOf]); // eslint-disable-line react-hooks/exhaustive-deps
   const els = useRef<(HTMLElement | null)[]>([]);
   useEffect(() => {
     const root = overlay.current;
@@ -171,7 +178,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     const head = document.createElement('b');
     head.textContent = `${b.code ? b.code + ' ' : ''}${b.name || '이름 없는 건물'}`;
     const sub = document.createElement('span');
-    sub.textContent = (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 원인 분석' : '사용량 데이터 없음');
+    sub.textContent = (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 확대 + 원인 분석' : '사용량 데이터 없음');
     el.append(head, sub);
     const r = badge.getBoundingClientRect(), o = root.getBoundingClientRect();
     el.style.display = 'block';
@@ -226,8 +233,9 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     head.textContent = `${b.code ? b.code + ' ' : ''}${b.name || '이름 없는 건물'}`;
     el.appendChild(head);
     const sub = document.createElement('span');
-    sub.textContent = b.code === '102' && !withSelf ? '클릭하면 IT관으로 줌인'
-      : (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 대시보드에서 원인 조사' : '사용량 데이터 없음');
+    // colorOf가 있으면 첫 화면 지도 창(클릭 = 확대 + 오른쪽 분석)
+    sub.textContent = b.code === '102' && !colorOf ? '클릭하면 IT관으로 줌인'
+      : (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? (colorOf ? '클릭하면 확대 + 원인 분석' : '클릭하면 대시보드에서 원인 조사') : '사용량 데이터 없음');
     el.appendChild(sub);
     el.style.display = 'block';
     el.style.transform = `translate(${e.nativeEvent.offsetX + 14}px, ${e.nativeEvent.offsetY + 14}px)`;
@@ -255,7 +263,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       ))}
       {groups.map((g, i) => <lineSegments key={`e${i}`} geometry={g.edges} material={mats.e[i]} raycast={() => null} />)}
       {/* IT관(102) 강조 펄스 */}
-      <mesh ref={ring} visible={!withSelf} rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} material={mats.ring}>
+      <mesh ref={ring} visible={!withSelf && !colorOf} rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} material={mats.ring}>
         <ringGeometry args={[6.2, 6.6, 64]} />
       </mesh>
     </group>
