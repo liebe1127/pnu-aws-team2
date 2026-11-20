@@ -45,7 +45,7 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
         site = A.site_of(query.get("site"))
         b = A.buildings()
         b = b[b.site == site]
-        return 200, {"today": config.TODAY, "site": site, "default_site": A.default_site(),
+        return 200, {"name": config.DATASET_NAME, "today": config.TODAY, "site": site, "default_site": A.default_site(),
                      "sites": [{"site": k, "buildings": int(v)} for k, v in A.buildings().site.value_counts().sort_index().items()], "period": config.META["period"],
                      "meters": config.META["meters"],
                      "data_quality": config.META["data_quality"],

@@ -10,8 +10,8 @@ CREATE EXTERNAL TABLE IF NOT EXISTS buildings (
   heat_sens        double,
   cluster_id       bigint,
   cluster          string,
-  elec_kwh_2017    double,
-  kwh_per_sqm_2017 double,
+  elec_kwh_year    double,
+  kwh_per_sqm_year double,
   base_load_kw     double,
   x_pct            double,
   y_pct            double

@@ -262,7 +262,7 @@ export default function Home() {
         <div className="brand">캠퍼스 에너지</div>
         {meta && (
           <label className="site-pick">
-            <span>BDG2 ·</span>
+            <span>{meta?.name || "데이터"} ·</span>
             <select value={site} onChange={(e) => setSite(e.target.value)} aria-label="캠퍼스(site) 선택" disabled={!!busy}>
               {(sites.length ? sites : [{ site: meta.site, buildings: meta.buildings.length }]).map((s) => (
                 <option key={s.site} value={s.site}>
@@ -350,7 +350,7 @@ export default function Home() {
               <header className="hero-head row">
                 <h1>{brief && candidates.length === 0 ? '지난주 이상 없음' : `오늘 볼 이상 ${candidates.length || ''}건`}</h1>
                 <span className="muted">
-                  BDG2 · {site} · 기준일 {meta?.today.replace(/-/g, '.')}
+                  {meta?.name || "데이터"} · {site} · 기준일 {meta?.today.replace(/-/g, '.')}
                   {period && <> <span className="sep">|</span> 분석 기간 {period}</>}
                 </span>
               </header>
