@@ -183,7 +183,7 @@ export default function Exterior(p: ExteriorProps) {
   useEffect(() => {
     const m = inst.current;
     if (!m) return;
-    // 열화상 창: 어두운 남색 바탕 + 그 시각 방 사용량을 열화상 색으로(가산 혼합이라 많이 쓸수록 밝게)
+    // 창: 어두운 바탕 + 그 시각 방 사용량 색(초록→노랑→빨강, 가산 혼합이라 많이 쓸수록 밝게)
     base.current = wins.map((w) => {
       const c = new THREE.Color('#020a16');
       if (w.room && !w.dark) {
@@ -191,7 +191,7 @@ export default function Exterior(p: ExteriorProps) {
         const t = Math.min(1, kw / p.norm);
         if (t > 0.02) c.add(new THREE.Color(heatColor(t)).multiplyScalar(0.18 + 0.8 * t));
       } else if (w.room) {
-        c.add(new THREE.Color('#0060ff').multiplyScalar(0.12)); // 설비실
+        c.add(new THREE.Color('#94A3B8').multiplyScalar(0.08)); // 설비실(계량 없음 = 중립 회색, 데이터 색 아님)
       } else {
         c.add(new THREE.Color('#00f5ff').multiplyScalar(0.05)); // 코어
       }

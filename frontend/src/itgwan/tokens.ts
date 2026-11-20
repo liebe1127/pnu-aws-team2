@@ -6,7 +6,9 @@
 //  - Pascal Editor(editor.pascal.app): 랜딩만 캡처됨(편집기 화면 미확인) → 층(level) 단위 구조만 참고
 // 시그니처 요소: 층 분해(exploded) + 이상 방 맥동 발광(Bloom). 나머지는 절제.
 
-// HUD 테마(2026-11-20 방향 변경): 열화상·LiDAR 계측 화면. 검정 바탕 + 시안 선 + 주황 조준선, 이상 = 마젠타→흰 발광
+// HUD 테마(2026-11-20 방향 변경): 검정 바탕 + 시안 = HUD 틀(제목·테두리·핵심 수치)만, 주황 = 조준선·IT관 강조.
+// 데이터 색(2026-11-20 사용자 지정): 사용량 = 초록→노랑→빨강(HEAT), 이상 후보 = 별도 빨강(C.alert) + ◆ 기호 + 맥동.
+// 색만으로 구분하지 않는다(적록 색각): 이상은 항상 ◆·맥동이 함께, 선택은 흰 외곽선.
 export const C = {
   stage: '#000000',
   panel: 'rgba(0, 0, 0, 0.85)',
@@ -20,12 +22,16 @@ export const C = {
   grid: '#0a192f',
   accent: '#00f5ff', // 선택
   mark: '#ff7300', // 조준선·IT관 강조(주황)
-  alert: '#ff007f', // 이상(마젠타 → 흰 발광)
+  alert: '#ff2e63', // 이상 후보(사용량 빨강 #E03A22보다 차갑고 밝은 빨강 + ◆·맥동으로 구분)
+  alertText: '#ffb3c4',
   garden: '#06281f',
 } as const;
 
-// 열화상 순차(낮음→높음): 파랑 → 시안 → 주황. 이상은 별도(마젠타→흰).
-export const HEAT = ['#0000ff', '#0060ff', '#00ffcc', '#ffaa00'] as const;
+// 사용량 순차(낮음→높음): 초록 → 연두 → 노랑 → 주황 → 빨강 (0·25·50·75·100%)
+export const HEAT = ['#7CF24E', '#A8F04C', '#F7EF4A', '#EC8A30', '#E03A22'] as const;
+// 거의 안 쓰는 방(상한의 10% 미만)은 어둡게(초록 25% 밝기에서 시작) → '안 씀'과 '정상 사용'을 구분
+const LOW_T = 0.1;
+const LOW_DIM = 0.25;
 
 export const FONT = {
   family: 'ui-monospace, "JetBrains Mono", "D2Coding", "Noto Sans KR", monospace',
@@ -40,14 +46,21 @@ export const RADIUS = 6;
 export const WORLD = { scale: 0.1, floorH: 0.62, slab: 0.04, explode: 2.3 } as const;
 
 export function heatColor(t: number): string {
-  const x = Math.max(0, Math.min(1, t)) * (HEAT.length - 1);
+  const tt = Math.max(0, Math.min(1, t));
+  // 색 곡선(감마 1.7): 빨강을 상위 구간에만 남긴다. 강의실이 붐비는 오후에 화면 전체가 '경보색'이 되지 않게.
+  // 범례 막대도 같은 함수로 그리므로 값↔색 대응은 그대로다.
+  const x = Math.pow(tt, 1.7) * (HEAT.length - 1);
   const i = Math.min(HEAT.length - 2, Math.floor(x));
   const f = x - i;
   const a = hex(HEAT[i]);
   const b = hex(HEAT[i + 1]);
-  const m = a.map((v, k) => Math.round(v + (b[k] - v) * f));
+  const dim = tt < LOW_T ? LOW_DIM + (1 - LOW_DIM) * (tt / LOW_T) : 1;
+  const m = a.map((v, k) => Math.round((v + (b[k] - v) * f) * dim));
   return `rgb(${m[0]},${m[1]},${m[2]})`;
 }
+/** 범례 막대용 CSS 그라데이션(어두운 저사용 구간 포함) */
+export const heatGradient = () =>
+  `linear-gradient(90deg, ${[0, 0.05, 0.1, 0.25, 0.5, 0.75, 1].map((t) => `${heatColor(t)} ${t * 100}%`).join(', ')})`;
 function hex(h: string): number[] {
   const n = parseInt(h.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];

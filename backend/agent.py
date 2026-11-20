@@ -256,8 +256,10 @@ def run_tools(state: State) -> State:
             _t(state, "tool", c["tool"], args, f"오류: {e}"[:200], t0)
             results.append({"tool": c["tool"], "facts": {"error": str(e)[:200]}})
             continue
-        for sql in r.sql:
-            _t(state, "tool", c["tool"], sql, f"facts {len(json.dumps(r.facts, ensure_ascii=False, default=str))}자, 위젯 {len(r.widgets)}개", t0)
+        n = len(r.sql)
+        for k, sql in enumerate(r.sql, 1):  # 도구 하나가 SQL 여러 개를 쓰면 'SQL k/n'으로 구분(같은 요약 반복 방지)
+            summ = f"결과 {len(json.dumps(r.facts, ensure_ascii=False, default=str))}자, 위젯 {len(r.widgets)}개" if k == n else "중간 조회"
+            _t(state, "tool", c["tool"], sql, f"SQL {k}/{n} · {summ}" if n > 1 else summ, t0)
             t0 = time.time()
         results.append({"tool": c["tool"], "facts": r.facts})
         widgets.extend(r.widgets)

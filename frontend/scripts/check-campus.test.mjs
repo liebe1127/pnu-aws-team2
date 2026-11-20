@@ -40,7 +40,7 @@ test('높이 = 지상 층수 × 층 높이, 층수 정보가 없으면 기본 4�
 test('상태 색: 정상 = 회색, 주의 = 노랑', () => {
   assert.equal(colorOf('normal'), LEVEL_COLOR.normal);
   assert.equal(colorOf('warn'), LEVEL_COLOR.warn);
-  assert.equal(colorOf(undefined), LEVEL_COLOR.normal);
+  assert.equal(colorOf(undefined), LEVEL_COLOR.unknown); // 값 없음 = 미조회(정상으로 세지 않음)
   assert.equal(levelOf('alert'), 'warn');
   assert.notEqual(LEVEL_COLOR.normal, LEVEL_COLOR.warn);
 });

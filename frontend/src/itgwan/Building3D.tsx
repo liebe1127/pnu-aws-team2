@@ -142,7 +142,7 @@ function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: b
       // 사용량 색이 곧 자체 발광(조명은 거의 없음). 이상 = 마젠타 맥동(흰색으로 날리지 않게 약하게).
       // 선택은 발광이 아니라 흰 외곽선(Edges)으로만 표시 → 고른 방의 사용량 색이 그대로 보인다
       if (alert && !dim) {
-        const p = 0.5 + 0.5 * Math.sin(clock.elapsedTime * 3.2);
+        const p = REDUCED_MOTION ? 0.5 : 0.5 + 0.5 * Math.sin(clock.elapsedTime * 3.2);
         mat.current.color.set(C.alert);
         mat.current.emissive.set(C.alert).lerp(WHITE, sel ? 0 : 0.2 * p);
         mat.current.emissiveIntensity = sel ? 0.9 : 0.9 + 1.1 * p;
@@ -166,15 +166,18 @@ function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: b
       onPointerOut={() => { document.body.style.cursor = ''; }}
     >
       <boxGeometry args={[1, 1, 1]} />
-      <meshStandardMaterial ref={mat} color={color} transparent opacity={dim ? 0.1 : room.type === '복도' || room.type === '외부' ? 0.5 : 0.82} roughness={0.4} metalness={0.1}
-        toneMapped={!alert} />
-      {alert && !dim && <Sparks />}
+      <meshStandardMaterial ref={mat} color={color} transparent
+        opacity={dim ? 0.1 : props.selectedRoom && !sel && !alert ? 0.18 : room.type === '복도' || room.type === '외부' ? 0.5 : 0.82}
+        roughness={0.4} metalness={0.1} toneMapped={!alert} />
+      {alert && !dim && !REDUCED_MOTION && <Sparks />}
       {sel && <Edges scale={1.04} lineWidth={2} color="#ffffff" toneMapped={false} />}
     </mesh>
   );
 }
 
 const WHITE = new THREE.Color('#ffffff');
+// 모션 줄이기 설정이면 이상 방 맥동·파티클을 끈다(색으로만 표시)
+const REDUCED_MOTION = typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 /** 이상 방 주변 미세 파티클(방 상자 좌표계 안, 적은 수) */
 function Sparks() {
   const pts = useRef<THREE.Points>(null);
@@ -372,9 +375,9 @@ function Scene(props: SceneProps) {
       <ambientLight intensity={0.08} />
       <directionalLight position={[6, 14, 8]} intensity={0.1} />
       {/* 열화상 무드: 마젠타·주황 점광원 몇 개 */}
-      <pointLight position={[-6, 3, -5]} color="#ff007f" intensity={6} distance={18} decay={2} />
+      <pointLight position={[-6, 3, -5]} color="#ff7300" intensity={6} distance={18} decay={2} />
       <pointLight position={[7, 5, 4]} color="#ff7300" intensity={6} distance={18} decay={2} />
-      <pointLight position={[0, 9, -8]} color="#ff007f" intensity={3} distance={16} decay={2} />
+      <pointLight position={[0, 9, -8]} color="#ff7300" intensity={3} distance={16} decay={2} />
       <group>
         {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={fade} />)}
       </group>
