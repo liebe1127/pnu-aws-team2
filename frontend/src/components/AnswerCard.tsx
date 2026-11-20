@@ -1,6 +1,7 @@
 'use client';
 
 import { useState } from 'react';
+import { T, getProfile, intentLabels } from '@/lib/terms';
 import type { AskResponse, WidgetSpec } from '@/lib/types';
 import Widget, { BarWidget, deltaTone, fmt, LineWidget } from './Widget';
 import { Judgment, TraceTimeline } from './EvidencePanel';
@@ -13,11 +14,7 @@ export interface Entry {
   res: AskResponse;
 }
 
-const INTENT_LABEL: Record<string, string> = {
-  briefing: '자동 브리핑', ranking: '순위', trend: '추이', compare_period: '기간 비교', anomalies: '이상 징후', explain: '원인 분석',
-  similar: '유사 건물', clusters: '패턴 분류', saving: '절감', campus: '캠퍼스 상태', overview: '데이터 현황',
-  room: 'IT관 호실', twin_overview: 'IT관 이상', room_ranking: 'IT관 호실 순위', sql: '자유 조회', chat: '안내',
-};
+// 의도 이름표는 현장 용어로(부산대는 기존 문구 그대로) — lib/terms.ts intentLabels()
 
 /** 답변의 "(기준: …)" 꼬리를 떼어 출처 줄로 */
 export function splitBasis(answer: string): { body: string; basis: string | null } {
@@ -63,7 +60,7 @@ function siteMemo(o: { title: string; period: string; actual?: Record<string, un
     ex !== null && `기간 전체 차이(실제−예상): ${ex > 0 ? '+' : ''}${n(ex)} kWh${o.delta !== null ? ` (${o.delta > 0 ? '+' : ''}${o.delta.toFixed(1)}%)` : ''}`,
     head && `요약: ${head}`,
     ...observed.map((x) => `관측: ${x}`),
-    ...(checks.length ? checks : ['설비·운영 기록']).map((x) => `확인할 것: ${x}`),
+    ...(checks.length ? checks : getProfile().id === 'pnu' ? ['설비·운영 기록'] : getProfile().checks).map((x) => `확인할 것: ${x}`),
     '※ 가상 데이터 기반 사후 분석. 원인은 후보이며 현장 확인 필요',
   ].filter(Boolean).join('\n');
 }
@@ -218,10 +215,10 @@ function Investigation({ entry, onAsk, onSave, saved, basisLabel = '학사일정
         </div>
       )}
       <div className="next-row">
-        <p className="next"><b>다음 확인</b> {sp.checks.length ? sp.checks[0] : '해당 기간 설비·운영 기록 (원인은 후보)'}</p>
+        <p className="next"><b>다음 확인</b> {sp.checks.length ? sp.checks[0] : getProfile().id === 'pnu' ? '해당 기간 설비·운영 기록 (원인은 후보)' : `${getProfile().checks[0] ?? '해당 기간 설비·운영 기록'} (원인은 후보)`}</p>
         <div className="actions">
           <button className="btn small" onClick={copyMemo}>{copied ?? '현장 확인 메모'}</button>
-          <button className="btn outline small" disabled={busy} onClick={(e) => { e.stopPropagation(); onAsk(`${title}${pw && /월$/.test(pw) ? ` ${pw}` : ''} 비슷한 건물이랑 비교해 줘`); }}>유사 건물 비교</button>
+          <button className="btn outline small" disabled={busy} onClick={(e) => { e.stopPropagation(); onAsk(`${title}${pw && /월$/.test(pw) ? ` ${pw}` : ''} 비슷한 ${T().unit}이랑 비교해 줘`); }}>유사 {T().unit} 비교</button>
           <SaveBtn entry={entry} name={`${title}${pw ? ` ${pw}` : ''}`} onSave={onSave} saved={saved} />
         </div>
       </div>
@@ -252,7 +249,7 @@ export default function AnswerCard(props: CardProps) {
   return (
     <article className={`card hud-card ${focus ? 'focus' : ''} ${selected ? 'is-selected' : ''}`} onClick={onSelect}>
       <header className="headline">
-        <p className="eyebrow">{(res.intent && INTENT_LABEL[res.intent]) || '답변'} · {entry.question}</p>
+        <p className="eyebrow">{(res.intent && intentLabels()[res.intent]) || '답변'} · {entry.question}</p>
         <h2>{head || entry.question}</h2>
       </header>
       {lead && (

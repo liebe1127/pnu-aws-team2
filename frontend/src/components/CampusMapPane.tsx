@@ -8,8 +8,9 @@ import * as THREE from 'three';
 import Campus, { campusFrame, campusToWorld, type CampusBuilding, type CampusFile, type CampusStatus } from '@/itgwan/Campus';
 import { useScene } from '@/itgwan/sceneTheme';
 import { HEAT_GRADIENT, PCT_RANGE, pctColor } from '@/lib/campus-status';
+import { siteAsset } from '@/lib/dataset';
+import { useProfile } from '@/lib/terms';
 
-const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export interface MapRow { building_code?: unknown; name?: unknown; value?: unknown; level?: unknown }
 
@@ -39,6 +40,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
   rows: MapRow[]; dataCodes: Set<string>; selected: string | null; onPick: (name: string, code: string) => void;
 }) {
   const pal = useScene();
+  const TM = useProfile().terms;
   const [campus, setCampus] = useState<CampusFile | null>(null);
   const [failed, setFailed] = useState(false);
   const [full, setFull] = useState(false); // 브라우저 전체 화면 또는(막힌 환경) 창을 화면 가득
@@ -48,7 +50,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
   const ctl = useRef<CameraControls | null>(null);
 
   useEffect(() => {
-    fetch(`${BASE_PATH}/itgwan/campus.json`).then((r) => { if (!r.ok) throw new Error('campus'); return r.json(); })
+    // 데이터셋별 지도: pnu = /itgwan/campus.json, 다른 현장 = /sites/<id>/campus.json (없으면 '동 목록' 격자로)
+    fetch(siteAsset('campus.json')).then((r) => { if (!r.ok) throw new Error('campus'); return r.json(); })
       .then(setCampus).catch(() => setFailed(true));
   }, []);
   useEffect(() => {
@@ -105,10 +108,10 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
   };
 
   return (
-    <section className={`campus-pane${full ? ' full' : ''}`} ref={wrap} aria-label="캠퍼스 3D 지도">
+    <section className={`campus-pane${full ? ' full' : ''}`} ref={wrap} aria-label={`${TM.site} 3D 지도`}>
       <div className="campus-pane-head">
-        <b>캠퍼스 지도</b>
-        <span>건물 색 = 예상 대비 사용량 · 클릭하면 오른쪽에 분석{selected ? ` · 선택: ${selected}` : ''}</span>
+        <b>{TM.site} {campus || !failed ? '지도' : `${TM.unit} 목록`}</b>
+        <span>{TM.unit} 색 = 예상 대비 사용량 · 클릭하면 오른쪽에 분석{selected ? ` · 선택: ${selected}` : ''}</span>
       </div>
       {campus ? (
         <Canvas className="campus-canvas" camera={{ fov: 40, near: 0.5, far: 4000, position: [0, 200, 80] }} dpr={[1, 2]}>
@@ -116,8 +119,24 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
           <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf colorOf={colorOf} />
           <Rig campus={campus} api={ctl} />
         </Canvas>
+      ) : failed && rows.length ? (
+        // 지도 파일이 없는 현장: 동(건물) 목록을 HUD 격자로 — 색 = 예상 대비 %, 누르면 분석
+        <div className="campus-grid" role="list">
+          {rows.map((r) => {
+            const code = String(r.building_code ?? '');
+            const pct = typeof r.value === 'number' ? (r.value as number) : null;
+            return (
+              <button key={code || String(r.name)} role="listitem" className={`campus-tile${selected === r.name ? ' on' : ''}`}
+                style={{ borderColor: pct == null ? undefined : pctColor(pct) }} onClick={() => onPick(String(r.name), code)}>
+                <i style={{ background: pct == null ? undefined : pctColor(pct) }} />
+                <b>{String(r.name)}</b>
+                <small className="num">{pct == null ? '데이터 없음' : `${pct > 0 ? '+' : ''}${pct.toFixed(1)}%`}</small>
+              </button>
+            );
+          })}
+        </div>
       ) : (
-        <div className="campus-pane-msg" role="status">{failed ? '캠퍼스 지도를 불러오지 못했습니다.' : '캠퍼스 지도를 불러오는 중…'}</div>
+        <div className="campus-pane-msg" role="status">{failed ? `${TM.site} 지도를 불러오지 못했습니다.` : `${TM.site} 지도를 불러오는 중…`}</div>
       )}
       <div className="cmp-overlay" ref={overlay}><div className="cmp-tip" /></div>
       <div className="campus-legend" aria-label="색 기준: 예상 대비 사용량">
