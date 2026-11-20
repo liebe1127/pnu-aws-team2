@@ -260,6 +260,7 @@ export default function Home() {
     <div className="app">
       <header className="topbar">
         <div className="brand">캠퍼스 에너지</div>
+        <a className="brand-link" href="itgwan/" style={{ marginLeft: 12, fontSize: 13, color: "#007F7B", textDecoration: "none" }}>IT관 3D →</a>
         {meta && (
           <label className="site-pick">
             <span>{meta?.name || "데이터"} ·</span>
