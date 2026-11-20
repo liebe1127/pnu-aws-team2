@@ -1,0 +1,28 @@
+# infra (B 전용)
+
+AWS 리소스 생성·배포는 B만 실행한다. 모든 스크립트는 저장소 루트에서 `./infra/<파일>` 로 실행.
+리전 ap-northeast-2, 리소스 이름은 `team2-` prefix. 여러 번 실행해도 안전하게 짜여 있다.
+
+## 처음 한 번 (순서대로)
+| 순서 | 명령 | 결과 |
+|---|---|---|
+| 0 | `aws sts get-caller-identity` | 계정 확인 |
+| 1 | `./infra/00_budget.sh 이메일` | 50/100/150달러 알림 |
+| 2 | `./infra/01_bedrock_check.sh` → `./infra/01_bedrock_check.sh <id>` | Claude 호출 성공, `.model_id` 저장 |
+| 3 | `./infra/02_resources.sh` | S3 3개, DynamoDB, Athena workgroup·DB |
+| 4 | `./infra/03_iam.sh` | `team2-lambda-role` |
+| 5 | `./infra/04_lambda_create.sh` | Lambda + Function URL, `.function_url` 저장 |
+| 6 | `./infra/05_frontend_infra.sh` | CloudFront, `.cloudfront_url` 저장 |
+
+## 반복 배포
+- 백엔드: `./infra/deploy_backend.sh`
+- 프론트: `./infra/deploy_frontend.sh` (Vite면 그대로, CRA면 `build` 인자)
+- 모델·환경변수 변경: `.model_id` 수정 후 `./infra/04_lambda_create.sh` 다시 실행
+- 로그: `aws logs tail /aws/lambda/team2-api --follow`
+
+## 팀에 공유할 것
+- A: `.function_url`, 코드에서 `import.meta.env.VITE_API_URL` 사용
+- C: Parquet는 `s3://team2-data-<계정ID>/data/<테이블명>/` 아래
+- D: `.model_id`, Lambda 환경변수 `MODEL_ID`·`ATHENA_DB`·`ATHENA_WG`·`AS_OF_DATE`.
+  `backend/agent.py` 에 `ask(question, user_id) -> {"answer","widgets","trace"}` 구현.
+  의존성은 `backend/requirements.txt` (boto3는 Lambda에 기본 포함이라 넣지 않기)
