@@ -9,7 +9,7 @@ import ThemeToggle from '@/components/ThemeToggle';
 import { fmt } from '@/components/Widget';
 import { HEAT_GRADIENT, pctColor, PCT_RANGE } from '@/lib/campus-status';
 import * as api from '@/lib/api';
-import { DEFAULT_DATASET, currentDataset, withDatasetHref } from '@/lib/dataset';
+import { DEFAULT_DATASET, useDatasetId, withDatasetHref } from '@/lib/dataset';
 import { T, useProfile } from '@/lib/terms';
 import type { DatasetInfo } from '@/lib/types';
 import { CAMPUS_NAME } from '@/lib/campus';
@@ -50,6 +50,7 @@ export default function DashboardPage() {
   const prof = useProfile();
   const TM = prof.terms;
   const [datasets, setDatasets] = useState<DatasetInfo[]>([]);
+  const datasetId = useDatasetId();
   useEffect(() => { api.listDatasets().then(setDatasets).catch(() => setDatasets([])); }, []);
   const metaRef = useRef<MetaResponse | null>(null);
   metaRef.current = meta;
@@ -317,17 +318,17 @@ export default function DashboardPage() {
   const today = meta?.today?.replace(/-/g, '.') ?? '';
   const pending = !focus && (busy || (!brief && !briefError));
 
-  const isPnu = currentDataset() === DEFAULT_DATASET;
+  const isPnu = datasetId === DEFAULT_DATASET;
   const twinLink = isPnu ? 'IT관 내부 3D →' : `${TM.unit} 내부 3D →`;
   return (
     <div className="app hud-app with-map">
       <header className="topbar">
         <div className="brand">{TM.site} 에너지</div>
-        <a className="brand-link" href={withDatasetHref(`${BASE_PATH}/itgwan/`)} title={isPnu ? 'IT관(102동) 호실별 3D' : `${prof.name} ${TM.subunit}별 3D`}>{twinLink}</a>
+        <a className="brand-link" href={withDatasetHref(`${BASE_PATH}/itgwan/`, datasetId)} title={isPnu ? 'IT관(102동) 호실별 3D' : `${prof.name} ${TM.subunit}별 3D`}>{twinLink}</a>
         {datasets.length > 1 && (
           <label className="user-pick">
             <span className="sr">현장</span>
-            <select value={currentDataset()} aria-label="현장(데이터셋) 선택"
+            <select value={datasetId} aria-label="현장(데이터셋) 선택"
               onChange={(e) => { const u = new URL(window.location.href); if (e.target.value === DEFAULT_DATASET) u.searchParams.delete('dataset'); else u.searchParams.set('dataset', e.target.value); window.location.assign(u.toString()); }}>
               {datasets.map((d) => <option key={d.id} value={d.id}>{d.name || d.id}</option>)}
             </select>

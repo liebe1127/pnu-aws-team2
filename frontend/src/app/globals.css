@@ -710,7 +710,7 @@ body { background: var(--hud-bg); color: var(--hud-text); }
 .campus-pane-head span { font-size: 12px; color: var(--muted); }
 .campus-pane-msg { position: absolute; inset: 0; display: grid; place-items: center; color: var(--muted); }
 /* 지도 파일이 없는 현장: 동(건물) 목록 HUD 격자. 테두리·점 색 = 예상 대비 % (데이터 색 척도) */
-.campus-grid { position: absolute; inset: 64px 16px 56px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-content: start; overflow: auto; }
+.campus-grid { position: absolute; inset: 80px 16px 56px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; align-content: start; overflow: auto; }
 .campus-tile { display: grid; grid-template-columns: 10px 1fr; grid-template-rows: auto auto; column-gap: 8px; align-items: center; text-align: left;
   padding: 10px 12px; background: var(--hud-panel); border: 1px solid var(--hud-line); border-left-width: 3px; color: var(--hud-text); cursor: pointer; }
 .campus-tile:hover, .campus-tile:focus-visible { border-color: var(--hud-line-strong); outline: none; }
