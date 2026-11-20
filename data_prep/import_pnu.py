@@ -37,6 +37,15 @@ def main() -> None:
     meter = h.meter if "meter" in h else "electricity"  # 2026-11-20부터 전기·가스 (meter 열), 그 전 zip은 전기만
     pd.DataFrame({"building_id": h.building_code.astype(str), "timestamp": h.ts.dt.strftime("%Y-%m-%d %H:%M"),
                   "meter": meter, "value": h.kwh}).to_csv(csv / "meters.csv", index=False)
+    # 기온: air_temp 열이 있으면 캠퍼스 시간별 기온 → weather.csv (build.py가 난방도·냉방도로 예상 사용량을 보정)
+    wf = csv / "weather.csv"
+    if "air_temp" in h and h.air_temp.notna().any():
+        w = h.groupby("ts", as_index=False).air_temp.mean()
+        pd.DataFrame({"site": SITE, "timestamp": w.ts.dt.strftime("%Y-%m-%d %H:%M"),
+                      "air_temp": w.air_temp.round(2)}).to_csv(wf, index=False)
+        print(f"기온: {len(w):,}시간 ({w.air_temp.min():.1f} ~ {w.air_temp.max():.1f}℃) → {wf}")
+    elif wf.exists():
+        wf.unlink()  # 옛 기온 파일이 남아 잘못 쓰이지 않게
     # 방학 구간 = 팀 데이터 it_room_daily.term == '방학'인 날짜의 연속 구간 (캠퍼스·호실이 같은 학사일정을 쓴다)
     t = pd.read_parquet(ath / "it_room_daily" / "part-0.parquet", columns=["date", "term"]).drop_duplicates("date")
     off = sorted(pd.to_datetime(t[t.term == "방학"].date).dt.date)

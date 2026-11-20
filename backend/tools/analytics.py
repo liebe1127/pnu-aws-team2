@@ -150,6 +150,9 @@ def period(name: str | None, start: str | None = None, end: str | None = None) -
     return mon - timedelta(days=7), mon - timedelta(days=1)
 
 
+PRIMARY_METER = (config.META.get("meters") or ["electricity"])[0]  # 브리핑·기본 이상 목록의 기준 미터
+
+
 def _meter(m: str | None) -> str:
     have = config.META.get("meters") or ["electricity"]
     return m if m in have else have[0]  # 데이터에 없는 미터는 쓰지 않는다(0 kWh 거짓 결과 방지)
@@ -361,7 +364,9 @@ def anomalies(start=None, end=None, period_name=None, meter=None, building_ids=N
               reliable_only=False) -> ToolResult:
     s, e = period(period_name, start, end)
     site = site_of(site)
-    mfilt = f"AND d.meter = '{meter}'" if meter in METERS else ""
+    # 미터를 말하지 않으면 주 미터(전기)만 본다. 가스 예상 모델은 난방 시작·종료 같은 계절 변화를 잘 못 맞춰 오탐이 많다(docs/evaluation.md)
+    meter = meter if meter in METERS else PRIMARY_METER
+    mfilt = f"AND d.meter = '{meter}'"
     bfilt = f"AND d.building_id IN ({_ids_sql(building_ids)})" if building_ids else f"AND b.site_id = '{site}'"
     top = max(1, min(int(top or 5), 20))
     limit = top * 3 if reliable_only else top
@@ -394,7 +399,9 @@ ORDER BY excess_kwh DESC LIMIT 200"""
         w.append({"type": "table", "title": "이상 목록", "size": "lg", "x": "building",
                   "y": ["building", "meter", "anomaly_days", "max_z", "excess_kwh", "excess_pct"], "data": rows})
     facts = {"site": site, "period": _fmt_period(s, e), "threshold_z": z, "count": total, "shown": len(rows), "rows": rows,
+             "meter_scope": _mk(meter),
              **({} if config.HAS_WEATHER else {"caveat": "기온 데이터가 없어 여름·겨울 계절 변화도 이상으로 잡힐 수 있음(특히 7월). 급증 여부는 원인 조사로 확인"}),
+             **({"caveat_meter": "가스 예상 모델은 난방 시작·종료 같은 계절 변화를 잘 못 맞춰 오탐이 많음 — 참고용"} if meter != PRIMARY_METER else {}),
              "method": f"{config.ADJ}{'(난방도·냉방도 포함)' if config.HAS_WEATHER else ''}으로 보정한 예상 사용량 대비 잔차 z>3"}
     return ToolResult(facts, w, [sql])
 
