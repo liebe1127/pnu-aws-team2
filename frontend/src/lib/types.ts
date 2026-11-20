@@ -37,6 +37,8 @@ export interface AskResponse {
   pin_suggestion?: { question: string } | null;
   /** 배포 때 미리 계산한 답이면 true. trace의 ms는 그때 실행 시간 */
   precomputed?: boolean;
+  /** Bedrock Guardrail이 막은 질문. 이 질문·답은 대화 이력에 넣지 않는다(뒤 질문까지 막히지 않게) */
+  blocked?: boolean;
   error?: string;
 }
 

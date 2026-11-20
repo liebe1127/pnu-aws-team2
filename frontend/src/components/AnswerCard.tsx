@@ -5,6 +5,7 @@ import type { AskResponse, WidgetSpec } from '@/lib/types';
 import Widget, { BarWidget, deltaTone, fmt, LineWidget } from './Widget';
 import { Judgment, TraceTimeline } from './EvidencePanel';
 import { MOCK } from '@/lib/api';
+import { humanize, notSavable } from '@/lib/humanize';
 
 export interface Entry {
   id: string;
@@ -21,7 +22,8 @@ const INTENT_LABEL: Record<string, string> = {
 /** 답변의 "(기준: …)" 꼬리를 떼어 출처 줄로 */
 export function splitBasis(answer: string): { body: string; basis: string | null } {
   const m = answer.match(/\s*\(기준:\s*([^)]*)\)\s*$/);
-  return m ? { body: answer.slice(0, m.index).trim(), basis: m[1].trim() } : { body: answer.trim(), basis: null };
+  const h = (x: string) => humanize(x); // 내부 용어(z>3·last_week·electricity) → 한국어
+  return m ? { body: h(answer.slice(0, m.index)), basis: h(m[1]) } : { body: h(answer), basis: null };
 }
 
 /** 답변 본문을 '결론 한 줄 + 근거 목록'으로 */
@@ -85,11 +87,13 @@ function Evidence({ res, facts, body, basis, rest, onAsk, busy, label }: {
   const { points } = answerLines(body);
   const steps = res.trace?.length ?? 0;
   const secs = (res.trace || []).reduce((s, t) => s + (t.ms || 0), 0) / 1000;
+  // 미리 계산된 답은 지금 AI가 실행한 것처럼 단계·시간을 보이지 않는다
+  const runNote = res.precomputed ? '배포 때 미리 계산한 결과' : steps ? `AI 실행 ${steps}단계 · ${secs.toFixed(1)}초` : '';
   return (
     <details className="evidence-fold" onClick={(e) => e.stopPropagation()}>
       <summary>
         <span>근거 펼치기</span>
-        <small>{[points.length ? `근거 ${points.length}줄` : '', rest.length ? `차트 ${rest.length}개` : '', steps ? `AI 실행 ${steps}단계 · ${secs.toFixed(1)}초` : ''].filter(Boolean).join(' · ')}</small>
+        <small>{[points.length ? `근거 ${points.length}줄` : '', rest.length ? `차트 ${rest.length}개` : '', runNote].filter(Boolean).join(' · ')}</small>
       </summary>
       <div className="evidence-body">
         {(facts.length > 0 || points.length > 0) && (
@@ -117,7 +121,7 @@ function Evidence({ res, facts, body, basis, rest, onAsk, busy, label }: {
         <Chips res={res} onAsk={onAsk} busy={busy} />
         {steps > 0 && (
           <section className="ai-did" aria-label="AI가 한 일">
-            <h3>AI가 한 일 <small className="muted">{label}</small></h3>
+            <h3>{res.precomputed ? '배포 때 미리 계산한 결과' : 'AI가 한 일'} <small className="muted">{label}</small></h3>
             <Judgment res={res} />
             <details className="trace-details">
               <summary>상세 실행 기록 ({steps}단계 · SQL·시간)</summary>
@@ -143,7 +147,7 @@ interface CardProps {
 }
 
 function SaveBtn({ entry, name, onSave, saved }: { entry: Entry; name: string; onSave?: CardProps['onSave']; saved?: boolean }) {
-  if (!onSave) return null;
+  if (!onSave || notSavable(entry.res)) return null; // 안내·차단 답은 저장하지 않는다
   return (
     <button className="btn outline small" disabled={saved} onClick={(e) => { e.stopPropagation(); onSave(entry, name); }}>
       {saved ? '저장됨' : '이 조사 저장'}
@@ -170,6 +174,8 @@ function Investigation({ entry, onAsk, onSave, saved, basisLabel = '학사일정
   const facts: string[] = [];
   if (m) facts.push(`분석 기간 ${m[2]} ~ ${m[3]} (사후 분석)`);
   if (main?.highlight && main.highlight.label === '이상 구간') facts.push(`이상 구간 ${main.highlight.from} ~ ${main.highlight.to}`);
+  const soft = !!main?.highlight && main.highlight.label !== '이상 구간' && main.highlight.label !== '분석 기간'; // '예상 초과(급증 아님)'
+  if (soft && main?.highlight) facts.push(`${main.highlight.label} ${main.highlight.from} ~ ${main.highlight.to} — 직전 4주와 비슷해 기준선 치우침일 수 있음`);
   if (expected) facts.push(MOCK ? '예상 = 기준 사용량 (시연: 앞뒤 달 평균)' : `예상 = ${basisLabel}을 반영한 회귀 예상 사용량`);
   if (cost) facts.push(`기간 전체 차이(실제−예상)의 가정 비용 약 ${fmt(cost.value)}${String(cost.unit ?? '')} (130원/kWh 가정)`);
   if (sp.head) facts.push(`AI 결론: ${sp.head}`);
@@ -203,6 +209,7 @@ function Investigation({ entry, onAsk, onSave, saved, basisLabel = '학사일정
           {actual && <span>실제 <b>{fmt(actual.value)}</b> {String(actual.unit ?? '')}</span>}
           {expected && <span>예상 <b>{fmt(expected.value)}</b> {String(expected.unit ?? '')}</span>}
           {hlLabel && <span className="hl-anom">◆ 이상 구간 {hlLabel}</span>}
+          {soft && main?.highlight && <span className="hl-soft">예상 초과 · 급증 아님 {periodWord(String(main.highlight.from), String(main.highlight.to))}</span>}
         </p>
       </header>
       {main && (

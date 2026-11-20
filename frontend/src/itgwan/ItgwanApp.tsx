@@ -472,7 +472,8 @@ export default function ItgwanApp() {
       const scoped = /it관|캠퍼스|[가-힣]관(?:[^가-힣]|$)/i.test(s) ? s : `IT관(102동) ${s}`;
       const res = (await api.ask(scoped, 'itgwan', hist.current)) as AskResponse & { focus?: AskFocus };
       setAi('ok');
-      hist.current = [...hist.current, { role: 'user' as const, content: s }, { role: 'assistant' as const, content: res.answer }].slice(-6);
+      // 차단된 질문은 이력에 넣지 않는다(가드레일이 이력까지 검사해 뒤의 정상 질문도 막힌다)
+      if (!res.blocked) hist.current = [...hist.current, { role: 'user' as const, content: s }, { role: 'assistant' as const, content: res.answer }].slice(-6);
       setAnswer(splitAnswer(res.answer || ''));
       const f = res.focus;
       setAnswerNote(f?.date ? `화면: ${f.date.replace(/-/g, '.')} 주${f.floor != null ? ` · ${f.floor === 0 ? 'B1' : `${f.floor}F`}` : ''}${f.room_id ? ` · ${f.room_id}호` : ''}로 이동` : '');
@@ -689,6 +690,15 @@ export default function ItgwanApp() {
                 ? <>{fmtDay(curDate)} 하루 <b>{fmt(detail.summary.day_kwh, 1)} kWh</b> · 평소 대비 {pctTxt(detail.summary.vs_usual_pct)}</>
                 : <>{fmtDay(curDate)} 하루 <b>{fmt(dayTotal(usage, sel.room.id, day), 1)} kWh</b></>}
           </p>
+          <p className="itg-check">확인할 것: {selAnom ? '방학 중 사용 승인·장비 가동 기록' : '평소와 다른 시간대 사용 여부'}</p>
+          {/* 버튼은 결론 바로 아래(1280×720에서도 스크롤 없이 보이게), 그래프는 그 아래 */}
+          <div className="itg-room-actions">
+            {/* 선택 날짜를 질문에 넣는다(날짜를 바꾼 뒤 물어도 그 날을 설명) */}
+            <button className="itg-why" onClick={() => ask(`IT관 ${sel.room.label}호 ${curDate} 왜 그래?`)} disabled={asking || weekBusy}>
+              {asking ? '조사 중…' : `${sel.room.label}호 원인 후보 조사`}
+            </button>
+            <button className="itg-memo" onClick={() => copyMemo(sel.label, sel.room.label, sel.room.name, selAnom)}>{copied || '현장 확인 메모 복사'}</button>
+          </div>
           {detailState === 'loading' && <p role="status" className="itg-sub">상세를 불러오는 중…</p>}
           {detailState === 'failed' && <p role="status" className="itg-sub">상세 조회 실패 <button className="itg-retry" onClick={() => setDetailRetry((n) => n + 1)}>다시</button></p>}
           {detail && detail.room_id === sel.room.label && detail.date === curDate ? (
@@ -696,12 +706,6 @@ export default function ItgwanApp() {
           ) : (
             <LocalRoom usage={usage} floors={floors} id={sel.room.id} day={day} hour={hour} norm={norm} dow={DOW[dowOf(day)]} hideUsual={!!selAnom} />
           )}
-          <p className="itg-check">확인할 것: {selAnom ? '방학 중 사용 승인·장비 가동 기록' : '평소와 다른 시간대 사용 여부'}</p>
-          {/* 선택 날짜를 질문에 넣는다(날짜를 바꾼 뒤 물어도 그 날을 설명) */}
-          <button className="itg-why" onClick={() => ask(`IT관 ${sel.room.label}호 ${curDate} 왜 그래?`)} disabled={asking || weekBusy}>
-            {asking ? '조사 중…' : `${sel.room.label}호 원인 후보 조사`}
-          </button>
-          <button className="itg-memo" onClick={() => copyMemo(sel.label, sel.room.label, sel.room.name, selAnom)}>{copied || '현장 확인 메모 복사'}</button>
         </aside>
       )}
 
@@ -801,8 +805,9 @@ export default function ItgwanApp() {
       <p className="cmp-credit">{campus?.source ?? '© OpenStreetMap contributors · 건물 번호: 부산대학교 캠퍼스맵'}</p>
       {!free && <button className="cmp-skip" onClick={skip}>IT관으로 바로 가기</button>}
       {!free && lead && (
-        <button className="cmp-cta" onClick={goLead}>
-          먼저 확인 · IT관 {idx.get(lead.room)?.room.label}호 · {(lead.title.split(' · ')[1] ?? '').replace(/\s*[+−-][\d,.]+%$/, '')} 초과 사용 조사
+        // '먼저 확인'은 하나(브리핑 1순위, 좌상단 카드). IT관 호실은 '사례'로 구분
+        <button className="cmp-cta case" onClick={goLead}>
+          IT관 사례 · {idx.get(lead.room)?.room.label}호 {(lead.title.split(' · ')[1] ?? '').replace(/\s*[+−-][\d,.]+%$/, '')}
         </button>
       )}
     </div>
@@ -896,7 +901,7 @@ function RoomDetail({ d, hour, note }: { d: TwinRoomDetail; hour: number; note?:
           ].map((r) => (
             <div key={r.k} className="row">
               <span>{r.k}</span>
-              <i style={{ width: `${(r.v / mMax) * 100}%`, background: r.hot && note ? C.alert : 'var(--hud-accent)', opacity: r.hot ? 1 : 0.45 }} />
+              <i style={{ width: `${(r.v / mMax) * 100}%`, background: r.hot && note ? C.alert : 'var(--hud-accent)', opacity: r.hot ? 1 : 0.7 }} />
               <b>{fmt(r.v)} kWh</b>
             </div>
           ))}
@@ -934,7 +939,7 @@ function LocalRoom({ usage, floors, id, day, hour, norm, dow, hideUsual }: {
       {t && <div className="itg-vs">같은 유형({t.type} {t.n}곳) 면적당 중앙값 대비 <b className={t.pct > 50 ? 'up' : ''}>{pctTxt(t.pct)}</b></div>}
       {!hideUsual && <div className="itg-vs">평소 같은 요일 대비 <b className={v.pct > 20 ? 'up' : ''}>{pctTxt(v.pct)}</b> <small>(평소 {fmt(v.usual, 1)} kWh)</small></div>}
       <svg className="itg-bars" viewBox="0 0 240 70" role="img" aria-label="24시간 사용량">
-        {row.map((x, h) => <rect key={h} x={h * 10} y={66 - (x / max) * 60} width={8} height={Math.max(1, (x / max) * 60)} style={{ fill: 'var(--hud-accent)' }} fillOpacity={h === hourOf(hour) ? 1 : 0.45} />)}
+        {row.map((x, h) => <rect key={h} x={h * 10} y={66 - (x / max) * 60} width={8} height={Math.max(1, (x / max) * 60)} style={{ fill: 'var(--hud-accent)' }} fillOpacity={h === hourOf(hour) ? 1 : 0.65} />)}
       </svg>
       <div className="itg-bars-x"><span>0시</span><span>6</span><span>12</span><span>18</span><span>23시</span></div>
     </>

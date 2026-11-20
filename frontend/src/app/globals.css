@@ -637,6 +637,8 @@ body { background: var(--hud-bg); color: var(--hud-text); }
 .hl-figs { display: flex; flex-wrap: wrap; gap: 4px 18px; font-size: 13px; color: var(--hud-sub); }
 .hl-figs b { color: var(--hud-text); font-size: 15px; }
 .hl-anom { color: var(--hud-alert); }
+.hl-soft { color: #b45309; font-weight: 600; } /* 예상 초과·급증 아님 = 주황(데이터 척도 계열), ◆ 없음 */
+[data-theme='dark'] .hl-soft, :root:not([data-theme]) .hl-soft { color: #F7C24A; }
 .headline .eyebrow { font-size: 12px; color: var(--hud-sub); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .chart-block .src { font-size: 12px; color: var(--hud-sub); margin-top: 2px; }
 .next-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; padding-top: 10px; margin-top: 6px; border-top: 1px solid var(--hud-line); }

@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AnswerCard, { periodWord, type Entry } from '@/components/AnswerCard';
+import { notSavable, scopedQuestion } from '@/lib/humanize';
 import { IconBookmark, IconBrief, IconSearch, IconTrash } from '@/components/Icons';
 import ThemeToggle from '@/components/ThemeToggle';
 import { fmt } from '@/components/Widget';
@@ -35,6 +36,8 @@ const targetOf = (q: string) => q.match(/^(.+?)(?:\s+\d{1,2}월|\s+최근 30일)
 export default function DashboardPage() {
   const [userId, setUserId] = useState('u1');
   const [meta, setMeta] = useState<MetaResponse | null>(null);
+  const metaRef = useRef<MetaResponse | null>(null);
+  metaRef.current = meta;
   const [brief, setBrief] = useState<AskResponse | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
@@ -114,9 +117,14 @@ export default function DashboardPage() {
         const res = await api.ask(question, userId, histRef.current);
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         setEntries((prev) => [{ id, question, res }, ...prev]);
-        setHistory((h) => [...h, { role: 'user' as const, content: question }, { role: 'assistant' as const, content: res.answer }].slice(-6));
+        // 차단된 질문은 이력에 넣지 않는다(가드레일이 이력까지 검사해 뒤의 정상 질문도 막힌다)
+        if (!res.blocked) setHistory((h) => [...h, { role: 'user' as const, content: question }, { role: 'assistant' as const, content: res.answer }].slice(-6));
         setSelectedId(id);
-        setSessionQs((qs) => (qs.includes(question) ? qs : [...qs, question]));
+        // 저장 대상 = 대상·기간을 붙인 문장(같은 후속 질문 '비슷한 건물이랑 비교해 줘'가 대상별로 따로 남게), 안내·차단 답은 제외
+        if (!notSavable(res)) {
+          const sq = scopedQuestion(question, res, metaRef.current?.buildings ?? []).q;
+          setSessionQs((qs) => (qs.includes(sq) ? qs : [...qs, sq]));
+        }
         const t = targetOf(question);
         if (t) setPicked(t);
         mainRef.current?.scrollTo({ top: 0, behavior: 'smooth' });
@@ -224,12 +232,14 @@ export default function DashboardPage() {
       showError(e);
     }
   };
-  /** 결과 카드의 '이 조사 저장': 그 질문 하나만 저장(질문에 대상·기간이 들어 있어 다시 열어도 같은 결과, 앞 질문까지 재실행하지 않는다) */
-  const onSaveEntry = async (en: Entry, name: string) => {
-    const qs = [en.question];
+  /** 결과 카드의 '이 조사 저장': 그 질문 하나만, 대상·기간을 붙여 저장(다시 열 때 이력이 없어도 같은 대상·기간) */
+  const onSaveEntry = async (en: Entry, fallbackName: string) => {
+    const { q, label } = scopedQuestion(en.question, en.res, meta?.buildings ?? []);
+    const name = label || fallbackName;
+    const qs = [q];
     try {
       await api.saveDashboard(userId, name, qs);
-      setSavedQs((s) => [...new Set([...s, en.question])]);
+      setSavedQs((s) => [...new Set([...s, en.question, q])]);
       refreshDashboards(userId);
       say(`「${name}」 저장`, true);
     } catch (e) {
@@ -248,7 +258,7 @@ export default function DashboardPage() {
         try {
           const res = await api.ask(q, userId, hist.slice(-6));
           got.unshift({ id: `${base}-${i}`, question: q, res });
-          hist.push({ role: 'user', content: q }, { role: 'assistant', content: res.answer });
+          if (!res.blocked) hist.push({ role: 'user', content: q }, { role: 'assistant', content: res.answer });
           setEntries([...got]);
         } catch {
           failed.push(q);

@@ -12,12 +12,12 @@ import { useTheme } from './ThemeToggle';
 const PALETTE = {
   dark: {
     series: ['#00F5FF', '#F7EF4A', '#A8F04C', '#EC8A30', '#C4B5FD', '#94A3B8'], expected: '#94A3B8',
-    grid: 'rgba(148,163,184,0.18)', ink: '#E5E7EB', sub: '#94A3B8', alert: '#FF2E63', hlFill: 'rgba(255,46,99,0.16)', labelBg: '#0B1220',
+    grid: 'rgba(148,163,184,0.18)', ink: '#E5E7EB', sub: '#94A3B8', alert: '#FF2E63', hlFill: 'rgba(255,46,99,0.16)', labelBg: '#0B1220', soft: '#F7C24A', softFill: 'rgba(247,194,74,0.14)',
     cursor: 'rgba(148,163,184,0.12)', muted: '#475569', mapBg: '#05090F',
   },
   light: {
     series: ['#0E7490', '#2563EB', '#7C3AED', '#A65A00', '#B83280', '#455A74'], expected: '#64748B',
-    grid: '#E2E8F0', ink: '#0F172A', sub: '#475569', alert: '#BE123C', hlFill: '#FDE2E7', labelBg: '#FFFFFF',
+    grid: '#E2E8F0', ink: '#0F172A', sub: '#475569', alert: '#BE123C', hlFill: '#FDE2E7', labelBg: '#FFFFFF', soft: '#B45309', softFill: '#FEF3C7',
     cursor: '#EEF2F7', muted: '#A9B6C4', mapBg: '#F8FAFC',
   },
 } as const;
@@ -239,6 +239,8 @@ export function LineWidget({ w, height = 260 }: { w: WidgetSpec; height?: number
   const hx2 = hl ? [...xs].reverse().find((x) => x <= hl.to) : undefined;
   const ticks = niceTicks(rows.flatMap((r) => ys.map((_, i) => r[`s${i}`] as number)));
   const showHl = !!hl && hx1 !== undefined && hx2 !== undefined && hx1 <= hx2;
+  // '이상 구간'만 이상색 + ◆. '예상 초과(급증 아님)'·'분석 기간'은 주황(데이터 척도 계열), ◆ 없음
+  const isAnom = hl?.label === '이상 구간';
   return (
     <div>
       <ChartHead w={w} ys={ys} colors={colors} dashed={base} />
@@ -249,8 +251,8 @@ export function LineWidget({ w, height = 260 }: { w: WidgetSpec; height?: number
           <YAxis tickLine={false} axisLine={false} tick={{ fill: P.sub }} width={52} domain={ticks ? [ticks[0], ticks[ticks.length - 1]] : ['auto', 'auto']} ticks={ticks} tickFormatter={(v) => fmt(v, 0)} />
           <Tooltip content={<ChartTooltipContent hideIndicator formatter={tipFormatter(w.unit)} />} />
           {showHl && (
-            <ReferenceArea x1={hx1} x2={hx2} fill={P.hlFill} fillOpacity={0.9} stroke="none" ifOverflow="visible"
-              label={<HighlightLabel value={hl?.label ? `◆ ${hl.label}` : undefined} bg={P.labelBg} color={P.alert} />} />
+            <ReferenceArea x1={hx1} x2={hx2} fill={isAnom ? P.hlFill : P.softFill} fillOpacity={0.9} stroke="none" ifOverflow="visible"
+              label={<HighlightLabel value={hl?.label ? (isAnom ? `◆ ${hl.label}` : hl.label) : undefined} bg={P.labelBg} color={isAnom ? P.alert : P.soft} />} />
           )}
           {ys.map((y, i) => (
             <Line key={y} dataKey={`s${i}`} name={y} type="linear" stroke={colors[i]} strokeWidth={base[i] ? 2 : 2.5}
