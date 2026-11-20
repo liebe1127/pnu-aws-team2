@@ -53,13 +53,22 @@ export interface BuildingMeta {
   y_pct?: number;
 }
 
+export interface SiteInfo {
+  site: string;
+  buildings: number;
+  meters?: string[];
+  region?: string;
+}
+
 export interface MetaResponse {
   today: string;
   site: string;
+  default_site?: string;
+  sites?: (SiteInfo | string)[]; // 백엔드는 객체 배열, 옛 meta.json 은 문자열 배열
   period: [string, string];
   meters: string[];
   buildings: BuildingMeta[];
-  data_quality?: Record<string, number>;
+  data_quality?: Record<string, number | Record<string, number>>;
   error?: string;
 }
 

@@ -363,6 +363,17 @@ ORDER BY excess_kwh DESC LIMIT {limit}"""
     return ToolResult(facts, w, [sql])
 
 
+def _rewidget(a: ToolResult, rows: list) -> ToolResult:
+    """걸러진 이상 행으로 KPI·막대 위젯을 다시 만든다(브리핑용)."""
+    w = [{"type": "kpi", "title": "이상 요약", "size": "sm", "data": [
+            {"label": "우선 확인", "value": len(rows), "unit": "건", "sub": a.facts.get("period", "")},
+            {"label": f"최대 초과 {rows[0]['building']}", "value": rows[0]["excess_kwh"], "unit": "kWh",
+             "sub": f"{rows[0]['meter']} · 이상일 합계"}]},
+         {"type": "bar", "title": "예상보다 더 쓴 양 (이상일 합계)", "size": "md", "x": "label", "y": "excess_kwh", "unit": "kWh",
+          "data": [{"label": f"{r['building']}·{r['meter']}", "excess_kwh": r["excess_kwh"]} for r in rows]}]
+    return ToolResult(a.facts, w, a.sql)
+
+
 # ---------------- 5. 원인 설명 ----------------
 def explain(building_ids=None, meter=None, start=None, end=None, period_name=None) -> ToolResult:
     ids = [i for i in (building_ids or []) if i in set(buildings().building_id)]
@@ -643,7 +654,7 @@ def briefing(site=None) -> ToolResult:
 
     # Athena는 쿼리마다 1~2초 고정 대기 → 서로 독립인 조회는 동시에 실행한다
     with ThreadPoolExecutor(max_workers=4) as ex_:
-        fa = ex_.submit(anomalies, period_name="last_week", top=3, site=site, reliable_only=True)
+        fa = ex_.submit(anomalies, period_name="last_week", top=6, site=site, reliable_only=True)
         fc = ex_.submit(campus, period_name="last_week", site=site)
         a = fa.result()
         rows = a.facts["rows"]
@@ -651,8 +662,14 @@ def briefing(site=None) -> ToolResult:
         fx = [ex_.submit(explain, [r["building_id"]], meter=kmeter[r["meter"]], period_name="last_week") for r in rows]
         c = fc.result()
         exs = [f.result() for f in fx]
+    # 후보 = 이상일이 있으면서 '기간 전체'로도 예상보다 5% 이상 많은 것 (조사 카드와 같은 기준의 %를 쓴다)
+    picked = [(r, ex) for r, ex in zip(rows, exs) if (ex.facts.get("excess_pct") or 0) >= 5][:3]
+    rows = [r for r, _ in picked]
+    a.facts["rows"] = rows
+    a = anomalies(period_name="last_week", top=3, site=site, reliable_only=True) if not rows else _rewidget(a, rows)
     details = [{"building": r["building"], "meter": r["meter"], "excess_pct": ex.facts.get("excess_pct"),
-                "cause": [c_["type"] for c_ in ex.facts.get("cause_candidates", [])]} for r, ex in zip(rows, exs)]
+                "pct_basis": "분석 기간 전체, 기온·일정 보정 예상 대비",
+                "cause": [c_["type"] for c_ in ex.facts.get("cause_candidates", [])]} for r, ex in picked]
     w = [dict(x) for x in a.widgets[:1]] + c.widgets + [dict(x) for x in a.widgets[1:2]]
     return ToolResult({"site": site, "period": a.facts["period"], "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
 

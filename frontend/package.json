@@ -8,6 +8,7 @@
     "start": "npx serve out"
   },
   "dependencies": {
+    "@fontsource/noto-sans-kr": "^5.3.1",
     "chart.js": "^4.6.1",
     "next": "^15.5.29",
     "react": "^19.3.1",

@@ -146,7 +146,8 @@ def _prev_buildings(history: list | None) -> list[str]:
 def rule_understand(q: str, history: list | None = None) -> dict:
     """LLM 없이 키워드로 계획을 만든다(장애 대비·오프라인 시험)."""
     s = q.lower()
-    meter = ("steam" if re.search(r"증기|난방|steam", s) else "chilledwater" if re.search(r"냉수|냉방|chilled", s)
+    meter = ("hotwater" if re.search(r"온수|hot ?water", s) else "gas" if re.search(r"가스|gas", s)
+             else "steam" if re.search(r"증기|난방|steam", s) else "chilledwater" if re.search(r"냉수|냉방|chilled", s)
              else "electricity" if re.search(r"전기|전력|electric", s) else None)
     pname = None
     for k, v in [("어제", "yesterday"), ("오늘", "today"), ("이번 ?주", "this_week"), ("지난 ?주", "last_week"),
