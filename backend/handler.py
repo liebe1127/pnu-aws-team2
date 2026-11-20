@@ -141,8 +141,10 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
         ctx = screen_context(body.get("context"))
         # 브리핑 후보·추천 질문은 배포 때 미리 답해 둠(대화 이력·화면 맥락 없이 계산한 답). 사용자가 직접 쓴 질문이 이력에 있거나
         # 화면 맥락(보고 있는 건물)이 있으면 그것(기간·미터·대상)을 반영해야 하므로 실시간으로 답한다
+        demo = " ".join(q.split()) in (profile.prof().get("demo_questions") or [])
         res = (_precomputed_file(ask_key(q, body.get("meter")))
-               if use_precomputed and not body.get("site") and ctx is None and _history_is_precomputed_only(hist) else None)
+               if use_precomputed and not body.get("site")
+               and (demo or (ctx is None and _history_is_precomputed_only(hist))) else None)
         if res is not None:
             res["precomputed"] = True  # trace의 ms는 배포 때 실행 시간
         from . import store

@@ -19,3 +19,7 @@ checks:
   - 보온 커튼(스크린) 개폐 기록
   - 보광등 점등 시간·설정
 data_label: 공개 데이터(4th Autonomous Greenhouse Challenge, WUR 2024, CC BY 4.0) · 값은 m²당 · 칸마다 다른 AI 제어 전략 · 도면은 가상
+demo_questions:
+  - 오늘 뭐부터 봐야 돼?
+  - 3.07 Ideas 왜 많이 썼어?
+  - 비슷한 온실이랑 비교해 줘

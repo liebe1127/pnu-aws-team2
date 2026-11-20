@@ -38,7 +38,7 @@ def test_meta_has_dataset_and_profile_and_default_is_pnu():
     st, m = H.route("GET", "/meta", {}, None, {}, use_precomputed=False)
     assert st == 200 and m["dataset"] == "pnu"
     p = m["profile"]
-    assert set(p) == {"id", "name", "domain", "terms", "meters", "checks", "data_label", "primary_meter"}
+    assert set(p) == {"id", "name", "domain", "terms", "meters", "checks", "data_label", "primary_meter", "demo_questions"}
     assert p["primary_meter"] == "electricity"
     assert set(p["terms"]) >= {"site", "unit", "subunit", "schedule", "occupied"}
     assert p["terms"]["schedule"] == "학사일정"
