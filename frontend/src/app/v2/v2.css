@@ -16,7 +16,7 @@
 .v2-shade { position: absolute; inset: 0; pointer-events: none; z-index: 1;
   background: linear-gradient(180deg, rgba(5, 6, 7, 0.7) 0, rgba(5, 6, 7, 0) 22%, rgba(5, 6, 7, 0) 70%, rgba(5, 6, 7, 0.55) 100%); }
 /* 지도 조작 버튼(전체 화면·확대·회전): 오른쪽 AI 분석 창 바로 아래(창 폭 가운데) */
-.v2 .campus-pane.bare .campus-tools { top: auto; bottom: var(--gap); right: calc(var(--gap) + (var(--chat) - var(--tools-w, 326px)) / 2); z-index: 6; background: rgba(18, 20, 22, 0.78); border-color: rgba(255, 255, 255, 0.08); border-radius: 999px; }
+.v2 .campus-pane.bare .campus-tools { top: auto; bottom: var(--gap); right: calc(var(--gap) + (var(--chat) - var(--tools-w, 326px) - 54px) / 2 + 54px); z-index: 6; background: rgba(18, 20, 22, 0.78); border-color: rgba(255, 255, 255, 0.08); border-radius: 999px; }
 .v2 .campus-pane.bare .campus-tools button { color: #f4f5f2; border-radius: 50%; }
 .v2 .campus-pane.bare .campus-tools button:hover { background: rgba(255, 255, 255, 0.08); }
 
@@ -215,7 +215,8 @@
 .v2.light .v2-msg .q { color: #fff; }
 @media (max-width: 1000px) {
   .v2-chat { position: static; width: auto; height: 70vh; margin: 12px; }
-  .v2 .campus-pane.bare .campus-tools { right: var(--gap); }
+  .v2 .campus-pane.bare .campus-tools { right: calc(var(--gap) + 54px); }
+  .v2-help.dock { right: var(--gap); }
 }
 
 /* ---------- 알림: 종 왼쪽으로 건물 번호가 차례로 펼쳐진다 ---------- */
@@ -355,8 +356,13 @@
   grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); align-content: center;
 }
 @media (max-width: 1100px) { .v2 .campus-pane.bare .campus-grid { position: static; margin: 12px; } }
-.v2-navlink { font-size: 13px; color: var(--dim); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
-.v2-navlink:hover, .v2-navlink:focus-visible { color: inherit; background: var(--tile); outline: none; }
+/* AI 분석 창 탭(크롬 탭 모양): 고른 탭은 창 바탕과 이어지고, 다른 탭은 흐리게 */
+.v2-chat > header .v2-ctabs { display: flex; align-items: flex-end; gap: 2px; margin: -4px 0 -9px -4px; align-self: flex-end; }
+.v2-ctab { position: relative; height: 30px; padding: 0 14px; border: 1px solid transparent; border-bottom: 0; border-radius: 10px 10px 0 0;
+  background: transparent; color: var(--dim); font: inherit; font-size: 13px; font-weight: 500; line-height: 30px; text-decoration: none; cursor: pointer; }
+.v2-ctab:hover, .v2-ctab:focus-visible { color: var(--ink); background: var(--tile); outline: none; }
+.v2-ctab.on { color: var(--ink); font-weight: 600; background: var(--card); border-color: var(--line); cursor: default; }
+.v2-ctab.on::after { content: ""; position: absolute; left: 0; right: 0; bottom: -1px; height: 2px; background: var(--card); }
 /* 오른쪽 열 = AI 분석 하나(분석 결과 패널 삭제). 답의 그래프·수치는 대화 안 답 아래에 펼친다 */
 .v2-chat.full { flex: 1 1 auto; height: auto; }
 .v2-msg .a.full { padding: 8px 10px; }
@@ -364,6 +370,9 @@
 /* 사용 안내(첫 방문 1번, ? 로 다시) */
 .v2-help { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-weight: 700; cursor: pointer; backdrop-filter: blur(14px); }
 .v2-help:hover, .v2-help:focus-visible { border-color: var(--lime); outline: none; }
+/* 지도 조작 막대(.campus-tools) 바로 오른쪽, 막대 높이(46px)와 같은 원. 막대 + 간격 + ? 를 한 묶음으로 대화창 아래 가운데 */
+.v2-help.dock { position: absolute; z-index: 6; bottom: var(--gap); width: 46px; height: 46px; font-size: 17px;
+  right: calc(var(--gap) + (var(--chat) - var(--tools-w, 326px) - 54px) / 2); }
 .v2-tour-back { position: fixed; inset: 0; z-index: 50; display: grid; place-items: center; background: rgba(8, 16, 28, 0.35); backdrop-filter: blur(2px); }
 .v2-tour { width: min(420px, calc(100vw - 32px)); padding: 22px 22px 16px; border-radius: 18px; background: var(--card); border: 1px solid var(--line);
   color: var(--ink); box-shadow: 0 20px 50px rgba(15, 37, 51, 0.25); backdrop-filter: blur(18px); display: flex; flex-direction: column; gap: 8px; }

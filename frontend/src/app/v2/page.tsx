@@ -406,7 +406,7 @@ export default function V2Page() {
       <header className="v2-nav">
         <a className="v2-brand" href={withDatasetHref(`${BASE_PATH}/`)} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
         <span className="v2-spacer" />
-        {/* 알림: 오른쪽 묶음 맨 왼쪽(펼쳐질 때 ?·분석 대시보드를 가리지 않게). 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
+        {/* 알림: 오른쪽 묶음 맨 왼쪽(펼쳐질 때 테마 버튼을 가리지 않게). 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
         <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
           {bellOpen && (
             <ul className={`v2-alert-list${allAlerts ? ' all' : ''}`} aria-label="알림 건물">
@@ -433,13 +433,13 @@ export default function V2Page() {
             <span className={`cnt gas${nGas ? '' : ' zero'}`}><i aria-hidden="true">🔥</i>{nGas}</span>
           </button>
         </div>
-        <button className="v2-help" onClick={openTour} aria-label="사용 안내 다시 보기" title="사용 안내">?</button>
-        <a className="v2-navlink" href={withDatasetHref(`${BASE_PATH}/dashboard/`)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석 대시보드 →</a>
         <button className={`v2-switch ${mode}`} role="switch" aria-checked={mode === 'light'} aria-label={mode === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
           onClick={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}>
           <span className="ico moon" aria-hidden="true">☾</span><span className="ico sun" aria-hidden="true">☀</span><i aria-hidden="true" />
         </button>
       </header>
+      {/* 사용 안내: 아래 지도 조작 막대 바로 오른쪽 */}
+      <button className="v2-help dock" onClick={openTour} aria-label="사용 안내 다시 보기" title="사용 안내">?</button>
 
       {/* 제목 + 건물 번호 */}
       <section className="v2-title" aria-live="polite">
@@ -527,7 +527,12 @@ export default function V2Page() {
 
       <div className="v2-rightcol" ref={colRef}>
       <aside className={`v2-chat full${aiMin ? ' min' : ''}`} aria-label="AI 분석" ref={chatRef}>
-        <header><b>AI 분석</b><small>질문하면 데이터로 답해요</small>
+        {/* 탭(크롬 탭처럼): AI 분석 = 이 대화창, 분석 = 지금은 분석 대시보드(/dashboard/)로 이동. 나중에 이 창 안의 분석 화면으로 바꿀 자리 */}
+        <header>
+          <nav className="v2-ctabs" role="tablist" aria-label="오른쪽 창">
+            <button role="tab" aria-selected="true" className="v2-ctab on">AI 분석</button>
+            <a role="tab" aria-selected="false" className="v2-ctab" href={withDatasetHref(`${BASE_PATH}/dashboard/`)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석</a>
+          </nav>
           <button className="v2-minbtn" onClick={() => toggleMin('ai')} aria-expanded={!aiMin} aria-label={aiMin ? '펼치기' : '최소화'} title={aiMin ? '펼치기' : '최소화'}>{aiMin ? '+' : '−'}</button>
         </header>
         {!aiMin && <>
