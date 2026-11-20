@@ -216,6 +216,8 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
   const grp = useRef<THREE.Group>(null);
   const ring = useRef<THREE.Mesh>(null);
   const v = new THREE.Vector3();
+  const shownPrev = useRef<Set<number>>(new Set()); // 지난 프레임에 보이던 배지(흔들림 방지)
+  useEffect(() => { shownPrev.current = new Set(); }, [badges]);
   useFrame(({ clock }) => {
     const o = visible.current;
     if (grp.current) grp.current.visible = o > 0.01;
@@ -229,23 +231,32 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       ring.current.scale.setScalar(1 + k * 1.6);
       mats.ring.opacity = o * (1 - k) * (mode === 'light' ? 1 : 0.9) + (mode === 'light' ? o * 0.25 : 0); // 라이트 바탕에서도 보이게 바닥 불투명도
     }
-    // 배지: 화면 투영 + 겹침 숨김(앞 순위가 자리를 차지)
+    // 배지: 화면 투영 + 겹침 숨김(앞 순위가 자리를 차지).
+    // 흔들림 방지: ① 지난 프레임에 보이던 배지를 먼저 놓고, 조금(겹침 판정 70%) 겹쳐도 그대로 둔다 → 경계에서 켜졌다 꺼졌다 하지 않음
+    //            ② 위치는 정수 픽셀로(소수점 이동이 글자를 미세하게 떨게 했다) ③ 값이 바뀔 때만 DOM을 고친다
     const taken: number[][] = [];
     const show = o > 0.35;
-    badges.forEach(({ pos }, i) => {
+    const opacity = String(Math.min(1, (o - 0.35) / 0.3));
+    const next = new Set<number>();
+    const place = (i: number, keep: boolean) => {
       const e = els.current[i];
       if (!e) return;
-      v.copy(pos).project(camera);
-      const x = (v.x * 0.5 + 0.5) * size.width;
-      const y = (-v.y * 0.5 + 0.5) * size.height;
-      const w = i === 0 ? 30 : 24;
-      const hit = !show || v.z > 1 || x < 0 || y < 0 || x > size.width || y > size.height || taken.some(([a, b]) => Math.abs(a - x) < w && Math.abs(b - y) < 16);
-      if (hit) { e.style.display = 'none'; return; }
-      taken.push([x, y]);
-      e.style.display = '';
-      e.style.opacity = String(Math.min(1, (o - 0.35) / 0.3));
-      e.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
-    });
+      v.copy(badges[i].pos).project(camera);
+      const x = Math.round((v.x * 0.5 + 0.5) * size.width);
+      const y = Math.round((-v.y * 0.5 + 0.5) * size.height);
+      const k = keep ? 0.7 : 1;
+      const w = (i === 0 ? 30 : 24) * k, hgt = 16 * k;
+      const hit = !show || v.z > 1 || x < 0 || y < 0 || x > size.width || y > size.height || taken.some(([a, b]) => Math.abs(a - x) < w && Math.abs(b - y) < hgt);
+      if (hit) { if (e.style.display !== 'none') e.style.display = 'none'; return; }
+      taken.push([x, y]); next.add(i);
+      if (e.style.display) e.style.display = '';
+      if (e.style.opacity !== opacity) e.style.opacity = opacity;
+      const tf = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      if (e.style.transform !== tf) e.style.transform = tf;
+    };
+    badges.forEach((_, i) => { if (shownPrev.current.has(i)) place(i, true); });
+    badges.forEach((_, i) => { if (!shownPrev.current.has(i)) place(i, false); });
+    shownPrev.current = next;
   });
 
   const tip = (e: ThreeEvent<PointerEvent>, gi: number) => {

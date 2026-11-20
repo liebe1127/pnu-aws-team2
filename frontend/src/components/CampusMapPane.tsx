@@ -7,10 +7,8 @@ import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState } fro
 import * as THREE from 'three';
 import Campus, { campusFrame, campusToWorld, type CampusBuilding, type CampusFile, type CampusStatus } from '@/itgwan/Campus';
 import { useScene } from '@/itgwan/sceneTheme';
-import Exterior from '@/itgwan/Exterior';
 import { loadFloors, loadRoomUsage, mockUsage, type Floor, type Usage } from '@/itgwan/data';
 import { maxRoomKw } from '@/itgwan/analysis';
-import { skyAt } from '@/itgwan/sky';
 import { HEAT_GRADIENT, PCT_RANGE, pctColor } from '@/lib/campus-status';
 import { alertAt, DETAIL_CODES, DetailHud, useDetailData } from './ItgwanDetail';
 
@@ -208,22 +206,18 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     const c = ctl.current;
     if (!c || !b.poly.length) return;
     const [cx, cy] = centerOf(b);
-    if (b.code === '102') {
-      // IT관: /itgwan 외관 첫 구도처럼 가까운 3/4 시점(층·창 색이 보이게). 앞을 가리는 주변 건물은 반투명
-      visibleTo.current = 0.5;
-      void c.setLookAt(17, 9, 13, 1.4, 3.2, -0.6, true); // 정문(동남) 쪽에서
-      return;
-    }
-    visibleTo.current = 1;
+    visibleTo.current = 1; // IT관도 다른 건물과 같은 거리(층·방은 자세히 보기에서)
     const t = campusToWorld(cx, cy, 0);
     const h = ((b.code && floors?.[b.code]) || b.levels || 4) * 0.62; // 건물 높이(층 × 층 높이)
     void c.setLookAt(t.x + 14, h + 18, t.z + 20, t.x, h / 2, t.z, true);
   };
   // 모든 건물이 카드를 연다(데이터 없는 건물은 카드에 '사용량 데이터 없음'). 이름은 백엔드 이름 우선(질문에 그대로 쓰므로)
   const pick = (b: CampusBuilding) => {
-    flyTo(b);
     const code = b.code ?? '';
     onPick(String((code && byCode.get(code)?.name) || b.name || (code ? `${code}동` : '이름 없는 건물')), code);
+    // 방 데이터가 있는 건물(IT관)은 누르면 바로 층·방 3D로(카메라는 Interior가 건물 전체 구도로 옮긴다)
+    if (onDetail && itg && DETAIL_CODES.has(code)) { if (!detail) openDetail(); return; }
+    flyTo(b);
   };
 
   const openDetail = () => {
@@ -231,12 +225,13 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     visibleTo.current = 0; itgFadeTo.current = 0; // 카메라는 Interior가 건물 전체 구도로 옮긴다
     onDetail?.(true);
   };
-  // back = IT관 가까운 구도로 돌아간다(처음 위치 버튼이면 false: reset이 카메라를 옮긴다)
+  // back = IT관을 다른 건물처럼 한 걸음 떨어진 구도로(처음 위치 버튼이면 false: reset이 카메라를 옮긴다)
   const exitDetail = (back = true) => {
     setDetail(false); setDRoom(null); setDFloor(null);
-    itgFadeTo.current = 1; visibleTo.current = 0.5;
+    itgFadeTo.current = 1; visibleTo.current = 1;
     onDetail?.(false);
-    if (back) void ctl.current?.setLookAt(17, 9, 13, 1.4, 3.2, -0.6, true);
+    const me = campus?.buildings.find((x) => x.code === '102');
+    if (back && me) flyTo(me);
   };
   // 버튼 축소·확대: 정해진 비율만큼 dollyTo — 한계 밖이면 Rig의 러버밴드가 되돌린다
   const dolly = (k: number) => { const c = ctl.current; if (c) { c.dispatchEvent({ type: 'control' }); void c.dollyTo(c.distance * k, true); } };
@@ -287,15 +282,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
           <color attach="background" args={[pal.stage]} />
           <ambientLight intensity={pal.ambient} />
           <directionalLight position={[6, 14, 8]} intensity={pal.dir} />
-          <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf={!itg} colorOf={colorOf} floorsOf={floorsOf} />
-          {itg && (
-            // IT관 모델 클릭 = IT관(102) 건물 클릭(확대 + 오른쪽 분석). 창(호실) 선택은 하지 않는다
-            <group onClick={(e) => { if (detail) return; e.stopPropagation(); const me = campus.buildings.find((b) => b.code === '102'); if (me) pick(me); }}
-              onPointerOver={(e) => { if (detail) return; e.stopPropagation(); document.body.style.cursor = 'pointer'; }} onPointerOut={() => { if (!detail) document.body.style.cursor = ''; }}>
-              <Exterior floors={itg.floors} usage={itg.usage} hour={14} norm={itg.norm} alertRooms={new Set()} sky={skyAt(14)}
-                fade={itgFade} onPickRoom={() => {}} canPick={() => false} mode={pal.mode} />
-            </group>
-          )}
+          {/* IT관(102)도 평소엔 다른 건물처럼 윤곽 상자 + 예상 대비 사용량 색. 누르면 층·방 3D(자세히 보기)로 들어간다 */}
+          <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf colorOf={colorOf} floorsOf={floorsOf} />
           {detail && itg && (
             <Suspense fallback={null}>
               <Interior floors={itg.floors} usage={detailData?.usage ?? itg.usage} hour={detailData ? hour : 14} norm={detailData ? maxRoomKw(detailData.usage) : itg.norm}
