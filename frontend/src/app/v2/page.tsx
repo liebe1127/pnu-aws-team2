@@ -9,6 +9,7 @@ import { fmt } from '@/components/Widget';
 import { pctColor } from '@/lib/campus-status';
 import * as api from '@/lib/api';
 import type { AskResponse, HistoryItem, MetaResponse } from '@/lib/types';
+import { BatteryLogo, IntroSplash } from '@/components/Brand';
 import './v2.css';
 
 const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
@@ -20,19 +21,6 @@ const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 type Row = { building_code?: unknown; name?: unknown; value?: unknown; rel?: unknown; level?: unknown; cluster?: unknown };
 type Meta = MetaResponse & { campus_monthly?: { month: string; kwh: number }[] };
 type BMeta = { building_code?: string; building_id?: string; name?: string; use?: string; sqm?: number; floors_above?: number | null };
-/** 로고: 하늘색 건전지 + 흰 십자(건강한 전기 지키미). 테마와 관계없이 하늘색 */
-function BatteryLogo() {
-  return (
-    <svg className="v2-logo" viewBox="0 0 32 32" width="26" height="26" aria-hidden="true">
-      <defs><linearGradient id="v2-bat" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stopColor="#38bdf8" /><stop offset="1" stopColor="#0284c7" /></linearGradient></defs>
-      <rect x="12" y="2.5" width="8" height="3.5" rx="1.2" fill="#0ea5e9" />
-      <rect x="6.5" y="5.5" width="19" height="24" rx="5" fill="url(#v2-bat)" />
-      <rect x="9" y="8" width="14" height="19" rx="3" fill="#ffffff" opacity="0.18" />
-      <path d="M14.4 11.5h3.2v4.1h4.1v3.2h-4.1v4.1h-3.2v-4.1h-4.1v-3.2h4.1z" fill="#ffffff" />
-    </svg>
-  );
-}
-
 /** 브라우저 음성 인식(Web Speech API, 타입 정의가 없어 필요한 만큼만) */
 interface SpeechRec {
   lang: string; interimResults: boolean; continuous: boolean; maxAlternatives: number;
@@ -302,7 +290,7 @@ export default function V2Page() {
 
       {/* 상단 */}
       <header className="v2-nav">
-        <a className="v2-brand" href={`${BASE_PATH}/v2/`} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo />건전지<small>건강한 전기 지키미</small></a>
+        <a className="v2-brand" href={`${BASE_PATH}/v2/`} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
         <span className="v2-spacer" />
         {/* 알림: 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
         <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
@@ -433,6 +421,7 @@ export default function V2Page() {
         </>}
       </aside>
       {toast && <div className={`toast ${toast.ok ? 'ok' : ''}`} role="status">{toast.text}</div>}
+      <IntroSplash />
     </div>
   );
 }
