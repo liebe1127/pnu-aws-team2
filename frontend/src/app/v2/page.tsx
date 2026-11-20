@@ -11,7 +11,7 @@ import * as api from '@/lib/api';
 import type { AskResponse, CampusSeries, HistoryItem, MetaResponse } from '@/lib/types';
 import { BatteryLogo, IntroSplash } from '@/components/Brand';
 import { EU, T, dataKind, meterDef, unitSuffix, useProfile } from '@/lib/terms';
-import { DEFAULT_DATASET, withDatasetHref } from '@/lib/dataset';
+import { DEFAULT_DATASET, useDatasetId, withDatasetHref } from '@/lib/dataset';
 import './v2.css';
 import Tour, { openTour } from './Tour';
 
@@ -128,6 +128,7 @@ export default function V2Page() {
     document.body.style.cursor = 'ns-resize';
     addEventListener('pointermove', move); addEventListener('pointerup', up);
   };
+  const dsId = useDatasetId(); // 링크·문구용(정적 HTML과 첫 그림을 맞추고 붙은 뒤 URL 현장으로)
   const [roomFocus, setRoomFocus] = useState<{ room?: string; floor?: number; seq: number } | null>(null);
   // AI 분석(오른쪽 대화창): /ask (배포 = Bedrock). 처리 중이면 새 질문을 받지 않고 알린다.
   // 지도 안 IT관 3D를 열어 둔 동안은 context로 IT관(102)을 보낸다(질문에 건물이 없을 때만 IT관으로 해석, api-contract)
@@ -194,7 +195,7 @@ export default function V2Page() {
         const code = String(r.building_code), v = relOf(r)!, raw = num(r.value);
         const ex = m === baseMeter ? candidates.find((c) => c.code === code)?.excess : null;
         return { key: `${m}:${code}`, meter: m, label, code, name: String(r.name), value: v, ref,
-          when: mon ? `${Number(mon)}월` : '', text: `캠퍼스보다 +${v.toFixed(1)}%p${raw != null ? ` · 예상 대비 ${pct(raw)}` : ''}${ex != null ? ` (${fmt(ex)} ${EU()})` : ''}` };
+          when: mon ? `${Number(mon)}월` : '', text: `${T().site}보다 +${v.toFixed(1)}%p${raw != null ? ` · 예상 대비 ${pct(raw)}` : ''}${ex != null ? ` (${fmt(ex)} ${EU()})` : ''}` };
       });
     }).sort((a, b) => b.value - a.value);
   }, [brief, otherBriefs, meta, candidates]);
@@ -408,7 +409,7 @@ export default function V2Page() {
 
       {/* 상단 */}
       <header className="v2-nav">
-        <a className="v2-brand" href={withDatasetHref(`${BASE_PATH}/`)} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
+        <a className="v2-brand" href={withDatasetHref(`${BASE_PATH}/`, dsId)} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
         <span className="v2-spacer" />
         {/* 알림: 오른쪽 묶음 맨 왼쪽(펼쳐질 때 테마 버튼을 가리지 않게). 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
         <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
@@ -464,7 +465,7 @@ export default function V2Page() {
           {!picked ? <p className="v2-empty">지도에서 건물을 고르세요</p> : (
             <>
               <div className="v2-stat">
-                <div><b style={{ color: selPct !== null ? pctColor(selPct) : undefined }}>{pct(selPct)}</b><span>예상 대비{selRel !== null ? ` · 캠퍼스보다 ${selRel > 0 ? '+' : ''}${selRel.toFixed(1)}%p` : ''}</span></div>
+                <div><b style={{ color: selPct !== null ? pctColor(selPct) : undefined }}>{pct(selPct)}</b><span>예상 대비{selRel !== null ? ` · ${T().site}보다 ${selRel > 0 ? '+' : ''}${selRel.toFixed(1)}%p` : ''}</span></div>
                 <div className="r"><b>{sel ? (isWarn(sel) ? '주의' : '정상') : '–'}</b><span>{selCand ? '우선 조사' : '상태'}</span></div>
               </div>
               <div className="v2-tiles">
@@ -496,7 +497,7 @@ export default function V2Page() {
             <div><small>우선 조사</small><b>{meter === baseMeter && !tlRows ? candidates.length : '–'}</b></div>
           </div>
           <div className="v2-histo">
-            <small>{T().unit}별 예상 대비 분포{selBin >= 0 ? ' · 강조 = 고른 건물' : ''}</small>
+            <small>{T().unit}별 예상 대비 분포{selBin >= 0 ? ` · 강조 = 고른 ${T().unit}` : ''}</small>
             <div>{hist9.map((h, i) => <i key={i} className={i === selBin ? 'on' : ''} style={{ height: `${(h / hiMax) * 100}%` }} title={`${bins[i]}%~ · ${h}곳`} />)}</div>
           </div>
           {monthly.length > 0 && (
@@ -535,7 +536,7 @@ export default function V2Page() {
         <header>
           <nav className="v2-ctabs" role="tablist" aria-label="오른쪽 창">
             <button role="tab" aria-selected="true" className="v2-ctab on">AI 분석</button>
-            <a role="tab" aria-selected="false" className="v2-ctab" href={withDatasetHref(`${BASE_PATH}/dashboard/`)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석</a>
+            <a role="tab" aria-selected="false" className="v2-ctab" href={withDatasetHref(`${BASE_PATH}/dashboard/`, dsId)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석</a>
           </nav>
           <button className="v2-minbtn" onClick={() => toggleMin('ai')} aria-expanded={!aiMin} aria-label={aiMin ? '펼치기' : '최소화'} title={aiMin ? '펼치기' : '최소화'}>{aiMin ? '+' : '−'}</button>
         </header>
@@ -578,7 +579,7 @@ export default function V2Page() {
           <button type="button" className={`v2-mic${listening ? ' on' : ''}`} onClick={toggleVoice} aria-pressed={listening} aria-label={listening ? '음성 입력 멈추기' : '음성으로 질문하기'} title={listening ? '듣는 중… (누르면 멈춤)' : '음성으로 질문하기'}>
             <svg viewBox="0 0 24 24" width="16" height="16" aria-hidden="true"><path fill="currentColor" d="M12 14a3 3 0 0 0 3-3V5a3 3 0 0 0-6 0v6a3 3 0 0 0 3 3zm5-3a5 5 0 0 1-10 0H5a7 7 0 0 0 6 6.92V21h2v-3.08A7 7 0 0 0 19 11z" /></svg>
           </button>
-          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={listening ? '듣는 중… 말씀하세요' : busy ? '분석 중이에요…' : '질문하기 (예: 5월에 왜 많이 썼어?)'} aria-label="질문"
+          <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={listening ? '듣는 중… 말씀하세요' : busy ? '분석 중이에요…' : (dsId === DEFAULT_DATASET ? '질문하기 (예: 5월에 왜 많이 썼어?)' : '질문하기 (예: 오늘 뭐부터 봐야 돼?)')} aria-label="질문"
             onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} />
           <button type="submit" disabled={!input.trim() || !!busy} aria-label={busy ? '분석 중' : '보내기'} aria-busy={!!busy} className={busy ? 'busy' : ''}>{busy ? <span className="v2-spin sm" aria-hidden="true" /> : '↑'}</button>
         </form>

@@ -384,7 +384,7 @@ export default function DashboardPage() {
   return (
     <div className="app hud-app with-map">
       <header className="topbar">
-        <a className="brand" href={withDatasetHref(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/`)} title={`첫 화면으로 · ${TM.site} 에너지`}><BatteryLogo size={28} />건전지<small>건강한 전기 지키미</small></a>
+        <a className="brand" href={withDatasetHref(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/`, datasetId)} title={`첫 화면으로 · ${TM.site} 에너지`}><BatteryLogo size={28} />건전지<small>건강한 전기 지키미</small></a>
         {datasets.length > 1 && (
           <label className="user-pick">
             <span className="sr">현장</span>

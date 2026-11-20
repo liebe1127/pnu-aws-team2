@@ -182,7 +182,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   const status: CampusStatus = useMemo(() => ({
     data: dataCodes,
     alerts: new Map([...byCode].filter(([, r]) => r.level === 'warn' || r.level === 'alert')
-      .map(([c, r]) => [c, typeof r.rel === 'number' ? `주의 · 캠퍼스보다 ${r.rel > 0 ? '+' : ''}${r.rel.toFixed(1)}%p` : `주의 · 예상 대비 ${typeof r.value === 'number' ? `${r.value > 0 ? '+' : ''}${r.value.toFixed(1)}%` : '증가'}`])),
+      .map(([c, r]) => [c, typeof r.rel === 'number' ? `주의 · ${TM.site}보다 ${r.rel > 0 ? '+' : ''}${r.rel.toFixed(1)}%p` : `주의 · 예상 대비 ${typeof r.value === 'number' ? `${r.value > 0 ? '+' : ''}${r.value.toFixed(1)}%` : '증가'}`])),
   }), [byCode, dataCodes]);
   const colorOf = useCallback((b: CampusBuilding) => {
     if (!b.code) return null;
