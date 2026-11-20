@@ -106,3 +106,44 @@
 .itg-tag .tag-dot { display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: #FF4F45; margin-right: 6px; vertical-align: 1px; opacity: 0.7; }
 .itg-toggles button.itg-direct { border-color: #E3B341; color: #E3B341; }
 .itg-toggles button.itg-direct.on { background: #E3B341; color: #0A0F14; font-weight: 600; }
+/* 주 이동 */
+.itg-week { display: flex; align-items: center; gap: 6px; color: #C9D3DC; font-size: 13px; }
+.itg-week button { width: 28px; height: 28px; display: grid; place-items: center; background: rgba(14, 20, 27, 0.92); border: 1px solid #2c3d50; color: #E8EEF3; border-radius: 4px; cursor: pointer; }
+.itg-week button:disabled { opacity: 0.35; cursor: default; }
+.itg-week label { position: relative; display: flex; align-items: center; gap: 6px; padding: 0 10px; height: 28px; border: 1px solid #2c3d50; border-radius: 4px; background: rgba(14, 20, 27, 0.92); font-variant-numeric: tabular-nums; }
+.itg-week input[type='date'] { background: transparent; border: 0; color: #8C9BAA; font: inherit; font-size: 12px; color-scheme: dark; }
+.itg-week small { color: #8C9BAA; }
+/* 이상 목록: 이번 주 밖이면 흐리게 */
+.itg-alerts { max-height: 200px; overflow-y: auto; }
+.itg-alert.off { opacity: 0.55; }
+.itg-alert.off .dot { background: #5d6b78; box-shadow: none; }
+/* 방 상세 */
+.itg-kpi4 { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 10px; margin: 6px 0 10px; }
+.itg-kpi4 div { display: flex; flex-direction: column; gap: 1px; }
+.itg-kpi4 span { color: #8C9BAA; font-size: 11.5px; }
+.itg-kpi4 b { font-size: 18px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.itg-kpi4 b.up { color: #FF8A82; }
+.itg-kpi4 b i { font-size: 11px; color: #8C9BAA; font-weight: 400; margin-left: 3px; }
+.itg-kpi4 small { color: #6E7E8E; font-size: 11px; }
+.itg-line { width: 100%; height: 70px; display: block; }
+.itg-line-key { display: flex; align-items: center; gap: 6px; color: #8C9BAA; font-size: 11px; margin: 4px 0 8px; }
+.itg-line-key i { display: inline-block; width: 16px; height: 0; border-top: 2px solid #5FD3E8; }
+.itg-line-key i.dash { border-top: 1.5px dashed #8C9BAA; margin-left: 8px; }
+.itg-month { display: flex; flex-direction: column; gap: 5px; margin: 6px 0 8px; }
+.itg-month .row { display: grid; grid-template-columns: 1fr; gap: 2px; font-size: 11.5px; color: #8C9BAA; position: relative; }
+.itg-month .row i { display: block; height: 6px; border-radius: 2px; }
+.itg-month .row b { position: absolute; right: 0; top: 0; color: #E8EEF3; font-weight: 500; font-variant-numeric: tabular-nums; }
+.itg-why { width: 100%; height: 34px; margin-top: 6px; background: transparent; border: 1px solid #5FD3E8; color: #5FD3E8; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer; }
+.itg-why:hover { background: rgba(95, 211, 232, 0.1); }
+/* 답변: 결론 굵게 + 요점 */
+div.itg-answer { position: relative; padding-right: 34px; }
+.itg-answer b { display: block; font-weight: 600; }
+.itg-answer ul { margin: 4px 0 0; padding-left: 18px; color: #C9D3DC; }
+.itg-answer small { display: block; margin-top: 4px; color: #6E7E8E; font-size: 11.5px; }
+.itg-answer .x { position: absolute; right: 8px; top: 6px; background: none; border: 0; color: #8C9BAA; font-size: 18px; cursor: pointer; }
+/* 2D 대체 화면 */
+.itg-plan2d { position: absolute; inset: 70px 90px 170px 340px; display: flex; flex-direction: column; }
+.itg-plan2d p { margin: 0 0 8px; color: #8C9BAA; font-size: 12px; }
+.itg-plan2d svg { flex: 1; width: 100%; }
+.itg-room { max-height: calc(100vh - 300px); overflow-y: auto; }
+div.itg-answer { max-height: 150px; overflow-y: auto; }

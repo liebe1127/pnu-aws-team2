@@ -19,7 +19,7 @@ export interface Floor {
   rooms: Room[]; corridors: Room[];
 }
 export interface FloorsFile { meta: Record<string, unknown>; floors: Floor[] }
-export interface Usage { start: Date; hours: number; rooms: Record<string, number[]>; source: '가상' | '팀 데이터' }
+export interface Usage { start: Date; hours: number; rooms: Record<string, number[]>; source: '가상' | '팀 데이터'; label?: string }
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
@@ -76,9 +76,34 @@ export async function loadRoomUsage(floors: Floor[]): Promise<Usage> {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`데이터 ${r.status}`);
     const j = await r.json();
-    return Array.isArray(j) ? fromRows(j) : { start: new Date(j.start), hours: j.hours, rooms: j.rooms, source: '팀 데이터' };
+    return Array.isArray(j) ? fromRows(j) : fromWeek(j);
   }
   return mockUsage(floors);
+}
+
+/** 백엔드 주소: NEXT_PUBLIC_API_URL, 없으면 NEXT_PUBLIC_ITGWAN_DATA_URL 의 '/twin?…' 앞부분 */
+export const API_BASE = (process.env.NEXT_PUBLIC_API_URL || (process.env.NEXT_PUBLIC_ITGWAN_DATA_URL || '').replace(/twin\?.*$/, '') || 'http://127.0.0.1:8000').replace(/\/$/, '');
+const KEY = process.env.NEXT_PUBLIC_API_KEY || '';
+
+/** API GET(시간 제한 6초 → 실패하면 화면은 오프라인 가상으로 폴백) */
+export async function apiGet<T>(path: string, ms = 6000): Promise<T> {
+  const ctl = new AbortController();
+  const t = setTimeout(() => ctl.abort(), ms);
+  try {
+    const r = await fetch(`${API_BASE}${path}`, { signal: ctl.signal, headers: KEY ? { 'x-api-key': KEY } : {} });
+    if (!r.ok) throw new Error(`${path.split('?')[0]} ${r.status}`);
+    return (await r.json()) as T;
+  } finally {
+    clearTimeout(t);
+  }
+}
+
+type WeekJson = { start: string; hours: number; rooms: Record<string, number[]>; source?: string };
+const fromWeek = (j: WeekJson): Usage => ({ start: new Date(j.start), hours: j.hours, rooms: j.rooms, source: '팀 데이터', label: j.source });
+
+/** GET /twin?start=&days= — 주 이동·이상 클릭·질문 focus 때 그 주를 다시 읽는다 */
+export async function loadWeek(start: string, days = 7): Promise<Usage> {
+  return fromWeek(await apiGet<WeekJson>(`/twin?start=${start}&days=${days}`, 15000));
 }
 
 function fromRows(rows: { room_id: string | number; timestamp: string; kwh: number }[]): Usage {

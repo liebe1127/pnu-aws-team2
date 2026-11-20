@@ -209,9 +209,22 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
         const f = props.floors.find((fl) => fl.rooms.some((r) => r.id === id));
         const r = f?.rooms.find((rr) => rr.id === id);
         if (f && r) {
-          const x = (r.x + r.w / 2) * S - CX;
+          // 방이 닿은 외벽(가장 가까운 면) 쪽에서 비스듬히 본다 — 정면에 창이 없는 방(예: 310 서쪽 끝)도 창이 보이게
+          const xs = f.outline.map((p) => p[0]);
+          const ys = f.outline.map((p) => p[1]);
+          const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+          const faces = [
+            { d: r.y - y0, n: [0, -1], t: [1, 0], p: [r.x + r.w / 2, y0] },
+            { d: x1 - (r.x + r.w), n: [1, 0], t: [0, 1], p: [x1, r.y + r.h / 2] },
+            { d: r.x - x0, n: [-1, 0], t: [0, -1], p: [x0, r.y + r.h / 2] },
+            { d: y1 - (r.y + r.h), n: [0, 1], t: [-1, 0], p: [r.x + r.w / 2, y1] },
+          ].sort((a, b) => a.d - b.d)[0];
+          const px = faces.p[0] * S - CX;
+          const pz = faces.p[1] * S - CZ;
           const y = floorY(f.level, 1) + WORLD.floorH / 2;
-          c.setLookAt(x + 3.2, y - 0.6, -8.4, x + 0.6, y, -1.2, true);
+          const [nx, nz] = faces.n;
+          const [tx, tz] = faces.t;
+          c.setLookAt(px + nx * 6.8 + tx * 3.2, y - 0.6, pz + nz * 6.8 + tz * 3.2, px - nx * 0.6 + tx * 0.6, y, pz - nz * 0.6 + tz * 0.6, true);
         }
       }
       if (props.focus.view === 'rear') c.setLookAt(5.4, 0.7, 11.2, -0.6, 2.7, 0.6, true);
@@ -308,7 +321,7 @@ function Scene(props: SceneProps) {
       <Labels props={props} explode={explode} />
       <CameraRig props={props} explode={explode} />
       {props.bloom && (
-        <EffectComposer>
+        <EffectComposer key={ext ? "fx-ext" : "fx-int"}>
           {ext ? <N8AO aoRadius={0.5} intensity={1.4} distanceFalloff={0.6} halfRes /> : <></>}
           <Bloom luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={ext ? 0.9 + 0.8 * (1 - sky.daylight) : 1.1} mipmapBlur />
           <Vignette offset={0.3} darkness={ext ? 0.35 : 0.55} />

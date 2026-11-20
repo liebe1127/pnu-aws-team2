@@ -151,8 +151,11 @@ export default function Exterior(p: ExteriorProps) {
         if (f.level >= 2) {
           // 뒷면 큰 유리면(가운데~동쪽)
           all.push(...facadeWindows(f, PB, 'S', 10, 2, { from: 0.42, to: 0.93, wFrac: 0.95, hFrac: 0.93 }));
+          // 뒷면 서쪽 석재 벽의 띠창(서쪽 끝 실습실 등)
+          all.push(...facadeWindows(f, PB, 'S', 6, 1, { from: 0.02, to: 0.4, wFrac: 0.3, hFrac: 0.78 }));
           // 서·동 옆면 띠창
           all.push(...facadeWindows(f, PB, 'E', 3, 1, { from: 0.2, to: 0.8, wFrac: 0.28, hFrac: 0.8 }));
+          all.push(...facadeWindows(f, PB, 'W', 4, 1, { from: 0.12, to: 0.88, wFrac: 0.28, hFrac: 0.8 }));
         }
       }
     }
