@@ -29,7 +29,8 @@ const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 import { useProfile } from '@/lib/terms';
 
 
-export interface MapRow { building_code?: unknown; name?: unknown; value?: unknown; level?: unknown }
+/** value = 예상 대비 %, rel = 그 기간 캠퍼스 중앙값보다 몇 %p 더 썼나(백엔드가 줌. 색은 rel 우선) */
+export interface MapRow { building_code?: unknown; name?: unknown; value?: unknown; rel?: unknown; level?: unknown }
 
 /** 정문 위치(campus.json 좌표, m): 동쪽 진입 도로(tertiary)가 넉넉한터로 들어오는 곳 */
 export const MAIN_GATE: [number, number] = [150, 95];
@@ -179,11 +180,12 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   const status: CampusStatus = useMemo(() => ({
     data: dataCodes,
     alerts: new Map([...byCode].filter(([, r]) => r.level === 'warn' || r.level === 'alert')
-      .map(([c, r]) => [c, `주의 · 예상 대비 ${typeof r.value === 'number' ? `${r.value > 0 ? '+' : ''}${r.value.toFixed(1)}%` : '증가'}`])),
+      .map(([c, r]) => [c, typeof r.rel === 'number' ? `주의 · 캠퍼스보다 ${r.rel > 0 ? '+' : ''}${r.rel.toFixed(1)}%p` : `주의 · 예상 대비 ${typeof r.value === 'number' ? `${r.value > 0 ? '+' : ''}${r.value.toFixed(1)}%` : '증가'}`])),
   }), [byCode, dataCodes]);
   const colorOf = useCallback((b: CampusBuilding) => {
     if (!b.code) return null;
     const r = byCode.get(b.code);
+    if (r && typeof r.rel === 'number') return pctColor(r.rel);
     if (r && typeof r.value === 'number') return pctColor(r.value);
     return null; // 사용량 데이터 없는 건물 = 기본 회색
   }, [byCode]);
