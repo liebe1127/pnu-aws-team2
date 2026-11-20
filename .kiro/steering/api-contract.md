@@ -51,6 +51,9 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 
 ## IT관 디지털 트윈 (초안, 2026-11-20 — 팀 확정 전. 상세: `.kiro/specs/digital-twin/design.md`)
 LLM을 부르지 않는 조회 API. 데이터는 모두 가상(`"virtual": true`)이다.
+- **구현됨 (2026-11-20, B):** `GET /twin?start=YYYY-MM-DD&days=1..7` → `{"start": "2026-08-03T00:00", "hours": 168, "rooms": {room_id: [kWh × hours]}, "virtual": true, "source": "..."}`
+  - 데이터: C의 `it_room_hourly` (2026-01-01 ~ 10-31, 방 176개). `/itgwan` 화면이 `NEXT_PUBLIC_ITGWAN_DATA_URL`로 읽는 형식 A와 같다
+  - 기간 밖·형식 오류는 `400`. 아래 `rooms[].level` 등 확장 형식은 아직 초안
 - `GET /twin?date=YYYY-MM-DD` → `{"building", "virtual", "date", "term", "floors": [{"floor", "height_m", "outline"}],
   "rooms": [{"room_id", "floor", "use", "area_m2", "shape", "kwh": [24], "level": [24], "scheduled": [24]}]}`
   - `level`: `normal` | `warn` | `alert` | `idle`. 하루치를 한 번에 줘서 시간 슬라이더는 추가 호출 없음
