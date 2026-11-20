@@ -15,7 +15,11 @@ TABLES = {
     "buildings": "buildings.parquet",
     "load_shape": "load_shape.parquet",
     "model_coefs": "model_coefs.parquet",
-    "it_room_hourly": "it_room_hourly.parquet",  # IT관 가상 트윈 (있을 때만 로드)
+    # IT관 디지털 트윈(호실 단위, 있을 때만)
+    "it_rooms": "it_rooms.parquet",
+    "it_room_hourly": "it_room_hourly.parquet",
+    "it_room_daily": "it_room_daily.parquet",
+    "it_room_monthly": "it_room_monthly.parquet",
 }
 
 SCHEMA_DOC = """\
@@ -27,6 +31,9 @@ SCHEMA_DOC = """\
 - buildings: 건물. building_id, name(짧은 이름, 예 'Delia'), site_id(캠퍼스 이름, 예 'Bull','Fox','Lamb' — 15개), use(용도),
   sqm(연면적 m²), cluster(패턴 묶음: 24시간 가동형|주간 강의형|냉방 민감형|주말 사용형), weekend_ratio, night_ratio,
   elec_kwh_year, kwh_per_sqm_year(최근 1년 전기), base_load_kw(평일 새벽 중앙값)
+- it_rooms: IT관 호실. room_id('310' 등), floor, name, use, area_sqm / it_room_hourly: room_id, ts, kwh
+- it_room_daily: room_id, date, kwh, class_hours(수업 시간), day_type(평일|주말|공휴일), term(1학기|2학기|여름계절수업|방학)
+- it_room_monthly: room_id, month('2026-08'), kwh, class_hours
 규칙: SELECT만. 캠퍼스별 비교는 buildings.site_id로 GROUP BY. 일·주·월 질문은 energy_daily 사용. energy_hourly는 is_outlier = false 조건 필수. 건물 이름 표시는 buildings.name을 JOIN.
 """
 

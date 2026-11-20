@@ -37,12 +37,19 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
             traceback.print_exc()
             res["pin_suggestion"] = None
         return 200, res
-    if p == "/twin" and method == "GET":  # IT관 가상 트윈 (/itgwan 화면), LLM 없음
+    if p.startswith("/twin") and method == "GET":  # IT관 가상 트윈 (/itgwan 화면), LLM 없음
         from .tools import twin
         try:
-            return 200, twin.week(query.get("start"), query.get("days"))
+            if p == "/twin":
+                return 200, twin.week(query.get("start"), query.get("days"))
+            if p == "/twin/room":
+                return 200, twin.room_detail(query.get("room_id"), query.get("date"))
+            if p == "/twin/anomalies":
+                return 200, twin.anomalies(int(query.get("top") or 8))
         except twin.TwinError as e:
             raise HTTPError(400, str(e)) from e
+        except ValueError as e:
+            raise HTTPError(404, str(e)) from e
     if p == "/briefing" and method == "GET":
         res = agent.briefing(query.get("site"))
         res["pin_suggestion"] = None

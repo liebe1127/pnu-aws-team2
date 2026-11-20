@@ -1,0 +1,59 @@
+"""부산대 가상 데이터(C의 pnu_for_B) 시험: 팀이 심은 이상 A1·A2를 앱이 찾는가, 호실 API·AI 호실 질문.
+data/ 가 부산대 데이터일 때만 돈다 (python data_prep/import_pnu.py && ./data_prep/run.sh data_prep/raw/pnu/csv)."""
+import os
+
+os.environ.setdefault("LLM_PROVIDER", "rule")
+os.environ.setdefault("TEAM2_STORE_DIR", "/tmp/team2-test-store")
+
+import pytest  # noqa: E402
+
+from backend import agent, config, handler  # noqa: E402
+from backend.tools import analytics as A  # noqa: E402
+
+pytestmark = pytest.mark.skipif("부산대" not in str(config.META.get("name", "")), reason="부산대 데이터 전용 시험")
+
+
+def test_campus_64_buildings_and_meta():
+    assert len(A.buildings()) == 64 and A.default_site() == "장전캠퍼스"
+    st, meta = handler.route("GET", "/meta", {}, None, {})
+    assert st == 200 and meta["name"].startswith("부산대") and len(meta["buildings"]) == 64
+
+
+def test_a2_building_405_may():
+    rows = A.anomalies(start="2026-05-01", end="2026-05-31", top=3).facts["rows"]
+    assert rows and rows[0]["building_id"] == "405" and rows[0]["excess_pct"] > 100
+
+
+def test_briefing_falls_back_to_anomaly_month():
+    b = agent.briefing()
+    assert "제2공학관" in b["answer"] and "2026-05" in b["answer"]
+
+
+def test_a1_room_310_first():
+    st, an = handler.route("GET", "/twin/anomalies", {}, None, {})
+    assert st == 200 and an[0]["room_id"] == "310" and an[0]["month"] == "2026-08" and an[0]["injected"]
+    assert all(a["month"] != "2026-01" or a["room_id"] != "101" for a in an)  # 겨울 설비실 오탐 없음
+
+
+def test_twin_room_and_week_contract():
+    st, d = handler.route("GET", "/twin/room", {"room_id": "310", "date": "2026-08-24"}, None, {})
+    assert st == 200 and len(d["hourly"]) == 24 and d["month"]["vs_term_max_pct"] >= 45 and d["virtual"]
+    st, w = handler.route("GET", "/twin", {"start": "2026-08-24", "days": "7"}, None, {})
+    assert st == 200 and w["hours"] == 168 and len(w["rooms"]) == 176  # B의 형식 A 유지
+
+
+def test_twin_room_errors():
+    with pytest.raises(handler.HTTPError):
+        handler.route("GET", "/twin/room", {"room_id": "9999"}, None, {})
+
+
+@pytest.mark.parametrize("q", ["310호 왜 그래?", "IT관 310 왜 많이 썼어?"])
+def test_agent_room_question_with_focus(q):
+    r = agent.ask(q)
+    assert r["intent"] == "room" and r["focus"]["room_id"] == "310" and r["focus"]["floor"] == 3
+    assert "방학" in r["answer"] and any(w["type"] == "floorplan" for w in r["widgets"])
+
+
+def test_agent_twin_overview():
+    r = agent.ask("IT관 어느 방이 이상해?")
+    assert r["intent"] == "twin_overview" and "310" in r["answer"]

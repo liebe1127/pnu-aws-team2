@@ -18,7 +18,7 @@ b = agent.briefing()
 print("기본 캠퍼스:", A.default_site(), "| 브리핑:", b["answer"][:120])
 for q in ["지난주 전기 Top 3", "지난주 이상한 건물 있어?", "데이터 통합 현황"]:
     r = agent.ask(q)
-    assert r["widgets"], q
+    assert r["widgets"] or "없어요" in r["answer"], q
     print("OK", q, "→", r["intent"])
 PY
 echo "완료: data/ 갱신, data/athena 준비, 로컬 질문 확인"

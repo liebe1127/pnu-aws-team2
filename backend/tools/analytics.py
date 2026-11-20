@@ -692,11 +692,24 @@ def briefing(site=None) -> ToolResult:
 
     # Athena는 쿼리마다 1~2초 고정 대기 → 서로 독립인 조회는 동시에 실행한다
     with ThreadPoolExecutor(max_workers=4) as ex_:
-        fa = ex_.submit(anomalies, period_name="last_week", top=6, site=site, reliable_only=True)
-        fc = ex_.submit(campus, period_name="last_week", site=site)
+        win = {"period_name": "last_week"}
+        if not anomalies(period_name="last_week", top=1, site=site, reliable_only=True).facts["rows"]:
+            # 지난주에 이상이 없으면: 최근 30일 → 없으면 올해 가장 큰 이상이 난 '그 달'로 (기간 전체로 넓히면 %가 희석된다)
+            if anomalies(period_name="last_30d", top=1, site=site, reliable_only=True).facts["rows"]:
+                win = {"period_name": "last_30d"}
+            else:
+                y = anomalies(period_name="this_year", top=1, site=site, reliable_only=True).facts["rows"]
+                if y:
+                    bid = y[0]["building_id"]
+                    peak = db.q(f"""SELECT date FROM energy_daily WHERE building_id = '{bid}' AND meter = '{y[0]['meter_key']}'
+ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
+                    first = pd.Timestamp(peak).replace(day=1)
+                    win = {"start": first.date().isoformat(), "end": (first + pd.offsets.MonthEnd(0)).date().isoformat()}
+        fa = ex_.submit(anomalies, top=6, site=site, reliable_only=True, **win)
+        fc = ex_.submit(campus, site=site, **win)
         a = fa.result()
         rows = a.facts["rows"]
-        fx = [ex_.submit(explain, [r["building_id"]], meter=r["meter_key"], period_name="last_week") for r in rows]
+        fx = [ex_.submit(explain, [r["building_id"]], meter=r["meter_key"], **win) for r in rows]
         c = fc.result()
         exs = [f.result() for f in fx]
     # 후보 = 이상일이 있으면서 '기간 전체'로도 예상보다 5% 이상 많은 것 (조사 카드와 같은 기준의 %를 쓴다)
