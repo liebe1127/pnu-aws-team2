@@ -33,3 +33,17 @@ def test_bad_input(start, days):
 
     with pytest.raises(twin.TwinError):
         twin.week(start, days)
+
+
+def test_anomaly_only_310_in_august():
+    from backend.tools import twin
+
+    a = twin.week("2026-08-03", 7)["anomalies"]
+    assert [x["room_id"] for x in a] == ["310"] and a[0]["pct"] >= 20
+
+
+@pytest.mark.parametrize("start", ["2026-01-12", "2026-05-11", "2026-10-19"])
+def test_no_anomaly_in_other_months(start):
+    from backend.tools import twin
+
+    assert twin.week(start, 7)["anomalies"] == []

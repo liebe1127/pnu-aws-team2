@@ -48,6 +48,11 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
         res["pin_suggestion"] = None
         return 200, res
     if p == "/meta" and method == "GET":
+        # api-contract v3: 부산대 장전캠퍼스 데이터(pnu_buildings)가 있으면 그 형식, 없으면 범용 데이터셋 형식(PR #17)
+        from .tools import twin
+        pnu = twin.pnu_meta_or_none()
+        if pnu is not None:
+            return 200, pnu
         site = A.site_of(query.get("site"))
         b = A.buildings()
         b = b[b.site == site]

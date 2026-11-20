@@ -16,6 +16,9 @@ TABLES = {
     "load_shape": "load_shape.parquet",
     "model_coefs": "model_coefs.parquet",
     "it_room_hourly": "it_room_hourly.parquet",  # IT관 가상 트윈 (있을 때만 로드)
+    "it_room_monthly": "it_room_monthly.parquet",
+    "it_rooms": "it_rooms.parquet",
+    "pnu_buildings": "pnu_buildings.parquet",
 }
 
 SCHEMA_DOC = """\
