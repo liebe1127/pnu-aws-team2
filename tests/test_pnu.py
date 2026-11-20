@@ -112,3 +112,14 @@ def test_fast_plan_building_why_leaves_rest_to_llm(q):
 ])
 def test_resolve_buildings_prefers_longer_name(q, ids):
     assert A.resolve_buildings(q) == ids
+
+
+def test_campus_series_405_may_and_units():
+    st, r = handler.route("GET", "/campus/series", {"unit": "month"}, None, {})
+    assert st == 200 and len(r["periods"]) == 10 and len(r["pct"]) == 64
+    i = [p["start"] for p in r["periods"]].index("2026-05-01")
+    assert r["pct"]["405"][i] - r["baseline_pct"][i] > 80  # A2: 5월 405 가 캠퍼스 기준선보다 크게 튄다
+    w = handler.route("GET", "/campus/series", {"unit": "week", "meter": "gas"}, None, {})[1]
+    assert w["meter"] == "gas" and w["periods"][0]["start"] == "2026-01-01"
+    with pytest.raises(handler.HTTPError):
+        handler.route("GET", "/campus/series", {"unit": "year"}, None, {})

@@ -824,6 +824,36 @@ WHERE b.site_id = '{site}'"""
                        "alerts": [{"name": d["name"], "meter": d["meter"], "excess_pct": d["value"], "vs_campus_pp": d["rel"]} for d in alerts[:8]]}, w, [sql])
 
 
+_SERIES_UNIT = {"month": "month", "week": "week", "day": "day"}
+
+
+def campus_series(meter=None, unit="month", site=None) -> dict:
+    """캠퍼스 지도 시간 막대(LLM 없음): 건물 × 기간(월·주·일)의 예상 대비 %, 기간마다 캠퍼스 기준선(중앙값).
+    화면이 막대를 끌면 이 표에서 바로 칠한다. rel(%p) = pct − baseline[i] (campus() 와 같은 판정 기준)"""
+    site = site_of(site)
+    meter = meter if meter in _meters() else _primary()
+    u = _SERIES_UNIT.get(unit or "month", "month")
+    df = _q(f"""SELECT d.building_id, date_trunc('{u}', d.date) AS p, SUM(d.kwh) AS act, SUM(d.expected_kwh) AS exp
+FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
+WHERE b.site_id = '{site}' AND d.meter = '{meter}' AND d.kwh IS NOT NULL GROUP BY 1, 2 ORDER BY 2""")
+    periods = sorted(pd.to_datetime(df.p.unique()))
+    idx = {p: i for i, p in enumerate(periods)}
+    codes = sorted(df.building_id.unique())
+    pct = {c: [None] * len(periods) for c in codes}
+    for r in df.itertuples():
+        pct[r.building_id][idx[pd.Timestamp(r.p)]] = _r(_pct_vs_expected(r.act, r.exp))
+    base = []
+    for i in range(len(periods)):
+        vs = [pct[c][i] for c in codes if pct[c][i] is not None]
+        base.append(_r(float(np.median(vs))) if vs else None)
+    last = pd.Timestamp(df.p.max()) if len(df) else None
+    first = pd.Timestamp((config.META.get("period") or [periods[0] if periods else config.TODAY])[0])  # 주 단위 첫 주가 데이터 시작 전 월요일로 잡히지 않게
+    span = {"month": pd.offsets.MonthEnd(0), "week": pd.Timedelta(days=6), "day": pd.Timedelta(0)}[u]
+    return {"meter": meter, "label": _mk(meter), "unit": u, "site": site,
+            "periods": [{"start": max(p, first).date().isoformat(), "end": min(p + span, pd.Timestamp(config.TODAY)).date().isoformat()} for p in periods],
+            "baseline_pct": base, "pct": pct, "today": str(config.TODAY), "last": last.date().isoformat() if last is not None else None}
+
+
 # ---------------- 9. 데이터 개요 ----------------
 def overview(site=None) -> ToolResult:
     meta = config.META

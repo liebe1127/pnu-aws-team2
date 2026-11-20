@@ -69,6 +69,14 @@ import type { Profile } from './terms';
 /** GET /datasets 한 줄 */
 export interface DatasetInfo { id: string; name: string; domain: string }
 
+/** GET /campus/series: 캠퍼스 지도 시간 막대. pct[code][i] = 그 기간 예상 대비 %, baseline_pct[i] = 그 기간 건물 중앙값 */
+export interface CampusSeries {
+  meter: string; label: string; unit: 'month' | 'week' | 'day'; today: string;
+  periods: { start: string; end: string }[];
+  baseline_pct: (number | null)[];
+  pct: Record<string, (number | null)[]>;
+}
+
 export interface MetaResponse {
   profile?: Partial<Profile>; // 현장 프로필(용어·미터·확인 항목). 없으면 화면이 부산대 기본값
   name?: string;

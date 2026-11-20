@@ -21,12 +21,12 @@
 .v2 .campus-pane.bare .campus-tools button:hover { background: rgba(255, 255, 255, 0.08); }
 
 /* 카드 공통 */
-.v2-card, .v2-chat { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
+.v2-card, .v2-chat, .v2-time { background: var(--card); border: 1px solid var(--line); border-radius: 14px;
   -webkit-backdrop-filter: blur(18px) saturate(1.1); backdrop-filter: blur(18px) saturate(1.1); }
 .v2-card { padding: 14px 14px 12px; }
 .v2-card > header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 10px; }
-.v2-card > header b { font-size: 13px; font-weight: 600; }
-.v2-card > header small { font-size: 10px; color: var(--dim); padding: 3px 8px; border-radius: 999px; background: var(--tile); }
+.v2-card > header b { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.v2-card > header small { white-space: nowrap; font-size: 10px; color: var(--dim); padding: 3px 8px; border-radius: 999px; background: var(--tile); }
 .v2-tiles { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; }
 .v2-tiles.three { grid-template-columns: repeat(3, 1fr); margin-bottom: 10px; }
 .v2-tiles > div { padding: 8px 10px; border-radius: 9px; background: var(--tile); min-width: 0; }
@@ -228,7 +228,7 @@
 .v2.light .v2-alert-list.all { box-shadow: 0 6px 20px color-mix(in srgb, #241a3d 10%, transparent); }
 /* 건물 분석 카드 머리의 미터 고르기 */
 .v2-meters { display: inline-flex; gap: 2px; margin-left: 8px; padding: 2px; border-radius: 999px; background: var(--tile); }
-.v2-meters button { height: 20px; padding: 0 8px; border: 0; border-radius: 999px; background: none; color: var(--dim) !important; font-size: 10px; cursor: pointer; }
+.v2-meters button { white-space: nowrap; height: 20px; padding: 0 8px; border: 0; border-radius: 999px; background: none; color: var(--dim) !important; font-size: 10px; cursor: pointer; }
 .v2-meters button.on { background: var(--lime); color: var(--lime-ink) !important; font-weight: 600; }
 .v2-alert-list li.on .go, .v2-alert-list li.on .x { background: var(--lime); color: var(--lime-ink) !important; border-color: var(--lime); }
 .v2-alert-list .tip { position: absolute; top: calc(100% + 8px); left: 0; z-index: 10; display: none; flex-direction: column; gap: 2px; min-width: 190px; padding: 9px 11px;
@@ -241,6 +241,26 @@
 .v2.light .v2-alert-list .tip { background: rgba(255, 255, 255, 0.97); box-shadow: 0 6px 20px color-mix(in srgb, #241a3d 12%, transparent); }
 .v2.light .v2-alert-list li.on .go, .v2.light .v2-alert-list li.on .x { color: #fff !important; }
 @media (prefers-reduced-motion: reduce) { .v2-alert-list li { animation: none; } }
+
+/* ---------- 시간 막대(지도 아래 가운데): 월·주·일 · 재생 · 끌기 ---------- */
+.v2-time { position: absolute; z-index: 5; bottom: var(--gap); left: calc(var(--gap) * 2 + var(--side)); right: calc(var(--gap) * 2 + var(--chat));
+  margin: 0 auto; max-width: 620px; height: 46px; display: flex; align-items: center; gap: 10px; padding: 0 12px 0 8px; border-radius: 999px; }
+.v2-time .v2-seg { display: inline-flex; gap: 2px; padding: 2px; border-radius: 999px; background: var(--tile); flex: none; }
+.v2-time .v2-seg button { height: 26px; min-width: 28px; padding: 0 8px; border: 0; border-radius: 999px; background: none; color: var(--dim) !important; font-size: 12px; cursor: pointer; }
+.v2-time .v2-seg button.on { background: var(--lime); color: var(--lime-ink) !important; font-weight: 600; }
+.v2-play { flex: none; width: 30px; height: 30px; border: 1px solid var(--line); border-radius: 50%; background: none; font-size: 10px; cursor: pointer; }
+.v2-play:hover { border-color: var(--lime); }
+.v2-time-label { flex: none; min-width: 92px; font-size: 13px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.v2-time input[type=range] { flex: 1; min-width: 60px; accent-color: var(--lime); }
+.v2-time-note { flex: none; color: var(--dim); font-size: 11px; white-space: nowrap; }
+.v2-time-reset { flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 999px; background: none; font-size: 11px; white-space: nowrap; cursor: pointer; }
+.v2-time-reset:hover { border-color: var(--lime); color: var(--lime); }
+.v2.light .v2-time { box-shadow: 0 6px 20px color-mix(in srgb, #241a3d 10%, transparent); }
+.v2.detail .v2-time { display: none; }
+@media (max-width: 1000px) {
+  .v2-time { position: static; margin: 12px; max-width: none; }
+}
+.v2-months i { cursor: pointer; }
 
 /* ---------- AI 분석 창: 위쪽 손잡이로 높이 조절, 최소화 ---------- */
 .v2-grip { position: absolute; left: 50%; top: 0; transform: translate(-50%, -50%); width: 64px; height: 14px; cursor: ns-resize; z-index: 2; touch-action: none; display: grid; place-items: center; }

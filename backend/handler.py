@@ -187,6 +187,12 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
         res = agent.briefing(query.get("site"), **({"meters": query["meter"]} if query.get("meter") else {}))
         res["pin_suggestion"] = None
         return 200, res
+    if p == "/campus/series" and method == "GET":  # 캠퍼스 지도 시간 막대: 건물 × 기간 예상 대비 %, LLM 없음
+        from .tools import analytics as A
+
+        if query.get("unit") and query["unit"] not in ("month", "week", "day"):
+            raise HTTPError(400, "unit 은 month · week · day 중 하나입니다")
+        return 200, _series_cached(query.get("meter") or "", query.get("unit") or "month", query.get("site") or "", config.TODAY, profile.cur_id())
     if p == "/meta" and method == "GET":
         from .tools import analytics as A
 
@@ -210,6 +216,13 @@ def _route(method: str, path: str, query: dict, body: dict | None, headers: dict
             s.delete_dashboard(user, did)
             return 200, {"ok": True}
     raise HTTPError(404, f"{method} {path} 없음")
+
+
+@lru_cache(maxsize=16)
+def _series_cached(meter: str, unit: str, site: str, _today, _profile) -> dict:
+    from .tools import analytics as A
+
+    return A.campus_series(meter or None, unit, site or None)
 
 
 @lru_cache(maxsize=32)
