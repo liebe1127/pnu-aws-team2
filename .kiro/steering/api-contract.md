@@ -48,6 +48,17 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 - `DELETE /dashboard?userId=&dashboardId=` → `{"ok": true}`
 - 대시보드는 질문만 저장한다. 열 때 질문마다 `/ask`를 다시 불러 최신 결과를 그린다.
 
+## IT관 디지털 트윈 (초안, 2026-11-20 — 팀 확정 전. 상세: `.kiro/specs/digital-twin/design.md`)
+LLM을 부르지 않는 조회 API. 데이터는 모두 가상(`"virtual": true`)이다.
+- `GET /twin?date=YYYY-MM-DD` → `{"building", "virtual", "date", "term", "floors": [{"floor", "height_m", "outline"}],
+  "rooms": [{"room_id", "floor", "use", "area_m2", "shape", "kwh": [24], "level": [24], "scheduled": [24]}]}`
+  - `level`: `normal` | `warn` | `alert` | `idle`. 하루치를 한 번에 줘서 시간 슬라이더는 추가 호출 없음
+- `GET /twin/room?room_id=&date=` → `{"room_id", "use", "floor", "virtual", "date",
+  "summary": {"day_kwh", "usual_kwh", "vs_usual_pct", "unscheduled_kwh"},
+  "hourly": [{"hour", "kwh", "usual_kwh", "scheduled", "occupied", "power_state", "setpoint_c", "indoor_temp_c"}],
+  "classes": [{"start", "end"}]}`
+- 없는 방·날짜는 `404`, 형식이 틀리면 `400`
+
 ## WidgetSpec
 ```json
 {"id": "w1", "type": "bar", "title": "지난주 전기 사용량 Top 5", "size": "md", "order": 1,
@@ -62,6 +73,7 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 - `kpi`: `data` = `[{"label": "지난주 사용량", "value": 1234.5, "unit": "kWh", "delta_pct": 12.3, "sub": "작년 같은 주 대비"}]` (카드 여러 개 가능)
 - `table`: `data` 행 배열, 열 순서 = `y` 배열(없으면 키 순서)
 - `campus_map`: `data` = `[{"building_id", "name", "x_pct", "y_pct", "value", "level": "normal|warn|alert"}]`
+- `floorplan` (트윈 초안): `floor`, `data` = `[{"room_id", "shape", "use", "value", "level"}]`, `highlight` = `{"room_id"}`. 방 위치 질문("어느 방이야?")에 쓴다
 - 선택 규칙: 시간 흐름 = line, 항목 간 비교 = bar, 상세 수치 = table, 핵심 숫자 = kpi, 캠퍼스 전체 = campus_map
 
 ## 에러
