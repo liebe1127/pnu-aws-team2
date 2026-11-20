@@ -48,6 +48,9 @@ interface Reopen {
 }
 
 /** "제2공학관(재료관) 5월 왜 많이 썼어?" → 건물 이름 */
+/** 현장 선택(스마트팜 등) — 발표 범위가 부산대라 보류(2026-11-21). 주소 ?dataset= 로는 계속 열린다 */
+const SHOW_SITES = false;
+
 const targetOf = (q: string) => q.match(/^(.+?)(?:\s+\d{1,2}월|\s+최근 30일)?\s+(?:전기\s+)?왜 많이 썼어\?$/)?.[1] ?? null;
 
 export default function DashboardPage() {
@@ -385,7 +388,7 @@ export default function DashboardPage() {
     <div className="app hud-app with-map">
       <header className="topbar">
         <a className="brand" href={withDatasetHref(`${process.env.NEXT_PUBLIC_BASE_PATH || ''}/`, datasetId)} title={`첫 화면으로 · ${TM.site} 에너지`}><BatteryLogo size={28} />건전지<small>건강한 전기 지키미</small></a>
-        {datasets.length > 1 && (
+        {SHOW_SITES && datasets.length > 1 && (
           <label className="user-pick">
             <span className="sr">현장</span>
             <select value={datasetId} aria-label="현장(데이터셋) 선택"
