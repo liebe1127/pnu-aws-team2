@@ -37,7 +37,7 @@ const codeOf = (b: BMeta) => String(b.building_code ?? b.building_id ?? '');
 /** 알림 기준: 예상(예측) 대비 이만큼(%) 이상 더 쓴 건물. 처음 펼침에는 미터마다 많이 쓴 순 ALERT_PER곳(한 미터가 다 차지하지 않게), '외 n곳'으로 전부 */
 const ALERT_PP = 15;
 const ALERT_PP_REF = 25; // 참고용 미터(가스): 예상 모델 오차가 커서 기준을 높인다
-const ALERT_PER = 3;
+const ALERT_PER = 2; // 종이 오른쪽 묶음 맨 왼쪽이라 펼칠 자리가 좁다(로고까지). 나머지는 "외 N곳"
 const md = (s?: string) => (s ? `${s.slice(5, 7)}.${s.slice(8, 10)}` : '');
 
 /** 유리 카드: 머리글 오른쪽 − 버튼으로 최소화(머리글만 남음) */
@@ -172,7 +172,6 @@ export default function V2Page() {
     const bar = brief?.widgets.find((w) => w.type === 'bar' && w.y === 'excess_kwh');
     return (bar?.data ?? []).slice(0, 3).map((d) => ({ name: String(d.label), code: String(d.code ?? ''), month: String(d.month ?? ''), q: typeof d.q === 'string' ? d.q : '', excess: num(d.excess_kwh) }));
   }, [brief]);
-  const warn = useMemo(() => rows.filter((r) => r.level === 'warn' || r.level === 'alert').sort((a, b) => (num(b.value) ?? 0) - (num(a.value) ?? 0)), [rows]);
   const dataCodes = useMemo(() => new Set(buildings.map(codeOf).filter(Boolean)), [buildings]);
   // 알림 = 미터별(전기·가스 …) 브리핑 지도에서 캠퍼스 기준선(그 기간 건물 예상 대비 % 중앙값)보다 ALERT_PP%p 이상 더 쓴 건물, 많이 쓴 순.
   // 예상 모델은 달마다 캠퍼스 전체가 같이 틀려서(예: 9월 전기 +21%) 예상 대비 %만 보면 모두가 뜬다
@@ -231,6 +230,9 @@ export default function V2Page() {
   // 방별 데이터는 전기뿐(가스는 건물 단위만): 다른 미터를 보다가 3D 자세히 보기를 열면 알린다
   useEffect(() => { if (detail && meter !== baseMeter) say(`방별 ${meterLabel(meter)} 데이터는 없어 전기로 보여요`, true); }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
   const briefRows = useMemo(() => (mMap?.data ?? []) as Row[], [mMap]);
+  // 주의 = 종 알림과 같은 기준: 캠퍼스 기준선보다 thr%p 이상(참고용 미터는 더 높게). 왼쪽 카드·건물 상태도 이 기준
+  const thr = meterInfo(meter)?.reliability === 'reference' ? ALERT_PP_REF : ALERT_PP;
+  const isWarn = (r?: Row) => (num(r?.rel) ?? -Infinity) >= thr;
   const briefMonth = mMap?.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
   const briefStart = mMap?.title.match(/(\d{4}-\d{2}-\d{2})\s*~/)?.[1];
 
@@ -277,10 +279,10 @@ export default function V2Page() {
     const i = Math.min(ti, ser.periods.length - 1), base = ser.baseline_pct[i] ?? 0;
     return Object.entries(ser.pct).map(([code, a]) => {
       const v = a[i], rel = v == null ? null : Math.round((v - base) * 10) / 10;
-      return { building_code: code, name: nameByCode.get(code) ?? code, value: v, rel, level: rel != null && rel >= ALERT_PP ? 'warn' : 'normal',
+      return { building_code: code, name: nameByCode.get(code) ?? code, value: v, rel, level: rel != null && rel >= thr ? 'warn' : 'normal',
         cluster: briefRows.find((r) => String(r.building_code) === code)?.cluster } as Row;
     });
-  }, [ti, ser, nameByCode, briefRows]);
+  }, [ti, ser, nameByCode, briefRows, thr]);
   const DOW = ['일', '월', '화', '수', '목', '금', '토'];
   const perLabel = (k: number, long = false) => {
     const p = ser?.periods[k];
@@ -300,7 +302,8 @@ export default function V2Page() {
   const selPct = num(sel?.value);
   const selRel = num(sel?.rel);
   const total = rows.length || buildings.length;
-  const normal = rows.filter((r) => r.level === 'normal').length;
+  const nWarn = mRows.filter(isWarn).length;
+  const normal = mRows.filter((r) => num(r.rel) !== null).length - nWarn;
   const monthly = meta?.campus_monthly ?? [];
   const leadMonth = candidates[0]?.month;
   // 지도 조작 막대의 ‹ › = 건물 번호 순서(101 → 102 → … → 410 → 410-1 → …)로 이동. 처음·끝에서는 반대쪽 끝으로 돈다
@@ -324,7 +327,7 @@ export default function V2Page() {
     : candidates.find((c) => c.name === name)?.q || `${name}${leadMonth ? ` ${Number(leadMonth.slice(5))}월` : ''} 왜 많이 썼어?`;
 
   // 예상 대비 % 분포(10%p 구간)
-  const vals = rows.map((r) => num(r.value)).filter((v): v is number => v !== null);
+  const vals = mRows.map((r) => num(r.value)).filter((v): v is number => v !== null);
   const bins = Array.from({ length: 9 }, (_, i) => -30 + i * 10);
   const hist9 = bins.map((b, i) => vals.filter((v) => (i === 0 ? v < b + 10 : i === bins.length - 1 ? v >= b : v >= b && v < b + 10)).length);
   const selBin = selPct === null ? -1 : bins.findIndex((b, i) => (i === 0 ? selPct < b + 10 : i === bins.length - 1 ? selPct >= b : selPct >= b && selPct < b + 10));
@@ -403,9 +406,7 @@ export default function V2Page() {
       <header className="v2-nav">
         <a className="v2-brand" href={withDatasetHref(`${BASE_PATH}/`)} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
         <span className="v2-spacer" />
-        <button className="v2-help" onClick={openTour} aria-label="사용 안내 다시 보기" title="사용 안내">?</button>
-        <a className="v2-navlink" href={withDatasetHref(`${BASE_PATH}/dashboard/`)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석 대시보드 →</a>
-        {/* 알림: 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
+        {/* 알림: 오른쪽 묶음 맨 왼쪽(펼쳐질 때 ?·분석 대시보드를 가리지 않게). 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
         <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
           {bellOpen && (
             <ul className={`v2-alert-list${allAlerts ? ' all' : ''}`} aria-label="알림 건물">
@@ -432,6 +433,8 @@ export default function V2Page() {
             <span className={`cnt gas${nGas ? '' : ' zero'}`}><i aria-hidden="true">🔥</i>{nGas}</span>
           </button>
         </div>
+        <button className="v2-help" onClick={openTour} aria-label="사용 안내 다시 보기" title="사용 안내">?</button>
+        <a className="v2-navlink" href={withDatasetHref(`${BASE_PATH}/dashboard/`)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석 대시보드 →</a>
         <button className={`v2-switch ${mode}`} role="switch" aria-checked={mode === 'light'} aria-label={mode === 'dark' ? '라이트 모드로 전환' : '다크 모드로 전환'}
           onClick={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}>
           <span className="ico moon" aria-hidden="true">☾</span><span className="ico sun" aria-hidden="true">☀</span><i aria-hidden="true" />
@@ -452,12 +455,13 @@ export default function V2Page() {
               {meta!.meters!.map((m) => <button key={m} role="radio" aria-checked={meter === m} className={meter === m ? 'on' : ''} onClick={() => setMeter(m)}>{meterLabel(m)}</button>)}
             </span>
           )}
-          <small>{perText ? `${perText} · ` : ''}{meterInfo(meter)?.reliability === 'reference' ? '참고용' : isPnu ? (tlRows ? '가상' : '가상 데이터') : dataKind()}</small></>} min={mins.includes('b')} onMin={toggleMin}>
+          {/* 칩은 기간만. 데이터 종류(가상·참고용)는 올리면 보이게(팀 규칙: 가상 데이터 표시) */}
+          {perText && <small title={meterInfo(meter)?.reliability === 'reference' ? '참고용(예상 모델 오차 큼)' : isPnu ? '가상 데이터' : dataKind()}>{perText}</small>}</>} min={mins.includes('b')} onMin={toggleMin}>
           {!picked ? <p className="v2-empty">지도에서 건물을 고르세요</p> : (
             <>
               <div className="v2-stat">
                 <div><b style={{ color: selPct !== null ? pctColor(selPct) : undefined }}>{pct(selPct)}</b><span>예상 대비{selRel !== null ? ` · 캠퍼스보다 ${selRel > 0 ? '+' : ''}${selRel.toFixed(1)}%p` : ''}</span></div>
-                <div className="r"><b>{sel ? (sel.level === 'normal' ? '정상' : '주의') : '–'}</b><span>{selCand ? '우선 조사' : '상태'}</span></div>
+                <div className="r"><b>{sel ? (isWarn(sel) ? '주의' : '정상') : '–'}</b><span>{selCand ? '우선 조사' : '상태'}</span></div>
               </div>
               <div className="v2-tiles">
                 <div><small>초과 사용</small><b>{selCand?.excess != null ? `${fmt(selCand.excess)}` : '–'}<em>{selCand?.excess != null ? ` ${EU()}` : ''}</em></b></div>
@@ -481,11 +485,11 @@ export default function V2Page() {
             </>
           )}
         </Card>
-        <Card id="c" head={<><b>{T().site}</b><small>{meta?.period ? `${md(meta.period[0])}–${md(meta.period[1])}` : ''}</small></>} min={mins.includes('c')} onMin={toggleMin}>
+        <Card id="c" head={<><b>{T().site}</b><small>{meterLabel(meter)} · {tlRows ? perLabel(cur, true) : briefMonth ? `${Number(briefMonth)}월` : meta?.period ? `${md(meta.period[0])}–${md(meta.period[1])}` : ''}</small></>} min={mins.includes('c')} onMin={toggleMin}>
           <div className="v2-tiles three">
             <div><small>정상</small><b>{normal}</b></div>
-            <div><small>주의</small><b className="lime">{warn.length}</b></div>
-            <div><small>우선 조사</small><b>{candidates.length}</b></div>
+            <div title={`캠퍼스 기준선보다 +${thr}%p 이상 (종 알림과 같은 기준)`}><small>주의</small><b className="lime">{nWarn}</b></div>
+            <div><small>우선 조사</small><b>{meter === baseMeter && !tlRows ? candidates.length : '–'}</b></div>
           </div>
           <div className="v2-histo">
             <small>{T().unit}별 예상 대비 분포{selBin >= 0 ? ' · 강조 = 고른 건물' : ''}</small>
