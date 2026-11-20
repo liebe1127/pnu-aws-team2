@@ -10,7 +10,10 @@ import { pctColor } from '@/lib/campus-status';
 import * as api from '@/lib/api';
 import type { AskResponse, CampusSeries, HistoryItem, MetaResponse } from '@/lib/types';
 import { BatteryLogo, IntroSplash } from '@/components/Brand';
+import { EU, T, dataKind, meterDef, unitSuffix, useProfile } from '@/lib/terms';
+import { DEFAULT_DATASET, withDatasetHref } from '@/lib/dataset';
 import './v2.css';
+import Tour, { openTour } from './Tour';
 
 const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
   ssr: false,
@@ -49,6 +52,11 @@ function Card({ id, head, min, onMin, children }: { id: string; head: React.Reac
 
 export default function V2Page() {
   const [userId] = useState('u1');
+  const prof = useProfile(); // 현장 프로필(용어·단위). 부산대는 지금 문구 그대로
+  const isPnu = prof.id === DEFAULT_DATASET;
+  const primaryLabel = meterDef(prof.primary_meter ?? 'electricity').label;
+  // 브리핑(기본 호출)의 미터 = 현장 기준 미터. 부산대 = 전기
+  const baseMeter = isPnu ? 'electricity' : (prof.primary_meter ?? 'electricity');
   const [meta, setMeta] = useState<Meta | null>(null);
   const [brief, setBrief] = useState<AskResponse | null>(null);
   const [chat, setChat] = useState<Entry[]>([]); // AI 분석 대화(오래된 것부터)
@@ -92,12 +100,20 @@ export default function V2Page() {
   const aiMin = mins.includes('ai');
   const chatRef = useRef<HTMLElement>(null);
   const [chatH, setChatH] = useState<number | null>(null);
-  const colRef = useRef<HTMLDivElement>(null); // 오른쪽 열(위 = 분석 결과, 아래 = AI 분석 대화). 대화창은 최대 절반
+  const colRef = useRef<HTMLDivElement>(null); // 오른쪽 열 = AI 분석 대화 하나(답의 그래프·수치는 답 아래에 펼침)
   const clampH = (h: number) => {
     const col = colRef.current?.getBoundingClientRect().height ?? ((typeof window === 'undefined' ? 900 : window.innerHeight) - 140);
     return Math.round(Math.max(160, Math.min(h, (col - 10) / 2)));
   };
   const [selId, setSelId] = useState<string | null>(null); // null = 가장 최근 답
+  // 분석 경과 초(스피너 옆 'N초')
+  const [waitSec, setWaitSec] = useState(0);
+  useEffect(() => {
+    if (!busy) { setWaitSec(0); return; }
+    const t0 = Date.now();
+    const id = setInterval(() => setWaitSec(Math.floor((Date.now() - t0) / 1000)), 500);
+    return () => clearInterval(id);
+  }, [busy]);
   const resEntry = chat.find((e) => e.id === selId) ?? chat[chat.length - 1];
   useEffect(() => { try { const v = Number(localStorage.getItem('v2.chatH')); if (v > 0) setChatH(v); } catch { /* 저장 불가 */ } }, []);
   const saveChatH = (h: number | null) => { setChatH(h); try { if (h) localStorage.setItem('v2.chatH', String(h)); else localStorage.removeItem('v2.chatH'); } catch { /* 저장 불가 */ } };
@@ -131,6 +147,12 @@ export default function V2Page() {
     const el = log.current, m = el?.lastElementChild as HTMLElement | null;
     if (el && m) el.scrollTop = m.offsetTop - el.offsetTop;
   }, [chat.length, busy]);
+  // 지난 답을 눌러 펼치면(예전 '분석 결과' 패널 자리 대신) 그 답이 대화창 맨 위로 와서 그래프·수치가 바로 보인다
+  useEffect(() => {
+    if (!selId) return;
+    const el = log.current, m = el?.querySelector<HTMLElement>(`[data-msg="${selId}"]`);
+    if (el && m) el.scrollTo({ top: m.offsetTop - el.offsetTop, behavior: 'smooth' });
+  }, [selId]);
 
   useEffect(() => {
     api.getMeta().then((m) => setMeta(m as Meta)).catch(() => {});
@@ -139,7 +161,7 @@ export default function V2Page() {
   // 알림용: 기준 미터(전기) 말고 다른 미터(가스 …) 브리핑도 받아 둔다
   const [otherBriefs, setOtherBriefs] = useState<Record<string, AskResponse>>({});
   useEffect(() => {
-    (meta?.meters ?? []).filter((m) => m !== 'electricity').forEach((m) => {
+    (meta?.meters ?? []).filter((m) => m !== baseMeter).forEach((m) => {
       api.getBriefing(userId, m).then((b) => setOtherBriefs((o) => ({ ...o, [m]: b }))).catch(() => {});
     });
   }, [meta, userId]);
@@ -156,7 +178,7 @@ export default function V2Page() {
   // 예상 모델은 달마다 캠퍼스 전체가 같이 틀려서(예: 9월 전기 +21%) 예상 대비 %만 보면 모두가 뜬다
   // 기간은 미터마다 브리핑이 고른 달(campus_map 제목의 기간). 지운 알림(미터:번호)은 이 화면에만 저장
   const alerts = useMemo(() => {
-    const briefs: [string, AskResponse | null][] = [['electricity', brief], ...Object.entries(otherBriefs)];
+    const briefs: [string, AskResponse | null][] = [[baseMeter, brief], ...Object.entries(otherBriefs)];
     const info = (m: string) => meta?.meters_info?.find((x) => x.key === m);
     return briefs.flatMap(([m, b]) => {
       const w = b?.widgets.find((x) => x.type === 'campus_map');
@@ -167,9 +189,9 @@ export default function V2Page() {
       const relOf = (r: Row) => num(r.rel) ?? num(r.value);
       return (w.data as Row[]).filter((r) => (relOf(r) ?? -Infinity) >= (ref ? ALERT_PP_REF : ALERT_PP)).map((r) => {
         const code = String(r.building_code), v = relOf(r)!, raw = num(r.value);
-        const ex = m === 'electricity' ? candidates.find((c) => c.code === code)?.excess : null;
+        const ex = m === baseMeter ? candidates.find((c) => c.code === code)?.excess : null;
         return { key: `${m}:${code}`, meter: m, label, code, name: String(r.name), value: v, ref,
-          when: mon ? `${Number(mon)}월` : '', text: `캠퍼스보다 +${v.toFixed(1)}%p${raw != null ? ` · 예상 대비 ${pct(raw)}` : ''}${ex != null ? ` (${fmt(ex)} kWh)` : ''}` };
+          when: mon ? `${Number(mon)}월` : '', text: `캠퍼스보다 +${v.toFixed(1)}%p${raw != null ? ` · 예상 대비 ${pct(raw)}` : ''}${ex != null ? ` (${fmt(ex)} ${EU()})` : ''}` };
       });
     }).sort((a, b) => b.value - a.value);
   }, [brief, otherBriefs, meta, candidates]);
@@ -177,7 +199,7 @@ export default function V2Page() {
   useEffect(() => { try { setDismissed(JSON.parse(localStorage.getItem('v2.dismissed') || '[]')); } catch { /* 저장 불가 */ } }, []);
   const saveDismissed = (d: string[]) => { setDismissed(d); try { localStorage.setItem('v2.dismissed', JSON.stringify(d)); } catch { /* 저장 불가 */ } };
   const live = alerts.filter((a) => !dismissed.includes(a.key));
-  const nElec = live.filter((a) => a.meter === 'electricity').length;
+  const nElec = live.filter((a) => a.meter === baseMeter).length;
   const nGas = live.filter((a) => a.meter === 'gas').length;
   const [allAlerts, setAllAlerts] = useState(false);
   const shown = allAlerts ? live : live.filter((a) => live.filter((x) => x.meter === a.meter).indexOf(a) < ALERT_PER);
@@ -201,11 +223,13 @@ export default function V2Page() {
 
   // 건물 분석의 미터: 알림을 누르면 그 알림의 미터, 카드 머리의 전기·가스 버튼으로도 바꾼다. 미터마다 브리핑 기간(달)이 다르다
   const [meter, setMeter] = useState('electricity');
+  // 현장의 기준 미터(온실 = 난방(온수))로 시작. 부산대는 전기 그대로
+  useEffect(() => { if (prof.primary_meter && prof.id !== DEFAULT_DATASET) setMeter(prof.primary_meter); }, [prof.id, prof.primary_meter]);
   const meterInfo = (m: string) => meta?.meters_info?.find((x) => x.key === m);
   const meterLabel = (m: string) => meterInfo(m)?.label ?? (m === 'gas' ? '가스' : '전기');
-  const mMap = useMemo(() => (meter === 'electricity' ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map'), [meter, brief, otherBriefs]);
+  const mMap = useMemo(() => (meter === baseMeter ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map'), [meter, brief, otherBriefs, baseMeter]);
   // 방별 데이터는 전기뿐(가스는 건물 단위만): 다른 미터를 보다가 3D 자세히 보기를 열면 알린다
-  useEffect(() => { if (detail && meter !== 'electricity') say(`방별 ${meterLabel(meter)} 데이터는 없어 전기로 보여요`, true); }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (detail && meter !== baseMeter) say(`방별 ${meterLabel(meter)} 데이터는 없어 전기로 보여요`, true); }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
   const briefRows = useMemo(() => (mMap?.data ?? []) as Row[], [mMap]);
   const briefMonth = mMap?.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
   const briefStart = mMap?.title.match(/(\d{4}-\d{2}-\d{2})\s*~/)?.[1];
@@ -272,7 +296,7 @@ export default function V2Page() {
   const sel = picked ? mRows.find((r) => String(r.name) === picked) : undefined;
   const selCode = String(sel?.building_code ?? rows.find((r) => String(r.name) === picked)?.building_code ?? candidates.find((c) => c.name === picked)?.code ?? '');
   const selMeta = buildings.find((b) => codeOf(b) === selCode);
-  const selCand = meter === 'electricity' && !tlRows ? candidates.find((c) => c.code === selCode) : undefined;
+  const selCand = meter === baseMeter && !tlRows ? candidates.find((c) => c.code === selCode) : undefined;
   const selPct = num(sel?.value);
   const selRel = num(sel?.rel);
   const total = rows.length || buildings.length;
@@ -294,7 +318,7 @@ export default function V2Page() {
     goTo(String(b.name), codeOf(b));
   };
   const whyQ = (name: string) => tlRows
-    ? `${name} ${perLabel(cur, true)}${meter !== 'electricity' ? ` ${meterLabel(meter)}` : ''} 왜 많이 썼어?`
+    ? `${name} ${perLabel(cur, true)}${meter !== baseMeter ? ` ${meterLabel(meter)}` : ''} 왜 많이 썼어?`
     : meter !== 'electricity'
     ? `${name}${mMonth ? ` ${Number(mMonth)}월` : ''} ${meterLabel(meter)} 왜 많이 썼어?`
     : candidates.find((c) => c.name === name)?.q || `${name}${leadMonth ? ` ${Number(leadMonth.slice(5))}월` : ''} 왜 많이 썼어?`;
@@ -330,9 +354,9 @@ export default function V2Page() {
     원인: bName ? [whyQ(bName), `${bName} 새벽·주말 사용이 늘었어?`, '지난주 이상한 건물 있어?'] : ['지난주 이상한 건물 있어?'],
     비교: bName ? [`${bName} 비슷한 건물이랑 비교해 줘`, '면적당 전기 사용량 Top 5 건물'] : ['면적당 전기 사용량 Top 5 건물'],
     순위: ['최근 달 전기 사용량 Top 5 건물', '면적당 전기 사용량 Top 5 건물', '지난주 이상한 건물 있어?'],
-    추이: bName ? [`${bName} 최근 4주 전기 추이는?`, '캠퍼스 월별 전기 추이는?'] : ['캠퍼스 월별 전기 추이는?'],
+    추이: bName ? [`${bName} 최근 4주 ${primaryLabel} 추이는?`, `${T().site} 월별 ${primaryLabel} 추이는?`] : [`${T().site} 월별 ${primaryLabel} 추이는?`],
     절약: bName ? [`${bName} 어디서 아낄 수 있어?`, `${bName} 어떻게 해야 해?`] : [],
-    IT관: ['IT관에서 가장 많이 쓰는 방은?', '310호 8월 왜 많이 썼어?'],
+    ...(isPnu ? { IT관: ['IT관에서 가장 많이 쓰는 방은?', '310호 8월 왜 많이 썼어?'] } : {}), // 호실 데이터가 있는 현장만
     데이터: ['데이터 통합 현황'],
   };
   const chips = (TOPICS[topic] ?? sugg).filter((v, i, a) => v && a.indexOf(v) === i);
@@ -372,8 +396,10 @@ export default function V2Page() {
 
       {/* 상단 */}
       <header className="v2-nav">
-        <a className="v2-brand" href={`${BASE_PATH}/v2/`} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
+        <a className="v2-brand" href={withDatasetHref(`${BASE_PATH}/`)} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
         <span className="v2-spacer" />
+        <button className="v2-help" onClick={openTour} aria-label="사용 안내 다시 보기" title="사용 안내">?</button>
+        <a className="v2-navlink" href={withDatasetHref(`${BASE_PATH}/dashboard/`)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석 대시보드 →</a>
         {/* 알림: 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
         <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
           {bellOpen && (
@@ -410,18 +436,18 @@ export default function V2Page() {
       {/* 제목 + 건물 번호 */}
       <section className="v2-title" aria-live="polite">
         {/* 브리핑이 오기 전에는 제목 자리만 비워 둔다(잠깐 '부산대 장전캠퍼스'가 보였다가 바뀌던 깜빡임 방지) */}
-        <h1 style={!picked && !brief ? { visibility: 'hidden' } : undefined}>{picked ?? '부산대 장전캠퍼스'}<small>{selMeta ? `${selCode}동 · ${selMeta.use ?? ''}${selMeta.sqm ? ` · ${fmt(selMeta.sqm)} m²` : ''}` : `건물 ${total}개 · 전기`}</small></h1>
+        <h1 style={!picked && !brief ? { visibility: 'hidden' } : undefined}>{picked ?? (meta?.name || (isPnu ? '부산대 장전캠퍼스' : ''))}<small>{selMeta ? `${selCode}${unitSuffix()} · ${selMeta.use ?? ''}${selMeta.sqm ? ` · ${fmt(selMeta.sqm)} m²` : ''}` : `${T().unit} ${total}개 · ${primaryLabel}`}</small></h1>
       </section>
 
       {/* 왼쪽: 건물 분석 · 캠퍼스 (LLM 없이 브리핑·meta 값으로) */}
       <aside className="v2-left">
-        <Card id="b" head={<><b>건물 분석</b>
+        <Card id="b" head={<><b>{T().unit} 분석</b>
           {(meta?.meters?.length ?? 0) > 1 && (
             <span className="v2-meters" role="radiogroup" aria-label="미터">
               {meta!.meters!.map((m) => <button key={m} role="radio" aria-checked={meter === m} className={meter === m ? 'on' : ''} onClick={() => setMeter(m)}>{meterLabel(m)}</button>)}
             </span>
           )}
-          <small>{perText ? `${perText} · ` : ''}{meterInfo(meter)?.reliability === 'reference' ? '참고용' : tlRows ? '가상' : '가상 데이터'}</small></>} min={mins.includes('b')} onMin={toggleMin}>
+          <small>{perText ? `${perText} · ` : ''}{meterInfo(meter)?.reliability === 'reference' ? '참고용' : isPnu ? (tlRows ? '가상' : '가상 데이터') : dataKind()}</small></>} min={mins.includes('b')} onMin={toggleMin}>
           {!picked ? <p className="v2-empty">지도에서 건물을 고르세요</p> : (
             <>
               <div className="v2-stat">
@@ -429,8 +455,8 @@ export default function V2Page() {
                 <div className="r"><b>{sel ? (sel.level === 'normal' ? '정상' : '주의') : '–'}</b><span>{selCand ? '우선 조사' : '상태'}</span></div>
               </div>
               <div className="v2-tiles">
-                <div><small>초과 사용</small><b>{selCand?.excess != null ? `${fmt(selCand.excess)}` : '–'}<em>{selCand?.excess != null ? ' kWh' : ''}</em></b></div>
-                <div><small>사용 패턴</small><b className="sm">{sel?.cluster ? String(sel.cluster) : '–'}</b></div>
+                <div><small>초과 사용</small><b>{selCand?.excess != null ? `${fmt(selCand.excess)}` : '–'}<em>{selCand?.excess != null ? ` ${EU()}` : ''}</em></b></div>
+                {sel?.cluster ? <div><small>사용 패턴</small><b className="sm">{String(sel.cluster)}</b></div> : null}
                 <div><small>{selMeta?.use ?? '같은 용도'} 순위</small><b>{rank >= 0 ? `${rank + 1}/${peers.length}` : '–'}</b></div>
                 <div><small>용도 중앙값</small><b>{pct(median)}</b></div>
               </div>
@@ -450,20 +476,20 @@ export default function V2Page() {
             </>
           )}
         </Card>
-        <Card id="c" head={<><b>캠퍼스</b><small>{meta?.period ? `${md(meta.period[0])}–${md(meta.period[1])}` : ''}</small></>} min={mins.includes('c')} onMin={toggleMin}>
+        <Card id="c" head={<><b>{T().site}</b><small>{meta?.period ? `${md(meta.period[0])}–${md(meta.period[1])}` : ''}</small></>} min={mins.includes('c')} onMin={toggleMin}>
           <div className="v2-tiles three">
             <div><small>정상</small><b>{normal}</b></div>
             <div><small>주의</small><b className="lime">{warn.length}</b></div>
             <div><small>우선 조사</small><b>{candidates.length}</b></div>
           </div>
           <div className="v2-histo">
-            <small>건물별 예상 대비 분포{selBin >= 0 ? ' · 강조 = 고른 건물' : ''}</small>
+            <small>{T().unit}별 예상 대비 분포{selBin >= 0 ? ' · 강조 = 고른 건물' : ''}</small>
             <div>{hist9.map((h, i) => <i key={i} className={i === selBin ? 'on' : ''} style={{ height: `${(h / hiMax) * 100}%` }} title={`${bins[i]}%~ · ${h}곳`} />)}</div>
           </div>
           {monthly.length > 0 && (
-            <div className="v2-months" aria-label="캠퍼스 월별 전기 사용량(MWh)">
-              <small>월별 전기 · 합계 {fmt(Math.round(monthly.reduce((a, m) => a + m.kwh, 0) / 1000))} MWh</small>
-              <div>{monthly.map((m) => <i key={m.month} className={m.month === (tlRows ? ser?.periods[cur]?.start.slice(0, 7) : leadMonth) ? 'on' : ''} title={`${Number(m.month.slice(5))}월 ${fmt(Math.round(m.kwh / 1000))} MWh · 누르면 지도를 이 달로`}
+            <div className="v2-months" aria-label={`${T().site} 월별 ${primaryLabel} 사용량`}>
+              <small>월별 {primaryLabel} · 합계 {isPnu ? `${fmt(Math.round(monthly.reduce((a, m) => a + m.kwh, 0) / 1000))} MWh` : `${fmt(Math.round(monthly.reduce((a, m) => a + m.kwh, 0)))} ${EU()}`}</small>
+              <div>{monthly.map((m) => <i key={m.month} className={m.month === (tlRows ? ser?.periods[cur]?.start.slice(0, 7) : leadMonth) ? 'on' : ''} title={`${Number(m.month.slice(5))}월 ${isPnu ? `${fmt(Math.round(m.kwh / 1000))} MWh` : `${fmt(Math.round(m.kwh))} ${EU()}`} · 누르면 지도를 이 달로`}
                 onClick={() => { setPlaying(false); setUnit('month'); const k = series[`${meter}:month`]?.periods.findIndex((p) => p.start.startsWith(m.month)); setTi(k != null && k >= 0 ? k : Number(m.month.slice(5)) - 1); }}><b style={{ height: `${(m.kwh / mMax) * 100}%` }} /><span>{Number(m.month.slice(5))}</span></i>)}</div>
             </div>
           )}
@@ -491,24 +517,7 @@ export default function V2Page() {
       )}
 
       <div className="v2-rightcol" ref={colRef}>
-      {/* 위: 분석 결과(고른 답의 그래프·수치·근거를 크게). 아래 대화에서 지난 답을 누르면 그 답으로 바뀐다 */}
-      <section className={`v2-result${mins.includes('res') ? ' min' : ''}`} aria-label="분석 결과" aria-live="polite">
-        <header><b>분석 결과</b><small>{resEntry ? resEntry.question : '질문하면 그래프·수치가 여기에'}</small>
-          <button className="v2-minbtn" onClick={() => toggleMin('res')} aria-expanded={!mins.includes('res')} aria-label={mins.includes('res') ? '펼치기' : '최소화'} title={mins.includes('res') ? '펼치기' : '최소화'}>{mins.includes('res') ? '+' : '−'}</button>
-        </header>
-        {!mins.includes('res') && (
-          <div className="v2-result-body">
-            {resEntry ? <AnswerCard key={resEntry.id} entry={resEntry} focus busy={!!busy} onAsk={(q) => void runAsk(q)} />
-              : <p className="v2-empty">{busy ? '분석 중… (보통 10~30초)' : '아래에서 질문하거나 주제를 고르면, 답의 그래프와 근거가 여기에 크게 나와요.'}</p>}
-          </div>
-        )}
-      </section>
-      <aside className={`v2-chat${aiMin ? ' min' : ''}`} aria-label="AI 분석" style={!aiMin && chatH ? { height: chatH } : undefined} ref={chatRef}>
-        {!aiMin && (
-          <div className="v2-grip" role="separator" aria-orientation="horizontal" aria-label="AI 분석 창 높이 조절 (위아래로 끌기, 화살표 키)" tabIndex={0}
-            onPointerDown={startResize} onDoubleClick={() => saveChatH(null)}
-            onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const cur = chatRef.current?.getBoundingClientRect().height ?? 400; saveChatH(clampH(cur + (e.key === 'ArrowUp' ? 40 : -40))); } }} />
-        )}
+      <aside className={`v2-chat full${aiMin ? ' min' : ''}`} aria-label="AI 분석" ref={chatRef}>
         <header><b>AI 분석</b><small>질문하면 데이터로 답해요</small>
           <button className="v2-minbtn" onClick={() => toggleMin('ai')} aria-expanded={!aiMin} aria-label={aiMin ? '펼치기' : '최소화'} title={aiMin ? '펼치기' : '최소화'}>{aiMin ? '+' : '−'}</button>
         </header>
@@ -521,17 +530,25 @@ export default function V2Page() {
             const pts = lines.filter((l) => l.startsWith('- ')).slice(0, 2).map((l) => l.slice(2));
             const on = resEntry?.id === e.id;
             return (
-              <div key={e.id} className="v2-msg">
+              <div key={e.id} className="v2-msg" data-msg={e.id}>
                 <p className="q">{e.question}</p>
-                <button className={`a short${on ? ' on' : ''}`} onClick={() => setSelId(e.id)} aria-pressed={on} title="위 분석 결과에서 그래프·수치 보기">
-                  <b>{head}</b>
-                  {pts.map((p) => <span key={p}>· {p}</span>)}
-                  <em>{on ? '위에 표시 중' : '그래프·수치 보기 ↑'}</em>
-                </button>
+                {on ? (
+                  // 펼친 답: 그래프·수치·근거를 대화 안 답 아래에 (오른쪽 열 = AI 분석 하나)
+                  <div className="a full">
+                    <AnswerCard key={e.id} entry={e} focus busy={!!busy} onAsk={(q) => void runAsk(q)} />
+                  </div>
+                ) : (
+                  <button className="a short" onClick={() => setSelId(e.id)} aria-pressed={false} title="이 답의 그래프·수치 펼치기">
+                    <b>{head}</b>
+                    {pts.map((p) => <span key={p}>· {p}</span>)}
+                    <em>그래프·수치 펼치기 ↓</em>
+                  </button>
+                )}
               </div>
             );
           })}
-          {busy && <div className="v2-msg"><p className="q">{busy}</p><p className="v2-wait" role="status">분석 중… (보통 10~30초)</p></div>}
+          {busy && <div className="v2-msg" aria-busy="true"><p className="q">{busy}</p>
+            <p className="v2-wait" role="status"><span className="v2-spin" aria-hidden="true" /><span>분석 중… {waitSec}초<small>{waitSec >= 10 ? '서버를 깨우는 중일 수 있어요. 조금만 기다려 주세요' : '보통 10~30초 걸려요'}</small></span></p></div>}
         </div>
         <div className="v2-topics" role="tablist" aria-label="질문 주제">
           {Object.keys(TOPICS).filter((k) => !detail || k === '추천' || k === 'IT관').map((k) => (
@@ -545,13 +562,14 @@ export default function V2Page() {
           </button>
           <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={listening ? '듣는 중… 말씀하세요' : busy ? '분석 중이에요…' : '질문하기 (예: 5월에 왜 많이 썼어?)'} aria-label="질문"
             onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} />
-          <button type="submit" disabled={!input.trim()} aria-label="보내기">↑</button>
+          <button type="submit" disabled={!input.trim() || !!busy} aria-label={busy ? '분석 중' : '보내기'} aria-busy={!!busy} className={busy ? 'busy' : ''}>{busy ? <span className="v2-spin sm" aria-hidden="true" /> : '↑'}</button>
         </form>
         </>}
       </aside>
       </div>
       {toast && <div className={`toast ${toast.ok ? 'ok' : ''}`} role="status">{toast.text}</div>}
       <IntroSplash />
+      <Tour />
     </div>
   );
 }

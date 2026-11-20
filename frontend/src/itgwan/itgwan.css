@@ -411,3 +411,7 @@
 [data-theme='light'] .hud-target span { background: #ffffff; border-bottom-width: 2px; font-weight: 600; box-shadow: 0 1px 3px rgba(15, 23, 42, 0.18); }
 [data-theme='light'] .hud-target .leader, [data-theme='light'] .hud-target .cross::before, [data-theme='light'] .hud-target .cross::after { height: 2px; }
 [data-theme='light'] .hud-target .cross::before { width: 2px; height: 14px; }
+
+/* 번호표는 건물에 붙어 움직인다: 위치 전환 애니메이션 없이, GPU 레이어로 */
+.cmp-badge { transition: none !important; will-change: transform; backface-visibility: hidden; }
+.itg-ask-status { display: flex; align-items: center; gap: 8px; }

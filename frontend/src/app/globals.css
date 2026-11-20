@@ -54,17 +54,17 @@
   --r-in: 2px;
   --r-panel: 0px;
   --float: var(--hud-shadow);
-  /* 증감 글자색: 데이터 척도(초록→빨강) 계열을 바탕에 맞춰 읽히게 */
-  --ok: #7cf24e;
-  --ok-soft: rgba(124, 242, 78, 0.1);
+  /* 증감 글자색: 데이터 척도(파랑→빨강) 계열을 바탕에 맞춰 읽히게 — lib/palette.ts GOOD_TEXT */
+  --ok: #7ab0ff;
+  --ok-soft: rgba(59, 130, 246, 0.12);
   --warn: #f7ef4a;
   --warn-soft: rgba(247, 239, 74, 0.08);
   --bad: #ff5a6e;
   --bad-soft: rgba(255, 46, 99, 0.1);
 }
 [data-theme='light'] {
-  --ok: #2e7d1f;
-  --ok-soft: #eaf6ef;
+  --ok: #1d4ed8;
+  --ok-soft: #eaf1fd;
   --warn: #8a5700;
   --warn-soft: #fff6e4;
   --bad: #c4321c;
@@ -842,3 +842,14 @@ body { background: var(--hud-bg); color: var(--hud-text); }
   @keyframes intro-fade { to { opacity: 0; } }
 }
 html[data-intro-seen='1'] .intro-splash { display: none; }
+
+/* 대시보드 브랜드 = 첫 화면 링크(글자 모양은 그대로) */
+a.brand { color: inherit; text-decoration: none; }
+
+/* 로고 A안 색: 라이트 #0ea5e9, 다크 #38bdf8 */
+.battery-logo { color: #0ea5e9; flex: none; }
+[data-theme='dark'] .battery-logo { color: #38bdf8; }
+
+/* 모션 줄이기: 스피너는 회전 대신 점 깜빡임 */
+@keyframes spinblink { 50% { opacity: 0.25; } }
+@media (prefers-reduced-motion: reduce) { .spinner { animation: spinblink 1.2s steps(2) infinite !important; } }

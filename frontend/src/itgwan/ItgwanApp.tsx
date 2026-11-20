@@ -622,7 +622,7 @@ export default function ItgwanApp({ onClose, onAsk, busy = false }: {
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={pnu ? '예: 310호 왜 그래? · 가장 많이 쓰는 방' : `예: ${roomExample} 왜 그래? · 가장 많이 쓰는 ${TM.subunit}`} onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} aria-label={`${twin} 자유 질문`} />
           <button type="submit" disabled={asking || busy || weekBusy || !q.trim()}>{asking ? '분석 중' : busy ? '다른 분석 중' : '질문하기'}</button>
         </form>
-        {asking && <div className="itg-ask-status" role="status">AI 응답 대기 · {waitingSeconds}초{waitingSeconds >= 8 ? ' · 첫 연결에는 서버 준비 시간이 필요할 수 있습니다.' : ''}</div>}
+        {asking && <div className="itg-ask-status" role="status" aria-busy="true"><span className="spinner" aria-hidden="true" /> AI 분석 중… {waitingSeconds}초{waitingSeconds >= 10 ? ' · 서버를 깨우는 중일 수 있어요' : ''}</div>}
         {answer && (
           <div className="itg-answer" aria-live="polite">
             <small>질문: {answerQuestion}</small>

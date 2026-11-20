@@ -12,7 +12,7 @@ import { useTheme } from './ThemeToggle';
 // 차트 색 (테마별). SVG 속성에는 CSS 변수가 안정적으로 먹지 않아 값으로 둔다. 다크 = IT관 HUD, 라이트 = 같은 구조 밝은 버전
 const PALETTE = {
   dark: {
-    series: ['#00F5FF', '#F7EF4A', '#A8F04C', '#EC8A30', '#C4B5FD', '#94A3B8'], expected: '#94A3B8',
+    series: ['#00F5FF', '#F7EF4A', '#F472B6', '#EC8A30', '#C4B5FD', '#94A3B8'], expected: '#94A3B8',
     grid: 'rgba(148,163,184,0.18)', ink: '#E5E7EB', sub: '#94A3B8', alert: '#FF2E63', hlFill: 'rgba(255,46,99,0.16)', labelBg: '#0B1220', soft: '#F7C24A', softFill: 'rgba(247,194,74,0.14)',
     cursor: 'rgba(148,163,184,0.12)', muted: '#475569', mapBg: '#05090F',
   },
@@ -41,7 +41,7 @@ export function fmt(v: unknown, digits = 1): string {
 
 export const yList = (y: WidgetSpec['y']): string[] => (Array.isArray(y) ? y : y ? [y] : []);
 
-/** 의미에 따른 증감 색: 사용량 증가 = 나쁨(빨강), 감소 = 좋음(초록), 유동인구 등은 중립 */
+/** 의미에 따른 증감 색: 사용량 증가 = 나쁨(빨강), 감소 = 좋음(파랑), 유동인구 등은 중립 */
 export function deltaTone(delta: number, context: string): 'bad' | 'good' | 'neutral' {
   if (/승하차|유동|학기 대비|방학\(|명/.test(context)) return 'neutral';
   if (Math.abs(delta) < 0.05) return 'neutral';

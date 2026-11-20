@@ -8,7 +8,8 @@ const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 export default function Page() {
   useEffect(() => {
     const room = new URLSearchParams(window.location.search).get('room');
-    const q = new URLSearchParams({ building: '102', view: '3d', ...(room ? { room } : {}) });
+    const ds = new URLSearchParams(window.location.search).get('dataset'); // 현장(dataset)은 유지
+    const q = new URLSearchParams({ building: '102', view: '3d', ...(room ? { room } : {}), ...(ds ? { dataset: ds } : {}) });
     window.location.replace(`${BASE_PATH}/dashboard/?${q}`);
   }, []);
   return <p style={{ padding: 24 }}>IT관 3D는 대시보드로 옮겼습니다. 이동하는 중… <a href={`${BASE_PATH}/dashboard/?building=102&view=3d`}>바로 가기</a></p>;

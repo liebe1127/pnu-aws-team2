@@ -1,8 +1,9 @@
-/** 건물 상태 → 3D 색. 정상 = 연초록, 주의 = 주황 (초록→노랑→빨강 척도와 같은 계열), 미조회 = 옅은 회색(점선). (외부 import 없음) */
+/** 건물 상태 → 3D 색. 정상 = 파랑, 주의 = 주황 (파랑→노랑→빨강 척도와 같은 계열), 미조회 = 옅은 회색(점선). 색은 lib/palette.ts 한 곳 */
+import { HEAT_STOPS as STOPS, NORMAL_COLOR } from './palette';
 export type Level = 'normal' | 'warn' | 'unknown';
 
 export const LEVEL_COLOR: Record<Level, string> = {
-  normal: '#A8F04C',
+  normal: NORMAL_COLOR,
   warn: '#EC8A30',
   unknown: '#E3E7ED',
 };
@@ -18,11 +19,11 @@ export function levelOf(v: unknown): Level {
 
 export const colorOf = (v: unknown): string => LEVEL_COLOR[levelOf(v)];
 
-/** 데이터 색 = 초록 → 노랑 → 빨강 (사용자 지정 그라데이션). 지도·증감 표시가 같은 척도를 쓴다 */
-export const HEAT_STOPS = ['#7CF24E', '#A8F04C', '#F7EF4A', '#EC8A30', '#E03A22'];
+/** 데이터 색 = 진한 파랑 → 노랑 → 빨강 (lib/palette.ts). 지도·증감 표시가 같은 척도를 쓴다 */
+export const HEAT_STOPS: readonly string[] = STOPS;
 export const HEAT_GRADIENT = `linear-gradient(to right, ${HEAT_STOPS.join(', ')})`;
-/** 예상 대비 % 척도: −15% 이하 = 초록, 약 +8% = 노랑, +30% 이상 = 빨강.
- *  (건물 대부분이 −15~+15%라 예전 −10~+50%에서는 거의 다 같은 초록이었다) */
+/** 예상 대비 % 척도: −15% 이하 = 진한 파랑, 약 +8% = 노랑, +30% 이상 = 빨강.
+ *  (건물 대부분이 −15~+15%라 예전 −10~+50%에서는 거의 다 같은 색이었다) */
 export const PCT_RANGE: [number, number] = [-15, 30];
 
 const hex = (c: string) => [1, 3, 5].map((i) => parseInt(c.slice(i, i + 2), 16));

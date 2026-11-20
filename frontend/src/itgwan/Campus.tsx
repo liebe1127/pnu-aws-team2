@@ -41,7 +41,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
   overlay: React.RefObject<HTMLDivElement | null>; onPick: (b: CampusBuilding) => void; mode?: Mode;
   /** true면 IT관(102)도 다른 건물처럼 윤곽으로 그린다(IT관 3D 모델이 없는 단독 지도) */
   withSelf?: boolean;
-  /** 건물별 색(초록→노랑→빨강 등). 주면 그 색을 건물 자체에 칠한다. null이면 기본 색 */
+  /** 건물별 색(파랑→노랑→빨강 등). 주면 그 색을 건물 자체에 칠한다. null이면 기본 색 */
   colorOf?: (b: CampusBuilding) => string | null;
   /** 건물별 지상 층수(부산대 데이터). 주면 IT관 모델과 같은 층 높이(WORLD.floorH)로 쌓고, 모르는 건물은 4층 */
   floorsOf?: (b: CampusBuilding) => number | null;
@@ -234,6 +234,9 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     // 배지: 화면 투영 + 겹침 숨김(앞 순위가 자리를 차지).
     // 흔들림 방지: ① 지난 프레임에 보이던 배지를 먼저 놓고, 조금(겹침 판정 70%) 겹쳐도 그대로 둔다 → 경계에서 켜졌다 꺼졌다 하지 않음
     //            ② 위치는 정수 픽셀로(소수점 이동이 글자를 미세하게 떨게 했다) ③ 값이 바뀔 때만 DOM을 고친다
+    // 같은 프레임의 카메라로 투영: 컨트롤이 방금 옮긴 카메라의 역행렬(matrixWorldInverse)은 렌더 직전에야 갱신된다.
+    // 그대로 쓰면 번호표가 한 프레임 늦게 따라와 회전·이동 중 달랑거렸다 → 여기서 먼저 갱신
+    camera.updateMatrixWorld();
     const taken: number[][] = [];
     const show = o > 0.35;
     const opacity = String(Math.min(1, (o - 0.35) / 0.3));
@@ -242,8 +245,9 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       const e = els.current[i];
       if (!e) return;
       v.copy(badges[i].pos).project(camera);
-      const x = Math.round((v.x * 0.5 + 0.5) * size.width);
-      const y = Math.round((-v.y * 0.5 + 0.5) * size.height);
+      // 반올림하지 않는다(정수 픽셀 반올림이 회전 중 1px씩 튀는 떨림을 만들었다). 소수 위치는 translate3d로 GPU가 부드럽게 그린다
+      const x = (v.x * 0.5 + 0.5) * size.width;
+      const y = (-v.y * 0.5 + 0.5) * size.height;
       const k = keep ? 0.7 : 1;
       const w = (i === 0 ? 30 : 24) * k, hgt = 16 * k;
       const hit = !show || v.z > 1 || x < 0 || y < 0 || x > size.width || y > size.height || taken.some(([a, b]) => Math.abs(a - x) < w && Math.abs(b - y) < hgt);
@@ -251,7 +255,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       taken.push([x, y]); next.add(i);
       if (e.style.display) e.style.display = '';
       if (e.style.opacity !== opacity) e.style.opacity = opacity;
-      const tf = `translate(${x}px, ${y}px) translate(-50%, -50%)`;
+      const tf = `translate3d(${x.toFixed(2)}px, ${y.toFixed(2)}px, 0) translate(-50%, -50%)`;
       if (e.style.transform !== tf) e.style.transform = tf;
     };
     badges.forEach((_, i) => { if (shownPrev.current.has(i)) place(i, true); });
