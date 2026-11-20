@@ -18,7 +18,13 @@ NEXT_PUBLIC_ITGWAN_DATA_URL="${API_URL}twin?start=${ITGWAN_WEEK}&days=7" \
 NEXT_PUBLIC_ITGWAN_FOCUS_ROOM="$ITGWAN_FOCUS_ROOM" \
   npm run build
 
-aws s3 sync "$BUILD_DIR/" "s3://${FRONT_BUCKET}/" --delete
+# 캐시: 이름에 해시가 붙는 _next/static = 1년(바뀌면 이름이 바뀜), 나머지(HTML·JSON·이미지) = 매번 확인(no-cache).
+# 캐시 설정이 없으면 브라우저가 옛 HTML을 들고 있어 배포 후에도 예전 화면이 보인다.
+aws s3 sync "$BUILD_DIR/_next/static/" "s3://${FRONT_BUCKET}/_next/static/" --only-show-errors \
+  --cache-control "public, max-age=31536000, immutable"
+aws s3 cp "$BUILD_DIR/" "s3://${FRONT_BUCKET}/" --recursive --exclude "_next/static/*" --only-show-errors \
+  --cache-control "no-cache"
+aws s3 sync "$BUILD_DIR/" "s3://${FRONT_BUCKET}/" --delete --exclude "_next/static/*" --only-show-errors  # 지운 파일 정리
 INV=$(aws cloudfront create-invalidation --distribution-id "$DIST_ID" --paths "/*" \
   --query Invalidation.Id --output text)
 
