@@ -1,10 +1,14 @@
-# 2팀 기획 v2 — BDG2 에너지 AI Agent 대시보드
+# 2팀 기획 v2 — 캠퍼스 + 부산대 정문 상권 에너지 AI Agent 대시보드
 
-> 상태 (2026-11-20 11:10)
-> - 현재 단계: 기획 확정 중 → 다음: CLAUDE.md, 시연 질문·정답지 확정, 구현 시작
-> - 데이터: 부산대 데이터 사용 불가 → BDG2만 사용
-> - 결정 대기: 아래 "열린 결정" 참고
-> - 원본 기획안: 바탕화면 `2팀 기획안 — BDG2 에너지 AI Agent 대시보드.md` (v1). 이 파일은 v1 + 보완 사항
+> 상태 (2026-11-20 12:40)
+> - 브랜치 `prototype/full` (로컬 커밋, push 안 함)
+> - 1층 캠퍼스(BDG2 Bull 교육 건물 63개, 시간 단위): 기능 1~6 동작. 실제 AI(Claude CLI)로 연속 질문 6개 + 화면 E2E 통과
+> - 2층 부산대 정문 상권(장전동, 2026 실데이터): 상가 2,764곳 지도·업종·지번별 구성, 부산대역 학기/방학 유동인구(-20%) 동작
+> - 막힌 것: 건물에너지(월별 전기·가스) = 공공데이터포털 API 키 필요 → 사용자 로그인 대기. 키가 오면 `data_prep/fetch_energy.py --probe` → 수집 → `busan.py` 재실행 → `district_energy` 도구 활성
+> - 배포 안 함: AWS 자격 증명 없음. Bedrock 모델 ID·Langfuse 키는 환경변수 이름만 준비
+> - 팀 원격 PR #1(B 인프라 세팅)과 구조 맞추기 필요 (Strands→LangGraph, Athena→DuckDB 기본)
+> - 실행: `uv venv && uv pip install -r pyproject.toml` → `python data_prep/build.py && python data_prep/busan.py` →
+>   `LLM_PROVIDER=claude_cli python -m backend.server` + `cd frontend && pnpm dev`
 
 ## 1. 목표 (대회 과제 02)
 자연어 질문 → 에이전트가 BDG2 데이터를 조회·분석 → 맞는 위젯을 자동 배치 → 이상 징후와 원인 후보를 근거 숫자와 함께 설명.

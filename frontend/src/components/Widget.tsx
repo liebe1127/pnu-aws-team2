@@ -196,20 +196,33 @@ function CampusMapWidget({ w, onAsk }: { w: WidgetSpec; onAsk: (q: string) => vo
           </pattern>
         </defs>
         <rect width="100" height="56.25" fill="url(#g)" />
-        {w.data.map((d, i) => {
-          const x = Number(d.x_pct ?? 50);
-          const y = (Number(d.y_pct ?? 50) / 100) * 56.25;
-          const level = String(d.level ?? 'normal');
-          const r = level === 'alert' ? 2.2 : level === 'warn' ? 1.8 : 1.4;
-          return (
-            <g key={i} style={{ cursor: 'pointer' }} onClick={() => onAsk(`${d.name} 지난주 왜 많이 썼어?`)}>
-              <title>{`${d.name} · ${fmt(d.value, 2)}`}</title>
-              {level === 'alert' && <circle cx={x} cy={y} r={r + 1.4} fill="none" stroke={LEVEL_COLOR.alert} strokeWidth="0.3" opacity="0.6" />}
-              <circle cx={x} cy={y} r={r} fill={LEVEL_COLOR[level] || LEVEL_COLOR.normal} />
-              <text x={x} y={y + r + 2.4} fontSize="1.9" fill="#c7d2dc" textAnchor="middle">{String(d.name ?? '')}</text>
-            </g>
+        {(() => {
+          // 점이 많으면(실제 상권 지도) 작은 점 + 상위 이상 지점만 이름 표시
+          const dense = w.data.length > 80;
+          const labelled = new Set(
+            dense
+              ? [...w.data].filter((d) => d.level === 'alert').sort((a, b) => Number(b.value ?? 0) - Number(a.value ?? 0)).slice(0, 8).map((d) => d.name)
+              : w.data.map((d) => d.name)
           );
-        })}
+          const order = [...w.data].sort((a, b) => (a.level === 'alert' ? 1 : 0) - (b.level === 'alert' ? 1 : 0));
+          return order.map((d, i) => {
+            const x = Number(d.x_pct ?? 50);
+            const y = (Number(d.y_pct ?? 50) / 100) * 56.25;
+            const level = String(d.level ?? 'normal');
+            const r = dense ? (level === 'alert' ? 1.0 : level === 'warn' ? 0.6 : 0.35) : level === 'alert' ? 2.2 : level === 'warn' ? 1.8 : 1.4;
+            const ask = String(d.ask ?? `${d.name} 지난주 왜 많이 썼어?`);
+            return (
+              <g key={i} style={{ cursor: 'pointer' }} onClick={() => onAsk(ask)}>
+                <title>{`${d.name} · ${fmt(d.value, 2)}${d.category ? ' · ' + d.category : ''}${d.meter ? ' · ' + d.meter : ''}`}</title>
+                {level === 'alert' && !dense && <circle cx={x} cy={y} r={r + 1.4} fill="none" stroke={LEVEL_COLOR.alert} strokeWidth="0.3" opacity="0.6" />}
+                <circle cx={x} cy={y} r={r} fill={LEVEL_COLOR[level] || LEVEL_COLOR.normal} opacity={dense && level === 'normal' ? 0.55 : 1} />
+                {labelled.has(d.name) && (
+                  <text x={x} y={y + r + (dense ? 1.6 : 2.4)} fontSize={dense ? 1.3 : 1.9} fill="#c7d2dc" textAnchor="middle">{String(d.name ?? '')}</text>
+                )}
+              </g>
+            );
+          });
+        })()}
       </svg>
     </div>
   );

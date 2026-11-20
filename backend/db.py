@@ -15,6 +15,12 @@ TABLES = {
     "buildings": "buildings.parquet",
     "load_shape": "load_shape.parquet",
     "model_coefs": "model_coefs.parquet",
+    # 2층: 부산대 정문 상권(있을 때만 로드)
+    "bs_stores": "bs_stores.parquet",
+    "bs_lots": "bs_lots.parquet",
+    "bs_subway_daily": "bs_subway_daily.parquet",
+    "bs_subway_hourly": "bs_subway_hourly.parquet",
+    "bs_energy": "bs_energy.parquet",
 }
 
 SCHEMA_DOC = """\
@@ -26,6 +32,9 @@ SCHEMA_DOC = """\
 - buildings: 건물. building_id, name(짧은 이름, 예 'Delia'), use(College Classroom|College Laboratory|Student Union|Auditorium),
   sqm(연면적 m²), cluster(패턴 묶음: 24시간 가동형|주간 강의형|냉방 민감형|주말 사용형), weekend_ratio, night_ratio,
   elec_kwh_2017, kwh_per_sqm_2017, base_load_kw(평일 새벽 중앙값)
+- bs_stores: 부산대 정문 상권(장전동) 상가. store, category(업종 대분류), subcategory, address, floor, lat, lng, lot(지번 키)
+- bs_lots: 지번(건물 대지)별. lot, address, building_name, stores(상가 수), main_category, food_share
+- bs_subway_daily: station('부산대'|'장전'|'온천장'), date, riders(하루 승하차 합), month, is_weekend, is_term(학기 중)
 규칙: SELECT만. 일·주·월 질문은 energy_daily 사용. energy_hourly는 is_outlier = false 조건 필수. 건물 이름 표시는 buildings.name을 JOIN.
 """
 
@@ -57,6 +66,8 @@ class DuckDBEngine:
 
         self.con = duckdb.connect(":memory:")
         for name, f in TABLES.items():
+            if not (config.DATA_DIR / f).exists():
+                continue
             path = (config.DATA_DIR / f).as_posix()
             self.con.execute(f"CREATE TABLE {name} AS SELECT * FROM read_parquet('{path}')")
         self.con.execute("SET enable_external_access = false")

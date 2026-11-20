@@ -15,6 +15,7 @@ from langgraph.graph import END, StateGraph
 from . import config, db
 from .llm import LLMError, complete_json
 from .tools import analytics as A
+from .tools import busan as B
 
 INTENTS = {
     "ranking": "건물 순위(가장 많이/적게 쓴 건물, Top N). args: meter, period_name|start,end, metric(total|per_sqm), n, order(desc|asc), use, cluster",
@@ -27,7 +28,12 @@ INTENTS = {
     "saving": "절감 여지 추정(얼마 아낄 수 있나). args: building_ids(없으면 캠퍼스 전체)",
     "campus": "캠퍼스 지도/전체 상태. args: period_name|start,end, meter",
     "overview": "데이터 통합 현황(건물 수, 기간, 결측·이상값 처리). args 없음",
+    "district": "[부산 실데이터] 부산대 정문 상권(장전동) 상가 지도·업종 구성·상가 많은 건물. args: category(업종 대분류, 예 '음식'), top, address(특정 지번 예 '장전동 40' — 그 건물의 상가 구성)",
+    "footfall": "[부산 실데이터] 부산대역 유동인구(승하차) 월별·시간대별, 학기 vs 방학. args: station('부산대'|'장전'|'온천장')",
+    "district_energy": "[부산 실데이터] 장전동 상권 건물 월별 전기 × 유동인구: 방학 민감도, 방학 중 대기전력·공실 의심 건물. args: top",
 }
+TOOL_FN = {**A.TOOLS, **B.TOOLS}
+PERIOD_TOOLS = {"ranking", "trend", "compare_period", "anomalies", "explain", "similar", "campus"}
 PERIODS = "yesterday, today, this_week, last_week, this_month, last_month, last_7d, last_30d, this_year (또는 start/end를 YYYY-MM-DD로)"
 
 
@@ -61,7 +67,8 @@ def _history_text(history: list) -> str:
 
 # ---------------- understand ----------------
 UNDERSTAND_SYS = """너는 캠퍼스 에너지 데이터 에이전트의 '질문 이해' 단계다. 사용자의 질문을 실행 계획 JSON으로 바꾼다.
-기준일(오늘) = {today}. 데이터 기간 2016-01-01~2017-12-31. 미터: electricity(전기), steam(증기=난방), chilledwater(냉수=냉방).
+데이터가 두 층이다. (1) 캠퍼스 안: BDG2 교육 건물(시간 단위, 기준일(오늘) = {today}, 2016~2017). (2) 부산대 정문 상권(장전동, 2026 실데이터): 상가·부산대역 승하차·건물 월별 에너지.
+'상권', '장전동', '정문', '상가', '부산대역', '유동인구', '지하철'이 나오면 (2) 도구를 쓴다. 미터: electricity(전기), steam(증기=난방), chilledwater(냉수=냉방).
 건물 목록(이름(용도,패턴묶음)): {buildings}
 
 사용 가능한 도구:
@@ -151,7 +158,14 @@ def rule_understand(q: str, history: list | None = None) -> dict:
     ids = A.resolve_buildings(q)
     base = {k: v for k, v in {"meter": meter, "period_name": pname, "start": start, "end": end}.items() if v}
     calls = []
-    if re.search(r"데이터.*(통합|현황|품질|몇)|결측", s):
+    if re.search(r"상권|상가|장전|정문", s) and re.search(r"에너지|전기|가스|대기전력|공실|방학", s):
+        calls.append({"tool": "district_energy", "args": {}})
+    elif re.search(r"유동|승하차|부산대역|지하철|역 ", s):
+        calls.append({"tool": "footfall", "args": {}})
+    elif re.search(r"상권|상가|장전|정문|업종", s):
+        addr = re.search(r"장전동\s*(산\s*)?\d+(-\d+)?", q)
+        calls.append({"tool": "district", "args": {"address": addr.group(0)} if addr else ({"category": "음식"} if re.search(r"음식|식당|카페", s) else {})})
+    elif re.search(r"데이터.*(통합|현황|품질|몇)|결측", s):
         calls.append({"tool": "overview", "args": {}})
     elif re.search(r"패턴|분류|묶음|유형|클러스터", s) and not ids:
         calls.append({"tool": "clusters", "args": {}})
@@ -183,7 +197,7 @@ def rule_understand(q: str, history: list | None = None) -> dict:
     else:
         calls.append({"tool": "chat", "args": {}})
     return {"intent": calls[0]["tool"], "calls": calls,
-            "assumption": None if (pname or start) else "기간을 말하지 않아 지난주 기준으로 봤어요"}
+            "assumption": None if (pname or start or calls[0]["tool"] not in PERIOD_TOOLS) else "기간을 말하지 않아 지난주 기준으로 봤어요"}
 
 
 # ---------------- tools ----------------
@@ -193,7 +207,7 @@ def run_tools(state: State) -> State:
         if c["tool"] in ("sql", "chat"):
             continue
         t0 = time.time()
-        fn = A.TOOLS[c["tool"]]
+        fn = TOOL_FN[c["tool"]]
         args = _clean_args(fn, c["args"])
         try:
             r = fn(**args)
@@ -387,6 +401,16 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
             items = [f"{t['building']}({t['meter']}, 예상 대비 {t['excess_pct']}%)" for t in f["top3"]]
             parts.append(f"{f['period']} 살펴볼 이상 {len(items)}건: " + ", ".join(items) + ".")
             sug += [f"{t['building']} 왜 많이 썼어?" for t in f["top3"][:2]]
+        elif tool == "district" and "address" in f:
+            parts.append(f"{f['address']}에는 상가 {f['stores']}곳이 있고, 주 업종은 {next(iter(f['subcategories']))}이에요.")
+        elif tool == "district" and "stores" in f:
+            parts.append(f"부산대 정문 상권(장전동)에는 상가 {f['stores']:,}곳이 있고, 가장 많은 업종은 {f['categories'][0]['category']}({f['categories'][0]['n']:,}곳)이에요.")
+            sug += ["부산대역 유동인구 학기랑 방학 비교해 줘", "방학 중 대기전력 의심 건물 있어?"]
+        elif tool == "footfall" and "weekday_avg_term" in f:
+            parts.append(f"{f['station']}역 평일 하루 승하차는 학기 중 {f['weekday_avg_term']:,}명, 방학 {f['weekday_avg_break']:,}명으로 방학에 {f['break_vs_term_pct']}% 달라져요.")
+            sug += ["방학 중 대기전력 의심 건물 있어?", "장전동 음식점 분포 보여줘"]
+        elif tool == "district_energy":
+            parts.append(f.get("message") or f"상권 건물 {f['lots']}곳 중 유동인구보다 전기가 덜 줄어든 건물을 대기전력·공실 의심으로 골랐어요.")
         elif tool == "sql":
             parts.append(f"조회 결과 {f.get('row_count', 0)}행이에요.")
     if plan.get("assumption"):
