@@ -17,30 +17,44 @@ const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 export interface MapRow { building_code?: unknown; name?: unknown; value?: unknown; level?: unknown }
 
-/** 처음 구도: 캠퍼스 전체가 창에 들어오게 위에서 비스듬히 */
-function homeView(campus: CampusFile, aspect: number) {
+/** 정문 위치(campus.json 좌표, m): 동쪽 진입 도로(tertiary)가 넉넉한터로 들어오는 곳 */
+export const MAIN_GATE: [number, number] = [150, 95];
+
+/** 처음 구도: 정문이 화면 아래에 오도록 정문 쪽에서 캠퍼스 안쪽을 비스듬히 내려다본다. 캠퍼스 전체가 창에 들어오게 거리를 맞춤 */
+function homeView(campus: CampusFile, aspect: number, bare = false) {
   const f = campusFrame(campus);
-  const d = Math.max(f.size.z / 0.72, f.size.x / (0.72 * Math.max(0.6, aspect))) * 0.9;
-  const tgt = f.center.clone();
-  return { pos: tgt.clone().add(new THREE.Vector3(0, d * 0.94, d * 0.34)), tgt };
+  const gate = campusToWorld(MAIN_GATE[0], MAIN_GATE[1], 0);
+  const dir = f.center.clone().sub(gate).setY(0).normalize(); // 화면 위쪽 = 정문 → 캠퍼스 안쪽
+  const side = new THREE.Vector3(-dir.z, 0, dir.x);
+  const [x0, y0, x1, y1] = campus.bounds;
+  const pts = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => campusToWorld(x, y).sub(f.center));
+  const along = Math.max(...pts.map((p) => p.dot(dir))) - Math.min(...pts.map((p) => p.dot(dir)));
+  const across = Math.max(...pts.map((p) => p.dot(side))) - Math.min(...pts.map((p) => p.dot(side)));
+  const d = Math.max(along / 0.72, across / (0.72 * Math.max(0.6, aspect))) * (bare ? 0.95 : 0.8);
+  // 화면 전체 배경(bare): 아래 가운데 분석 패널을 피해 지도를 위쪽에 둔다(목표를 정문 쪽으로)
+  const tgt = f.center.clone().sub(dir.clone().multiplyScalar(bare ? along * 0.2 : 0));
+  const pos = tgt.clone().sub(dir.clone().multiplyScalar(d * 0.34)).add(new THREE.Vector3(0, d * 0.94, 0));
+  return { pos, tgt };
 }
 
-function Rig({ campus, api }: { campus: CampusFile; api: React.MutableRefObject<CameraControls | null> }) {
+function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefObject<CameraControls | null>; bare: boolean }) {
   const { size } = useThree();
   const ref = useRef<CameraControls>(null);
   useEffect(() => {
     api.current = ref.current;
     const c = ref.current;
     if (!c) return;
-    const v = homeView(campus, size.width / Math.max(1, size.height));
+    const v = homeView(campus, size.width / Math.max(1, size.height), bare);
     c.setLookAt(v.pos.x, v.pos.y, v.pos.z, v.tgt.x, v.tgt.y, v.tgt.z, false);
     (c as CameraControls & { _home?: typeof v })._home = v;
-  }, [campus, size.width, size.height, api]);
+  }, [campus, size.width, size.height, api, bare]);
   return <CameraControls ref={ref} makeDefault smoothTime={0.6} minPolarAngle={0.05} maxPolarAngle={Math.PI / 2.3} minDistance={4} maxDistance={400} />;
 }
 
-export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
+export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false }: {
   rows: MapRow[]; dataCodes: Set<string>; selected: string | null; onPick: (name: string, code: string) => void;
+  /** true = 머리글·범례 없이 지도와 조작 버튼만(화면 전체 배경으로 쓸 때, /v2) */
+  bare?: boolean;
 }) {
   const pal = useScene();
   const [campus, setCampus] = useState<CampusFile | null>(null);
@@ -61,6 +75,13 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
     })().catch(() => setItg(null));
   }, []);
   const itgFade = useRef(1);
+  // 건물 높이 = 부산대 데이터의 지상 층수(public/itgwan/campus-floors.json). 지도 파일(OSM)에는 층수가 거의 없다
+  const [floors, setFloors] = useState<Record<string, number> | null>(null);
+  useEffect(() => {
+    fetch(`${BASE_PATH}/itgwan/campus-floors.json`).then((r) => (r.ok ? r.json() : null))
+      .then((j) => setFloors(j?.floors ?? {})).catch(() => setFloors({}));
+  }, []);
+  const floorsOf = useCallback((b: CampusBuilding) => (b.code && floors ? floors[b.code] ?? null : null), [floors]);
   useEffect(() => {
     fetch(`${BASE_PATH}/itgwan/campus.json`).then((r) => { if (!r.ok) throw new Error('campus'); return r.json(); })
       .then(setCampus).catch(() => setFailed(true));
@@ -86,15 +107,33 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
     if (r && typeof r.value === 'number') return pctColor(r.value);
     return null; // 사용량 데이터 없는 건물 = 기본 회색
   }, [byCode]);
+  // 선택 건물의 번호 배지 강조(.sel). 배지는 Campus가 다시 만들 수 있어 추가될 때마다 다시 칠한다
+  const selCode = useMemo(() => (selected ? String(rows.find((r) => String(r.name) === selected)?.building_code ?? '') : ''), [selected, rows]);
+  useEffect(() => {
+    const root = overlay.current;
+    if (!root) return;
+    const apply = () => root.querySelectorAll('.cmp-badge').forEach((e) => e.classList.toggle('sel', !!selCode && e.textContent === selCode));
+    apply();
+    const mo = new MutationObserver(apply);
+    mo.observe(root, { childList: true });
+    return () => mo.disconnect();
+  }, [selCode, campus]);
   // 건물 클릭: 지도가 그 건물로 확대되며 다가가고(IT관은 더 가까이), 오른쪽에 그 건물 분석
   const flyTo = (b: CampusBuilding) => {
     const c = ctl.current;
     if (!c || !b.poly.length) return;
     const cx = b.poly.reduce((a, p) => a + p[0], 0) / b.poly.length;
     const cy = b.poly.reduce((a, p) => a + p[1], 0) / b.poly.length;
+    if (b.code === '102') {
+      // IT관: /itgwan 외관 첫 구도처럼 가까운 3/4 시점(층·창 색이 보이게). 앞을 가리는 주변 건물은 반투명
+      visible.current = 0.5;
+      void c.setLookAt(17, 9, 13, 1.4, 3.2, -0.6, true); // 정문(동남) 쪽에서
+      return;
+    }
+    visible.current = 1;
     const t = campusToWorld(cx, cy, 0);
-    const near = b.code === '102' ? 1.7 : 1.6; // IT관은 모델 전체(타워 포함)가 보이게
-    void c.setLookAt(t.x + 10 * near, 16 * near, t.z + 14 * near, t.x, 0, t.z, true);
+    const h = ((b.code && floors?.[b.code]) || b.levels || 4) * 0.62; // 건물 높이(층 × 층 높이)
+    void c.setLookAt(t.x + 14, h + 18, t.z + 20, t.x, h / 2, t.z, true);
   };
   const pick = (b: CampusBuilding) => {
     flyTo(b);
@@ -107,6 +146,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
   const reset = () => {
     const c = ctl.current as (CameraControls & { _home?: { pos: THREE.Vector3; tgt: THREE.Vector3 } }) | null;
     const v = c?._home;
+    visible.current = 1;
     if (c && v) void c.setLookAt(v.pos.x, v.pos.y, v.pos.z, v.tgt.x, v.tgt.y, v.tgt.z, true);
   };
   const toggleFull = () => {
@@ -119,17 +159,17 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
   };
 
   return (
-    <section className={`campus-pane${full ? ' full' : ''}`} ref={wrap} aria-label="캠퍼스 3D 지도">
-      <div className="campus-pane-head">
+    <section className={`campus-pane${full ? ' full' : ''}${bare ? ' bare' : ''}`} ref={wrap} aria-label="캠퍼스 3D 지도">
+      {!bare && <div className="campus-pane-head">
         <b>캠퍼스 지도</b>
         <span>건물 색 = 예상 대비 사용량 · 클릭하면 오른쪽에 분석{selected ? ` · 선택: ${selected}` : ''}</span>
-      </div>
+      </div>}
       {campus ? (
         <Canvas className="campus-canvas" camera={{ fov: 40, near: 0.5, far: 4000, position: [0, 200, 80] }} dpr={[1, 2]}>
           <color attach="background" args={[pal.stage]} />
           <ambientLight intensity={pal.ambient} />
           <directionalLight position={[6, 14, 8]} intensity={pal.dir} />
-          <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf={!itg} colorOf={colorOf} />
+          <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf={!itg} colorOf={colorOf} floorsOf={floorsOf} />
           {itg && (
             // IT관 모델 클릭 = IT관(102) 건물 클릭(확대 + 오른쪽 분석). 창(호실) 선택은 하지 않는다
             <group onClick={(e) => { e.stopPropagation(); const me = campus.buildings.find((b) => b.code === '102'); if (me) pick(me); }}
@@ -138,16 +178,16 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
                 fade={itgFade} onPickRoom={() => {}} canPick={() => false} mode={pal.mode} />
             </group>
           )}
-          <Rig campus={campus} api={ctl} />
+          <Rig campus={campus} api={ctl} bare={bare} />
         </Canvas>
       ) : (
         <div className="campus-pane-msg" role="status">{failed ? '캠퍼스 지도를 불러오지 못했습니다.' : '캠퍼스 지도를 불러오는 중…'}</div>
       )}
       <div className="cmp-overlay" ref={overlay}><div className="cmp-tip" /></div>
-      <div className="campus-legend" aria-label="색 기준: 예상 대비 사용량">
+      {!bare && <div className="campus-legend" aria-label="색 기준: 예상 대비 사용량">
         <span>{PCT_RANGE[0]}%</span><i style={{ background: HEAT_GRADIENT }} /><span>+{PCT_RANGE[1]}%</span>
         <em>회색 = 데이터 없음</em>
-      </div>
+      </div>}
       <div className="campus-tools" role="toolbar" aria-label="지도 조작">
         <button onClick={toggleFull} title={full ? '전체 화면 닫기' : '전체 화면'} aria-label={full ? '전체 화면 닫기' : '전체 화면'}>{full ? '⤡' : '⛶'}</button>
         <button onClick={() => dolly(0.75)} title="확대" aria-label="확대">＋</button>
