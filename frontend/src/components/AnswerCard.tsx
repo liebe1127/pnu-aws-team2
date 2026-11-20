@@ -58,7 +58,7 @@ function siteMemo(o: { title: string; period: string; actual?: Record<string, un
     o.period && `기간: ${o.period}`,
     o.actual && `실제: ${n(o.actual.value)} ${String(o.actual.unit ?? '')}`,
     o.expected && `예상(${o.basisLabel} 보정): ${n(o.expected.value)} ${String(o.expected.unit ?? '')}`,
-    ex !== null && `초과: ${ex > 0 ? '+' : ''}${n(ex)} kWh${o.delta !== null ? ` (${o.delta > 0 ? '+' : ''}${o.delta.toFixed(1)}%)` : ''}`,
+    ex !== null && `기간 전체 차이(실제−예상): ${ex > 0 ? '+' : ''}${n(ex)} kWh${o.delta !== null ? ` (${o.delta > 0 ? '+' : ''}${o.delta.toFixed(1)}%)` : ''}`,
     head && `요약: ${head}`,
     ...observed.map((x) => `관측: ${x}`),
     ...(checks.length ? checks : ['설비·운영 기록']).map((x) => `확인할 것: ${x}`),
@@ -171,7 +171,7 @@ function Investigation({ entry, onAsk, onSave, saved, basisLabel = '학사일정
   if (m) facts.push(`분석 기간 ${m[2]} ~ ${m[3]} (사후 분석)`);
   if (main?.highlight && main.highlight.label === '이상 구간') facts.push(`이상 구간 ${main.highlight.from} ~ ${main.highlight.to}`);
   if (expected) facts.push(MOCK ? '예상 = 기준 사용량 (시연: 앞뒤 달 평균)' : `예상 = ${basisLabel}을 반영한 회귀 예상 사용량`);
-  if (cost) facts.push(`초과 사용량의 가정 비용 약 ${fmt(cost.value)}${String(cost.unit ?? '')} (130원/kWh 가정)`);
+  if (cost) facts.push(`기간 전체 차이(실제−예상)의 가정 비용 약 ${fmt(cost.value)}${String(cost.unit ?? '')} (130원/kWh 가정)`);
   if (sp.head) facts.push(`AI 결론: ${sp.head}`);
   const hlLabel = main?.highlight && main.highlight.label === '이상 구간' ? periodWord(String(main.highlight.from), String(main.highlight.to)) : '';
   const [copied, setCopied] = useState<string | null>(null);
