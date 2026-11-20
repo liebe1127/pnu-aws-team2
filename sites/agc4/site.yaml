@@ -1,0 +1,21 @@
+# 스마트팜 데모 현장 — 공개 데이터 (4th Autonomous Greenhouse Challenge, 2024, CC BY 4.0)
+id: agc4
+name: 스마트팜 데모 · 네덜란드 연구온실 6동
+domain: smartfarm
+terms: {site: 농장, unit: 온실, subunit: 구역, unit_plural: 온실, schedule: 재배 일정, occupied: 재배}
+meters:
+  electricity: {label: 조명 전기, unit: Wh/m²}
+  hotwater: {label: 난방(온수), unit: Wh/m²}
+calendar: []                 # 재배 기간 전체가 한 작기(2024-09-03 ~ 11-21). 공사(空舍)·휴작 없음
+weekend: false               # 온실은 주말·휴일 구분이 의미 없다 → 보정에서 뺀다
+anomaly: {z: 3, sudden_pct: 20, primary_meter: hotwater}   # 가을 작기라 난방이 주 에너지
+cluster_names:               # 캠퍼스 이름(주간 강의형 등) 대신
+  night: 야간 조명형
+  day: 주간 집중형
+  flat: 상시 가동형
+  temp: 난방 민감형
+checks:
+  - 난방 설정온도·파이프 온도 기록
+  - 보온 커튼(스크린) 개폐 기록
+  - 보광등 점등 시간·설정
+data_label: 공개 데이터(4th Autonomous Greenhouse Challenge, WUR 2024, CC BY 4.0) · 값은 m²당 · 칸마다 다른 AI 제어 전략 · 도면은 가상
