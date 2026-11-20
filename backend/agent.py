@@ -351,7 +351,7 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
     if room:
         dm = re.search(r"\d{4}-\d{2}-\d{2}", q)
         calls.append({"tool": "room", "args": {"room_id": room, **({"date": dm.group(0)} if dm else {"month": start[:7]} if start else {})}})
-    elif re.search(r"it관", s) and re.search(r"가장 많이|많이 쓰|순위|top|탑", s) and not re.search(r"이상", s):
+    elif re.search(r"it관", s) and re.search(r"가장 많이|많이 쓰|순위|top|탑|방별|방마다|호실별|층별", s) and not re.search(r"이상", s):
         fl = re.search(r"(\d{1,2})\s*층", s)
         calls.append({"tool": "room_ranking", "args": {**({"floor": int(fl.group(1))} if fl else {}), **({"month": start[:7]} if start else {})}})
     elif re.search(r"it관", s) and re.search(r"이상|어느 방|어디", s):

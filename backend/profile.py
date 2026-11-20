@@ -40,6 +40,9 @@ PNU_PROFILE = {
     "id": DEFAULT, "name": "부산대 장전캠퍼스 (가상)", "domain": "campus", "terms": dict(PNU_TERMS),
     "meters": {k: DEFAULT_METERS[k] for k in ("electricity", "gas")},
     "checks": ["설비·운영 기록", "방학 중 사용 승인", "장비 가동 기록"],
+    # sites/pnu/site.yaml demo_questions 와 같게 유지(Lambda에는 site.yaml을 넣지 않는다)
+    "demo_questions": ["IT관 어느 방이 이상해?", "IT관 310호 왜 그래?", "IT관에서 가장 많이 쓰는 방은?",
+                       "IT관 9층에서 가장 많이 쓰는 방은?", "IT관 3층 방별 사용량 보여줘"],
     "data_label": "",
 }
 
@@ -116,10 +119,12 @@ def normalize(prof: dict, ds: str, meta: dict | None = None) -> dict:
                     **(prof.get("anomaly") or {})},
         "cluster_names": dict(prof.get("cluster_names") or {}),
         "calendar": list(prof.get("calendar") or []),
+        # 발표 질문: 배포 때 미리 계산하고, 들어오면 화면 맥락·이력과 무관하게 검증된 미리 답을 쓴다
+        "demo_questions": [" ".join(str(q).split()) for q in (prof.get("demo_questions") or (base.get("demo_questions") if ds == DEFAULT else None) or []) if str(q).strip()],
     }
 
 
-PUBLIC_KEYS = ("id", "name", "domain", "terms", "meters", "checks", "data_label", "primary_meter")
+PUBLIC_KEYS = ("id", "name", "domain", "terms", "meters", "checks", "data_label", "primary_meter", "demo_questions")
 
 
 def public(p: dict) -> dict:

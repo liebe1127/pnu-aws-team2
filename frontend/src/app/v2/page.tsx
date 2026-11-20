@@ -347,9 +347,14 @@ export default function V2Page() {
   const submit = () => { if (input.trim()) { void runAsk(input); setInput(''); } };
 
   // 질문 고르기: 주제별 예시(배포 전 로컬에서 의도대로 답이 나오는 문장만). 건물 이름은 지금 고른 건물
+  // 발표 질문(현장 프로필 demo_questions): 배포 때 미리 계산된 검증 답 → 칩을 누르면 바로 정확한 답
+  const demoQs: string[] = ((prof as unknown as { demo_questions?: string[] })?.demo_questions ?? []).filter(Boolean);
   const [topic, setTopic] = useState<string>('추천');
+  useEffect(() => { if (demoQs.length) setTopic((t) => (t === '추천' ? '발표' : t)); // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [demoQs.length]);
   const bName = picked ?? candidates[0]?.name ?? '';
   const TOPICS: Record<string, string[]> = {
+    ...(demoQs.length ? { 발표: demoQs } : {}),
     추천: sugg,
     원인: bName ? [whyQ(bName), `${bName} 새벽·주말 사용이 늘었어?`, '지난주 이상한 건물 있어?'] : ['지난주 이상한 건물 있어?'],
     비교: bName ? [`${bName} 비슷한 건물이랑 비교해 줘`, '면적당 전기 사용량 Top 5 건물'] : ['면적당 전기 사용량 Top 5 건물'],

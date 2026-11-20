@@ -107,7 +107,9 @@ def _main(out: Path, ds: str, handler, twin) -> None:
         print(f"{key}  {time.time() - t0:.1f}s")
 
     # 브리핑에서 바로 누르는 질문(우선 조사 후보 = 화면이 접속하자마자 1순위를 자동 조사, 추천 질문)도 미리 답해 둔다
-    for q in briefing_questions(briefing or {}):
+    with profile.use(ds):
+        demo_qs = list(profile.prof().get("demo_questions") or [])  # 발표 질문(site.yaml demo_questions)
+    for q in list(dict.fromkeys(demo_qs + briefing_questions(briefing or {}))):
         t0 = time.time()
         for _ in range(3):  # 질문 이해(LLM)가 가끔 잘못된 인자를 내 도구가 실패한다 → 실패 답은 저장하지 않고 다시 시도
             status, body = handler.route("POST", "/ask", {}, {"question": q, "userId": "precompute", "dataset": ds}, {},

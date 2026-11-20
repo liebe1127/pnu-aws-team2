@@ -49,5 +49,9 @@ def test_route_passes_context_and_skips_precomputed(monkeypatch):
 
     monkeypatch.setattr(agent, "ask", fake)
     monkeypatch.setattr(handler, "_precomputed_file", lambda key: {"answer": "saved"})
-    b = handler.route("POST", "/ask", {}, {"question": "IT관 어느 방이 이상해?", "userId": "u1", "context": IT}, {})[1]
+    # 발표 질문이 아닌 질문 + 화면 맥락 → 실시간(맥락 반영)
+    b = handler.route("POST", "/ask", {}, {"question": "IT관 8층에서 가장 많이 쓰는 방은?", "userId": "u1", "context": IT}, {})[1]
     assert b["answer"] == "live" and seen["ctx"] == IT
+    # 발표 질문(profile.demo_questions)은 화면 맥락이 있어도 검증된 미리 답
+    b = handler.route("POST", "/ask", {}, {"question": "IT관 어느 방이 이상해?", "userId": "u1", "context": IT}, {})[1]
+    assert b["answer"] == "saved" and b.get("precomputed")
