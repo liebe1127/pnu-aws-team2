@@ -4,7 +4,7 @@ import { NON_METERED } from './data';
 
 export interface RoomInfo { room: Room; floor: number; label: string }
 export interface Anomaly {
-  key: string; kind: 'night' | 'weekend'; floor: number; rooms: string[];
+  key: string; kind: 'night' | 'weekend' | 'usual'; floor: number; rooms: string[];
   title: string; detail: string; pct: number; extraKwh: number; hour: number; // hour = 타임라인에서 보여 줄 대표 시각
 }
 
@@ -48,6 +48,21 @@ export function maxRoomKw(u: Usage) {
   // 색 정규화용: 방별 kW/m²가 아니라 kW 그대로, 상위 2%를 1로
   const all = Object.values(u.rooms).flat().filter((v) => v > 0).sort((a, b) => a - b);
   return all[Math.floor(all.length * 0.98)] || 1;
+}
+
+/** 서버(/twin)가 준 '자기 평소 대비' 이상 → 화면 형식. 이 주 내내 진행 중으로 본다. */
+export function fromServer(floors: Floor[], u: Usage): Anomaly[] {
+  const idx = indexRooms(floors);
+  return (u.anomalies || []).filter((a) => idx.has(a.room_id)).map((a) => {
+    const f = idx.get(a.room_id)!;
+    const mo = Number(a.month.slice(5));
+    return {
+      key: `usual-${a.room_id}`, kind: 'usual' as const, floor: f.floor, rooms: [a.room_id], pct: a.pct, extraKwh: a.extra_kwh,
+      title: `${f.room.label} ${f.room.name} · 방학 사용 +${a.pct}%`,
+      detail: `수업이 없는 ${mo}월인데 ${a.kwh.toLocaleString()} kWh — 학기 중 최대 달(${a.term_max_kwh.toLocaleString()} kWh)보다 많고, 냉난방 계절 효과(×${a.season_factor})를 빼도 +${a.pct}% · 초과 ${a.extra_kwh.toLocaleString()} kWh`,
+      hour: 3 * 24 + 3, // 목 03시: 방학 새벽에도 켜져 있는 모습
+    };
+  });
 }
 
 /** 같은 유형 방들의 중앙값 대비 '야간(0~6시)'·'주말 낮(9~18시)' 사용이 유난히 큰 방 → 층·유형별로 묶는다. */
@@ -138,7 +153,7 @@ export function activeAlertRooms(anomalies: Anomaly[], k: number): Set<string> {
   const d = Math.floor(k / 24) % 7;
   const out = new Set<string>();
   for (const a of anomalies) {
-    const on = a.kind === 'night' ? h < 6 : d >= 5 && h >= 9 && h < 18;
+    const on = a.kind === 'usual' ? true : a.kind === 'night' ? h < 6 : d >= 5 && h >= 9 && h < 18;
     if (on) a.rooms.forEach((r) => out.add(r));
   }
   return out;

@@ -6,7 +6,7 @@ import type { Floor, FloorsFile, Usage } from './data';
 import { NON_METERED, loadFloors, loadRoomUsage } from './data';
 import {
   DOW, buildingAt, buildingDay, dateAt, dayOf, dayTotal, findAnomalies, floorDay, hourOf, indexRooms,
-  activeAlertRooms, maxRoomKw, peakHour, topRoom, vsType, vsUsual, type Anomaly,
+  activeAlertRooms, fromServer, maxRoomKw, peakHour, topRoom, vsType, vsUsual, type Anomaly,
 } from './analysis';
 import { C, heatColor } from './tokens';
 import type { SceneProps } from './Building3D';
@@ -64,7 +64,7 @@ export default function ItgwanApp() {
 
   const floors = file?.floors ?? [];
   const idx = useMemo(() => indexRooms(floors), [floors]);
-  const anomalies = useMemo(() => (usage ? findAnomalies(floors, usage) : []), [floors, usage]);
+  const anomalies = useMemo(() => (usage ? [...fromServer(floors, usage), ...findAnomalies(floors, usage)] : []), [floors, usage]);
   const alertRooms = useMemo(() => new Set(anomalies.flatMap((a) => a.rooms)), [anomalies]);
   const activeAlerts = useMemo(() => activeAlertRooms(anomalies, hour), [anomalies, hour]);
   const norm = useMemo(() => (usage ? maxRoomKw(usage) : 1), [usage]);
@@ -177,7 +177,7 @@ export default function ItgwanApp() {
           </div>
         </section>
         <section className="itg-card">
-          <h3>이상 {anomalies.length}건 <small>같은 유형 방 대비</small></h3>
+          <h3>이상 {anomalies.length}건 <small>자기 평소·같은 유형 방 대비</small></h3>
           {anomalies.map((a) => (
             <button key={a.key} className="itg-alert" onClick={() => goAnomaly(a)}>
               <i className="dot" />

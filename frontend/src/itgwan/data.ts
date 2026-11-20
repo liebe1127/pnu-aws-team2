@@ -19,7 +19,9 @@ export interface Floor {
   rooms: Room[]; corridors: Room[];
 }
 export interface FloorsFile { meta: Record<string, unknown>; floors: Floor[] }
-export interface Usage { start: Date; hours: number; rooms: Record<string, number[]>; source: '가상' | '팀 데이터' }
+/** /twin 이 계산한 '자기 평소 대비' 이상 (수업 없는 달에 계절 보정 후 학기 최대 달보다 많이 씀) */
+export interface ServerAnomaly { room_id: string; kind: 'usual'; month: string; use?: string; kwh: number; term_max_kwh: number; season_factor: number; pct: number; extra_kwh: number }
+export interface Usage { start: Date; hours: number; rooms: Record<string, number[]>; source: '가상' | '팀 데이터'; anomalies?: ServerAnomaly[] }
 
 const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
@@ -76,7 +78,7 @@ export async function loadRoomUsage(floors: Floor[]): Promise<Usage> {
     const r = await fetch(url);
     if (!r.ok) throw new Error(`데이터 ${r.status}`);
     const j = await r.json();
-    return Array.isArray(j) ? fromRows(j) : { start: new Date(j.start), hours: j.hours, rooms: j.rooms, source: '팀 데이터' };
+    return Array.isArray(j) ? fromRows(j) : { start: new Date(j.start), hours: j.hours, rooms: j.rooms, source: '팀 데이터', anomalies: j.anomalies || [] };
   }
   return mockUsage(floors);
 }
