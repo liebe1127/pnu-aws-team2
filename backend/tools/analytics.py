@@ -603,17 +603,19 @@ def similar(building_ids=None, meter=None, start=None, end=None, period_name=Non
             period_name = None
         picked_note = f"대상을 말하지 않아 첫 화면 우선 조사 건물({top[0]['building']}, {b0.get('period')}) 기준으로 비교"
     bid = ids[0]
-    meter = _meter(meter)
+    meter = _meter(meter) if meter else _primary()  # 미터를 말하지 않으면 현장 기준 미터(온실 = 난방)
     s, e = period(period_name, start, end)
     b = buildings()
     me = b[b.building_id == bid].iloc[0]
-    if not isinstance(me.cluster, str):
-        return ToolResult({"error": f"{me['name']}은 전기 사용 패턴이 없어(전기 미터 없음·측정 부족) 유사 건물 비교를 할 수 없습니다."})
-    same_site = int(((b.cluster == me.cluster) & (b.site == me.site)).sum()) >= 5
+    has_cluster = isinstance(me.cluster, str)
+    # 패턴 묶음이 없는 동(예: 조명 0인 온실)은 같은 현장 전체와 비교한다(예전: 오류로 끝남)
+    same_site = (not has_cluster) or int(((b.cluster == me.cluster) & (b.site == me.site)).sum()) >= 5
     sfilt = f"AND b.site_id = '{me.site}'" if same_site else ""
+    cfilt = f"b.cluster = '{me.cluster}' AND" if has_cluster else ""
+    group_label = me.cluster if has_cluster else f"{me.site} 전체"
     sql = f"""SELECT b.name, b.building_id, b.use, b.sqm, ROUND(SUM(d.kwh) / MAX(b.sqm), 3) AS kwh_per_sqm
 FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
-WHERE b.cluster = '{me.cluster}' {sfilt} AND d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}'
+WHERE {cfilt} 1=1 {sfilt} AND d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}'
 GROUP BY b.name, b.building_id, b.use, b.sqm HAVING SUM(d.kwh) > 0 ORDER BY kwh_per_sqm DESC"""
     df = _q(sql)
     if bid not in set(df.building_id):
@@ -623,20 +625,20 @@ GROUP BY b.name, b.building_id, b.use, b.sqm HAVING SUM(d.kwh) > 0 ORDER BY kwh_
     pct_rank = round((1 - (mine["rank"] - 1) / max(len(df) - 1, 1)) * 100)  # 100 = 가장 많이 씀
     median = df.kwh_per_sqm.median()
     rows = [{"building": r["name"], "kwh_per_sqm": _r(r.kwh_per_sqm, 3), "is_target": r.building_id == bid} for _, r in df.iterrows()]
-    w = [{"type": "kpi", "title": f"{me['name']} vs 같은 묶음({me.cluster})", "size": "sm", "data": [
+    w = [{"type": "kpi", "title": f"{me['name']} vs {group_label}", "size": "sm", "data": [
             {"label": "면적당 사용량", "value": _r(mine.kwh_per_sqm, 3), "unit": "kWh/m²", "delta_pct": _pct(mine.kwh_per_sqm, median), "sub": "묶음 중앙값 대비"},
             {"label": "묶음 내 순위", "value": int(mine["rank"]), "unit": f"/ {len(df)}위", "sub": "1위 = 가장 많이 씀"}]},
-         {"type": "bar", "title": f"같은 묶음({me.cluster}) 건물 면적당 {_mk(meter)} ({_fmt_period(s, e)})", "size": "md",
+         {"type": "bar", "title": f"{group_label} 건물 면적당 {_mk(meter)} ({_fmt_period(s, e)})", "size": "md",
           "x": "building", "y": "면적당 kWh", "unit": "kWh/m²",
           "data": [{"building": r["building"], "면적당 kWh": r["kwh_per_sqm"], "is_target": r["is_target"]} for r in rows]}]
     n_sites = int(b.site.nunique())
     site_label = me.site if str(me.site).endswith("캠퍼스") else f"{me.site} 캠퍼스"
     peer_scope = site_label if same_site or n_sites == 1 else f"전체 {n_sites}개 캠퍼스"
     facts = {"building": me["name"], "site": me.site, "peer_scope": peer_scope,
-             "cluster": me.cluster, "cluster_size": len(df), "meter": _mk(meter),
+             "cluster": group_label, "cluster_size": len(df), "meter": _mk(meter),
              "period": _fmt_period(s, e), "kwh_per_sqm": _r(mine.kwh_per_sqm, 3), "cluster_median": _r(median, 3),
              "vs_median_pct": _pct(mine.kwh_per_sqm, median), "rank": int(mine["rank"]), "percentile_high": pct_rank,
-             "cluster_desc": CLUSTER_DESC.get(me.cluster, ""),
+             "cluster_desc": CLUSTER_DESC.get(me.cluster, "") if has_cluster else "패턴 묶음이 없어 같은 현장 전체와 비교",
              "peers_top3": rows[:3]}
     if picked_note:
         facts["assumption"] = picked_note
