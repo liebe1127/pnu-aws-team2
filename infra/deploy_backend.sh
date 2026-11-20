@@ -22,11 +22,6 @@ printf 'from backend.handler import lambda_handler as handler  # noqa: F401\n' >
 # 기준일·데이터 품질 등 메타 JSON (분석 데이터 자체는 Athena)
 mkdir -p "$BUILD/backend/meta"
 cp "$ROOT_DIR/data/meta.json" "$BUILD/backend/meta/"
-[ -f "$ROOT_DIR/data/busan_meta.json" ] && cp "$ROOT_DIR/data/busan_meta.json" "$BUILD/backend/meta/"
-# 2층 표(bs_*)가 있는지 Lambda가 알 수 있게 빈 표시 파일
-for t in bs_stores bs_lots bs_subway_daily bs_subway_hourly bs_energy; do
-  [ -f "$ROOT_DIR/data/$t.parquet" ] && : > "$BUILD/backend/meta/$t.parquet"
-done
 if [ -d "$ROOT_DIR/prompts" ]; then
   rsync -a --exclude '.gitkeep' "$ROOT_DIR/prompts/" "$BUILD/prompts/"
 fi
