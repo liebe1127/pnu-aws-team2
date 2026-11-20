@@ -393,7 +393,7 @@ ORDER BY excess_kwh DESC LIMIT {limit}"""
         w.append({"type": "table", "title": "이상 목록", "size": "lg", "x": "building",
                   "y": ["building", "meter", "anomaly_days", "max_z", "excess_kwh", "excess_pct"], "data": rows})
     facts = {"site": site, "period": _fmt_period(s, e), "threshold_z": z, "count": len(rows), "rows": rows,
-             "method": "기온(난방도·냉방도)·주말·휴일·방학으로 보정한 예상 사용량 대비 잔차 z>3"}
+             "method": f"{config.ADJ}{'(난방도·냉방도 포함)' if config.HAS_WEATHER else ''}으로 보정한 예상 사용량 대비 잔차 z>3"}
     return ToolResult(facts, w, [sql])
 
 
@@ -524,11 +524,19 @@ def similar(building_ids=None, meter=None, start=None, end=None, period_name=Non
     picked_note = None
     if not ids:
         # 대상 없이 '비슷한 건물이랑 비교' → 같은 기간 우선 조사(이상 1순위) 건물로 정하고 그 사실을 답에 밝힌다
-        top = anomalies(start=start, end=end, period_name=period_name, top=1, reliable_only=True).facts.get("rows") or []
+        # 첫 화면 브리핑과 같은 대상(급증 기준 1순위)·같은 기간을 쓴다 — 화면마다 '먼저 볼 것'이 달라지지 않게
+        b0 = briefing().facts
+        top = b0.get("top3") or []
         if not top:
-            return ToolResult({"error": "비교할 건물을 알려 주세요 (이 기간에는 우선 조사 건물도 없습니다)."})
-        ids = [top[0]["building_id"]]
-        picked_note = f"대상을 말하지 않아 같은 기간 우선 조사 건물({top[0]['building']}) 기준으로 비교"
+            return ToolResult({"error": "비교할 건물을 알려 주세요 (지금 우선 조사 건물이 없습니다)."})
+        hit = buildings()[buildings().name == top[0]["building"]]
+        if hit.empty:
+            return ToolResult({"error": "비교할 건물을 알려 주세요."})
+        ids = [hit.building_id.iloc[0]]
+        if " ~ " in str(b0.get("period")):  # 대상과 함께 기간도 브리핑 기간으로(이상이 난 그 기간에 비교해야 의미가 있다)
+            start, end = (x.strip() for x in b0["period"].split(" ~ "))
+            period_name = None
+        picked_note = f"대상을 말하지 않아 첫 화면 우선 조사 건물({top[0]['building']}, {b0.get('period')}) 기준으로 비교"
     bid = ids[0]
     meter = _meter(meter)
     s, e = period(period_name, start, end)
@@ -592,7 +600,7 @@ FROM buildings {sf} GROUP BY cluster ORDER BY n DESC"""
     w = [{"type": "line", "title": "묶음별 평일 24시간 사용 모양 (평균=1)", "size": "lg", "x": "hour", "y": list(sh.index), "unit": "배", "data": data},
          {"type": "table", "title": "소비 패턴 묶음", "size": "lg", "x": "cluster",
           "y": ["cluster", "n", "night_ratio", "weekend_ratio", "kwh_per_sqm_year", "desc"], "data": rows}]
-    return ToolResult({"clusters": rows, "method": "평일 24시간 곡선 모양 + 주말/평일 비 + 야간/주간 비 + 기온 민감도로 K-means 4묶음"}, w, [sql, shape_sql])
+    return ToolResult({"clusters": rows, "method": "평일 24시간 곡선 모양 + 주말/평일 비 + 야간/주간 비" + (" + 기온 민감도" if config.HAS_WEATHER else "") + "로 K-means 4묶음"}, w, [sql, shape_sql])
 
 
 # ---------------- 7. 절감 추정 ----------------
