@@ -20,16 +20,21 @@ const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 type Row = { building_code?: unknown; name?: unknown; value?: unknown; level?: unknown; cluster?: unknown };
 type Meta = MetaResponse & { campus_monthly?: { month: string; kwh: number }[] };
 type BMeta = { building_code?: string; building_id?: string; name?: string; use?: string; sqm?: number; floors_above?: number | null };
+type Accent = 'auto' | 'sky';
+const ACCENTS: { id: Accent; label: string; color?: string }[] = [
+  { id: 'auto', label: '기본 (다크 라임 · 라이트 연보라)' },
+  { id: 'sky', label: '하늘색', color: '#0ea5e9' },
+];
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const pct = (v: number | null) => (v === null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
 const codeOf = (b: BMeta) => String(b.building_code ?? b.building_id ?? '');
 const md = (s?: string) => (s ? `${s.slice(5, 7)}.${s.slice(8, 10)}` : '');
 
 /** 레퍼런스의 원형 게이지(라임) */
-function Ring({ value, label, sub }: { value: number; label: string; sub: string }) {
+function Ring({ value, label, sub, tone = 'ok' }: { value: number; label: string; sub: string; tone?: 'ok' | 'warn' | 'alert' }) {
   const r = 20, c = 2 * Math.PI * r;
   return (
-    <div className="v2-ring">
+    <div className={`v2-ring ${tone}`}>
       <svg viewBox="0 0 52 52" width="52" height="52" aria-hidden="true">
         <circle cx="26" cy="26" r={r} className="track" />
         <circle cx="26" cy="26" r={r} className="bar" strokeDasharray={`${c * Math.max(0.02, Math.min(1, value))} ${c}`} transform="rotate(-90 26 26)" />
@@ -43,7 +48,7 @@ function Ring({ value, label, sub }: { value: number; label: string; sub: string
 /** 유리 카드: 머리글 오른쪽 − 버튼으로 최소화(머리글만 남음) */
 function Card({ id, head, min, onMin, children }: { id: string; head: React.ReactNode; min: boolean; onMin: (id: string) => void; children: React.ReactNode }) {
   return (
-    <section className={`v2-card${min ? ' min' : ''}`}>
+    <section className={`v2-card${min ? ' min' : ''}`} data-card={id}>
       <header>{head}<button className="v2-minbtn" onClick={() => onMin(id)} aria-expanded={!min} aria-label={min ? '펼치기' : '최소화'} title={min ? '펼치기' : '최소화'}>{min ? '+' : '−'}</button></header>
       {!min && children}
     </section>
@@ -75,6 +80,10 @@ export default function V2Page() {
     try { localStorage.setItem('v2.theme', mode); } catch { /* 저장 불가 */ }
     return () => { if (prev) el.dataset.theme = prev; dispatchEvent(new Event('themechange')); };
   }, [mode]);
+  // 색: 기본(다크=라임, 라이트=연보라) 또는 하늘색
+  const [accent, setAccent] = useState<Accent>('auto');
+  useEffect(() => { try { const a = localStorage.getItem('v2.accent') as Accent | null; if (a && ACCENTS.some((x) => x.id === a)) setAccent(a); } catch { /* 저장 불가 */ } }, []);
+  const pickAccent = (a: Accent) => { setAccent(a); try { localStorage.setItem('v2.accent', a); } catch { /* 저장 불가 */ } };
   // 패널 최소화: 카드 id 묶음(헤더만 남김). 이 화면에만 저장
   const [mins, setMins] = useState<string[]>([]);
   useEffect(() => { try { setMins(JSON.parse(localStorage.getItem('v2.min') || '[]')); } catch { /* 저장 불가 */ } }, []);
@@ -173,7 +182,7 @@ export default function V2Page() {
   };
 
   return (
-    <div className={`v2 ${mode}`}>
+    <div className={`v2 ${mode}`} data-accent={accent}>
       <div className="v2-map">
         <CampusMapPane rows={rows as never} dataCodes={dataCodes} selected={picked} onPick={(name) => pick(name)} bare />
       </div>
@@ -201,6 +210,12 @@ export default function V2Page() {
           onClick={() => setMode((m) => (m === 'dark' ? 'light' : 'dark'))}>
           <span className="ico moon" aria-hidden="true">☾</span><span className="ico sun" aria-hidden="true">☀</span><i aria-hidden="true" />
         </button>
+        <div className="v2-colors" role="radiogroup" aria-label="색">
+          {ACCENTS.map((a) => (
+            <button key={a.id} role="radio" aria-checked={accent === a.id} className={`dot ${a.id}${accent === a.id ? ' on' : ''}`} title={a.label} aria-label={a.label}
+              onClick={() => pickAccent(a.id)} style={a.color ? { background: a.color } : undefined} />
+          ))}
+        </div>
       </header>
 
       {/* 제목 + 건물 번호 */}
@@ -249,8 +264,8 @@ export default function V2Page() {
         <Card id="c3" head={<><b>브리핑 요약</b><small>{leadMonth ? `${Number(leadMonth.slice(5))}월 기준` : '오늘'}</small></>} min={mins.includes("c3")} onMin={toggleMin}>
           <div className="v2-rings">
             <Ring value={total ? normal / total : 0} label={total ? `${Math.round((normal / total) * 100)}%` : '–'} sub="정상" />
-            <Ring value={total ? warn.length / total * 4 : 0} label={String(warn.length)} sub="주의" />
-            <Ring value={candidates.length / 3} label={String(candidates.length)} sub="우선 조사" />
+            <Ring value={total ? warn.length / total * 4 : 0} label={String(warn.length)} sub="주의" tone="warn" />
+            <Ring value={candidates.length / 3} label={String(candidates.length)} sub="우선 조사" tone="alert" />
           </div>
           <div className="v2-tiles">
             <div><small>1순위</small><b className="sm">{candidates[0]?.name ?? '–'}</b></div>
