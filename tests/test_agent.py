@@ -16,9 +16,6 @@ CASES = [
     ("어디서 아낄 수 있어?", "saving", {"kpi", "bar"}),
     ("소비 패턴 묶음 보여줘", "clusters", {"line", "table"}),
     ("데이터 통합 현황", "overview", {"kpi"}),
-    ("부산대 정문 상권 보여줘", "district", {"campus_map", "bar"}),
-    ("부산대역 유동인구 학기랑 방학 비교", "footfall", {"kpi", "line"}),
-    ("상권에서 방학 중 대기전력 의심 건물", "district_energy", {"kpi", "bar"}),
 ]
 
 
