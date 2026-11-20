@@ -31,7 +31,11 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict)
             raise HTTPError(400, "question이 비어 있습니다")
         hist = body.get("history") if isinstance(body.get("history"), list) else []
         res = agent.ask(q, hist)
-        res["pin_suggestion"] = store.pin_suggestion(user, q, res.get("intent"))
+        try:  # 고정 제안은 부가 기능 — 저장소 문제로 답변이 막히면 안 된다
+            res["pin_suggestion"] = store.pin_suggestion(user, q, res.get("intent"))
+        except Exception:  # noqa: BLE001
+            traceback.print_exc()
+            res["pin_suggestion"] = None
         return 200, res
     if p == "/briefing" and method == "GET":
         res = agent.briefing()

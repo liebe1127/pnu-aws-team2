@@ -71,8 +71,13 @@ class DynamoStore:
         from boto3.dynamodb.conditions import Key
 
         items = self.t.query(KeyConditionExpression=Key("userId").eq(user))["Items"]
-        ds = [{"dashboardId": i["dashboardId"], "name": i["name"], "questions": i["questions"], "createdAt": int(i["createdAt"])}
-              for i in items if not i["dashboardId"].startswith("q#")]
+        ds = []
+        for i in items:  # 옛 형식(B의 초기 저장: createdAt·questions 없을 수 있음)도 읽는다
+            if str(i.get("dashboardId", "")).startswith("q#"):
+                continue
+            ds.append({"dashboardId": i["dashboardId"], "name": i.get("name") or "대시보드",
+                       "questions": [str(q) for q in (i.get("questions") or [])],
+                       "createdAt": int(i.get("createdAt") or i.get("created_at") or 0)})
         return sorted(ds, key=lambda x: -x["createdAt"])
 
     def delete_dashboard(self, user, did) -> None:
