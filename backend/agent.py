@@ -33,6 +33,7 @@ INTENTS = {
     "overview": "데이터 통합 현황(건물 수, 기간, 결측·이상값 처리). args 없음",
     "room": "[IT관 디지털 트윈] IT관 호실 하나의 원인 설명(왜 많이 썼나·왜 켜져 있나). args: room_id('310'), date(YYYY-MM-DD, 선택), month('2026-08', 선택)",
     "twin_overview": "[IT관 디지털 트윈] IT관 어느 방이 이상한가(호실 단위 이상 목록). args 없음",
+    "room_ranking": "[IT관 디지털 트윈] IT관 호실 사용량 순위('가장 많이 쓰는 방', '9층에서 많이 쓰는 방'). args: floor(정수, 선택), month('2026-08', 선택, 없으면 마지막 달), top(기본 5)",
 }
 TOOL_FN = {**A.TOOLS, **T.TOOLS}
 PERIOD_TOOLS = {"ranking", "trend", "compare_period", "anomalies", "explain", "similar", "campus"}
@@ -78,7 +79,7 @@ def _history_text(history: list) -> str:
 # ---------------- understand ----------------
 UNDERSTAND_SYS = """너는 캠퍼스 에너지 데이터 에이전트의 '질문 이해' 단계다. 사용자의 질문을 실행 계획 JSON으로 바꾼다.
 데이터: {dataset}(시간 단위, 기간 {period}, 기준일(오늘) = {today}). 캠퍼스(site)는 {sites}이고 지금 보고 있는 캠퍼스는 {site}다. 다른 캠퍼스를 말하면 args.site에 그 이름을 넣는다.
-IT관 호실(예: 310호, 903호)이나 'IT관 어느 방'을 물으면 room / twin_overview 도구를 쓴다(호실 데이터도 가상).
+IT관 호실(예: 310호, 903호)이나 'IT관 어느 방'을 물으면 room / twin_overview / room_ranking(사용량 순위) 도구를 쓴다(호실 데이터도 가상).
 캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 미터: electricity(전기), steam(증기=난방), chilledwater(냉수=냉방), hotwater(온수=난방), gas(가스).
 지금 캠퍼스({site}) 건물 이름: {buildings}
 
@@ -193,7 +194,7 @@ def _more_less(pct) -> str:
 def _room_in(q: str, s: str, history: list | None) -> str | None:
     """IT관 호실 번호. 날짜·연도·'405호관'(건물 번호)은 빼고, 실제 있는 호실만.
     접미사 '호'가 없으면 질문이나 직전 대화에 IT관이 나올 때만 호실로 본다."""
-    t = re.sub(r"\d{4}-\d{1,2}(-\d{1,2})?|\d{4}\s*년|\d+\s*호관", " ", q)
+    t = re.sub(r"\d{4}-\d{1,2}(-\d{1,2})?|\d{4}\s*년|\d+\s*호관|\d+\s*동|\d+\s*층", " ", q)  # 건물 번호(102동)·층은 호실 아님
     try:
         valid = set(T.rooms().room_id)
     except Exception:  # noqa: BLE001  (호실 표가 없는 데이터)
@@ -243,6 +244,9 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
     if room:
         dm = re.search(r"\d{4}-\d{2}-\d{2}", q)
         calls.append({"tool": "room", "args": {"room_id": room, **({"date": dm.group(0)} if dm else {"month": start[:7]} if start else {})}})
+    elif re.search(r"it관", s) and re.search(r"가장 많이|많이 쓰|순위|top|탑", s) and not re.search(r"이상", s):
+        fl = re.search(r"(\d{1,2})\s*층", s)
+        calls.append({"tool": "room_ranking", "args": {**({"floor": int(fl.group(1))} if fl else {}), **({"month": start[:7]} if start else {})}})
     elif re.search(r"it관", s) and re.search(r"이상|어느 방|어디", s):
         calls.append({"tool": "twin_overview", "args": {}})
     elif re.search(r"데이터.*(통합|현황|품질|몇)|결측", s):
@@ -563,6 +567,11 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
             else:
                 parts.append(f"IT관 {f['room']}의 {f['date']} 사용량은 {f['day']['day_kwh']} kWh로 평소 대비 {f['day']['vs_usual_pct']}%예요.")
             sug += [f"IT관 어느 방이 이상해?"]
+        elif tool == "room_ranking" and f.get("rows"):
+            r0 = f["rows"][0]
+            parts.append(f"{f['scope']}에서 {f['month']}에 가장 많이 쓴 방은 {r0['room']}({r0['kwh']:,} kWh)예요.")
+            parts.append("많이 쓴 것과 이상은 달라요(큰 실습실은 원래 많이 씀)")
+            sug += [f"IT관 {r0['room_id']}호 왜 그래?", "IT관 어느 방이 이상해?"]
         elif tool == "twin_overview" and f.get("anomalies"):
             a0 = f["anomalies"][0]
             parts.append(f"IT관에서 가장 이상한 방은 {a0['title']}이에요. {a0['story']}.")

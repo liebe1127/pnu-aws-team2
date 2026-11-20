@@ -324,4 +324,35 @@ def floorplan_widget(floor: int, highlight: str | None, day) -> dict:
             "highlight": {"room_id": highlight} if highlight else None}
 
 
-TOOLS = {"room": explain_room, "twin_overview": twin_overview}
+def room_ranking(floor=None, month=None, top=5) -> ToolResult:
+    """IT관 호실 사용량 순위(월 합계). floor 없으면 건물 전체, month 없으면 데이터 마지막 달."""
+    m = _q("SELECT m.room_id, m.month, m.kwh, m.class_hours, r.floor, r.name, r.use, r.area_sqm FROM it_room_monthly m JOIN it_rooms r ON r.room_id = m.room_id")
+    m["room_id"] = m.room_id.astype(str)
+    month = str(month)[:7] if month else max(m.month)
+    if month not in set(m.month):
+        return ToolResult({"error": f"{month} 데이터가 없습니다 (기간 {min(m.month)} ~ {max(m.month)})"})
+    x = m[m.month == month]
+    if floor not in (None, ""):
+        try:
+            floor = int(floor)
+        except (TypeError, ValueError):
+            return ToolResult({"error": "층은 숫자로 알려 주세요 (예: 9)"})
+        x = x[x.floor == floor]
+    x = x.sort_values("kwh", ascending=False).head(max(1, min(int(top or 5), 10)))
+    if x.empty:
+        return ToolResult({"error": f"{floor}층 호실 데이터가 없습니다"})
+    rows = [{"room": f"{r.room_id} {r['name']}", "room_id": r.room_id, "floor": int(r.floor), "use": r.use,
+             "kwh": _r(r.kwh, 1), "class_hours": _r(r.class_hours), "kwh_per_sqm": _r(r.kwh / r.area_sqm, 2) if r.area_sqm else None}
+            for _, r in x.iterrows()]
+    scope = f"{floor}층" if floor not in (None, "") else "전체"
+    w = [{"type": "bar", "title": f"IT관 {scope} 호실 사용량 순위 · {month} (가상)", "size": "md", "x": "room", "y": "kwh",
+          "unit": "kWh", "data": [{"room": r["room"], "kwh": r["kwh"]} for r in rows]},
+         {"type": "table", "title": "호실 상세", "size": "md", "x": "room", "y": ["room", "use", "kwh", "kwh_per_sqm", "class_hours"], "data": rows}]
+    res = ToolResult({"scope": f"IT관 {scope}", "month": month, "rows": rows, "label": label(),
+                      "note": "월 합계 kWh. 큰 방·실습실은 원래 많이 쓰므로 많이 쓴 것 ≠ 이상"}, w, ["(it_room_monthly 집계)"])
+    top1 = rows[0]
+    res.focus = {"room_id": top1["room_id"], "floor": top1["floor"], "date": f"{month}-15"}
+    return res
+
+
+TOOLS = {"room": explain_room, "twin_overview": twin_overview, "room_ranking": room_ranking}
