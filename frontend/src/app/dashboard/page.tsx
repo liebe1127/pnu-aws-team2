@@ -17,7 +17,6 @@ const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
   ssr: false,
   loading: () => <section className="campus-pane"><div className="campus-pane-msg" role="status">캠퍼스 지도를 불러오는 중…</div></section>,
 });
-const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 const USERS = ['u1', 'u2', 'u3'];
 const FALLBACK_BASIS = '학사일정(주말·휴일·방학)';
 
@@ -313,7 +312,6 @@ export default function DashboardPage() {
     <div className="app hud-app with-map">
       <header className="topbar">
         <div className="brand">캠퍼스 에너지</div>
-        <a className="brand-link" href={`${BASE_PATH}/itgwan/`} title="IT관(102동) 호실별 3D">IT관 내부 3D →</a>
         {today && <span className="hud-badge">기준일 {today} · 사후 분석</span>}
         <span className="hud-badge mark" title={campus}>{api.MOCK ? '시연 데이터' : '가상 데이터 · 팀 생성'}</span>
         <span className="spacer" />
