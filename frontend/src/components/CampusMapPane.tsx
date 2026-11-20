@@ -29,7 +29,8 @@ const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 import { useProfile } from '@/lib/terms';
 
 
-export interface MapRow { building_code?: unknown; name?: unknown; value?: unknown; level?: unknown }
+/** value = 예상 대비 %, rel = 그 기간 캠퍼스 중앙값보다 몇 %p 더 썼나(백엔드가 줌. 색은 rel 우선) */
+export interface MapRow { building_code?: unknown; name?: unknown; value?: unknown; rel?: unknown; level?: unknown }
 
 /** 정문 위치(campus.json 좌표, m): 동쪽 진입 도로(tertiary)가 넉넉한터로 들어오는 곳 */
 export const MAIN_GATE: [number, number] = [150, 95];
@@ -109,7 +110,7 @@ function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefO
   return <CameraControls ref={ref} makeDefault smoothTime={0.6} minPolarAngle={0.05} maxPolarAngle={Math.PI / 2.3} minDistance={4} maxDistance={400} />;
 }
 
-export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false, onDetail, focus, onFocusMiss }: {
+export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false, onStep, onDetail, focus, onFocusMiss }: {
   rows: MapRow[]; dataCodes: Set<string>; selected: string | null;
   /** 건물 클릭(사용량 데이터가 없는 건물·번호 없는 건물도). code = 지도 번호, 없으면 '' */
   onPick: (name: string, code: string) => void;
@@ -119,6 +120,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   onDetail?: (on: boolean) => void;
   /** 바깥(알림 목록 등)에서 고른 건물로 지도를 옮긴다. seq가 바뀔 때마다 한 번 */
   focus?: { code: string; seq: number } | null;
+  /** 조작 막대의 ‹ › (이전·다음 건물 번호). 없으면 버튼을 안 그린다 */
+  onStep?: (k: number) => void;
   /** focus 건물이 지도 파일에 없어 주변 번호 건물 쪽으로 옮겼을 때(이웃 번호들) */
   onFocusMiss?: (code: string, near: string[]) => void;
 }) {
@@ -179,11 +182,12 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   const status: CampusStatus = useMemo(() => ({
     data: dataCodes,
     alerts: new Map([...byCode].filter(([, r]) => r.level === 'warn' || r.level === 'alert')
-      .map(([c, r]) => [c, `주의 · 예상 대비 ${typeof r.value === 'number' ? `${r.value > 0 ? '+' : ''}${r.value.toFixed(1)}%` : '증가'}`])),
+      .map(([c, r]) => [c, typeof r.rel === 'number' ? `주의 · 캠퍼스보다 ${r.rel > 0 ? '+' : ''}${r.rel.toFixed(1)}%p` : `주의 · 예상 대비 ${typeof r.value === 'number' ? `${r.value > 0 ? '+' : ''}${r.value.toFixed(1)}%` : '증가'}`])),
   }), [byCode, dataCodes]);
   const colorOf = useCallback((b: CampusBuilding) => {
     if (!b.code) return null;
     const r = byCode.get(b.code);
+    if (r && typeof r.rel === 'number') return pctColor(r.rel);
     if (r && typeof r.value === 'number') return pctColor(r.value);
     return null; // 사용량 데이터 없는 건물 = 기본 회색
   }, [byCode]);
@@ -339,12 +343,14 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
         <em>회색 = 데이터 없음</em>
       </div>}
       <div className="campus-tools" role="toolbar" aria-label="지도 조작">
-        <button onClick={toggleFull} title={full ? '전체 화면 닫기' : '전체 화면'} aria-label={full ? '전체 화면 닫기' : '전체 화면'}>{full ? '⤡' : '⛶'}</button>
+        {onStep && <button onClick={() => onStep(-1)} title="이전 번호 건물" aria-label="이전 번호 건물">‹</button>}
+        {onStep && <button onClick={() => onStep(1)} title="다음 번호 건물" aria-label="다음 번호 건물">›</button>}
         <button onClick={() => dolly(0.75)} title="확대" aria-label="확대">＋</button>
         <button onClick={() => dolly(1.33)} title="축소" aria-label="축소">－</button>
         <button onClick={() => rotate(-30)} title="왼쪽으로 돌리기" aria-label="왼쪽으로 돌리기">⟲</button>
         <button onClick={() => rotate(30)} title="오른쪽으로 돌리기" aria-label="오른쪽으로 돌리기">⟳</button>
         <button onClick={reset} title="처음 위치" aria-label="처음 위치">⌂</button>
+        <button onClick={toggleFull} title={full ? '전체 화면 닫기' : '전체 화면'} aria-label={full ? '전체 화면 닫기' : '전체 화면'}>{full ? '⤡' : '⛶'}</button>
       </div>
     </section>
   );

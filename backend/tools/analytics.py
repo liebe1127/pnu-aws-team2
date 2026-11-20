@@ -799,22 +799,29 @@ SELECT b.building_id, b.name, b.x_pct, b.y_pct, b.cluster, ROUND(r.max_z, 1) AS 
 FROM buildings b LEFT JOIN r ON r.building_id = b.building_id AND r.rn = 1
 WHERE b.site_id = '{site}'"""
     df = _q(sql)
+    # 캠퍼스 기준선: 예상 모델은 달마다 캠퍼스 전체가 같이 틀린다(예: 전기 3월 중앙값 −15%, 9월 +21%, 가스 4월 +32%).
+    # 그래서 건물 판정은 "그 기간 캠퍼스 중앙값보다 몇 %p 더 썼나"(rel)로 한다. value(예상 대비 %)는 그대로 둔다
+    pcts = {r.building_id: _pct_vs_expected(r.act, r.exp) for _, r in df.iterrows()}
+    vals = [v for v in pcts.values() if v is not None]
+    base = float(np.median(vals)) if vals else 0.0
     data = []
     for _, r in df.iterrows():
         z = r.max_z if r.max_z is not None and not pd.isna(r.max_z) else 0
-        pct = _pct_vs_expected(r.act, r.exp)
-        ex = pct if pct is not None else 0
+        pct = pcts[r.building_id]
+        rel = pct - base if pct is not None else None
+        ex = rel if rel is not None else 0
         lvl = "alert" if z > 3 and ex >= 15 else "warn" if z > 2 and ex >= 5 else "normal"
         data.append({"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "x_pct": r.x_pct, "y_pct": r.y_pct,
-                     "value": _r(pct), "level": lvl if not pd.isna(r.max_z) else "normal", "cluster": r.cluster,
+                     "value": _r(pct), "rel": _r(rel), "level": lvl if not pd.isna(r.max_z) else "normal", "cluster": r.cluster,
                      "meter": _mk(r.worst_meter) if isinstance(r.worst_meter, str) else "",
                      "meter_key": r.worst_meter if isinstance(r.worst_meter, str) else None})
     cnt = {k: sum(1 for d in data if d["level"] == k) for k in ("alert", "warn", "normal")}
     w = [{"type": "campus_map", "title": f"{site} 캠퍼스 {label} 상태 ({_fmt_period(s, e)}) · 핀 위치는 가상 배치", "size": "lg",
-          "data": data, "note": "빨강 = 이상(z>3, 예상 대비 +15% 이상), 주황 = 주의(z>2, +5% 이상). 건물마다 가장 이상한 미터 기준"}]
+          "data": data, "baseline_pct": _r(base),
+          "note": f"캠퍼스 기준선(건물 예상 대비 % 중앙값) {base:+.1f}%. 빨강 = 이상(z>3, 기준선보다 +15%p 이상), 주황 = 주의(z>2, +5%p 이상). 건물마다 가장 이상한 미터 기준"}]
     alerts = sorted([d for d in data if d["level"] == "alert"], key=lambda d: -(d["value"] or 0))
-    return ToolResult({"site": site, "period": _fmt_period(s, e), "meter": label, "counts": cnt,
-                       "alerts": [{"name": d["name"], "meter": d["meter"], "excess_pct": d["value"]} for d in alerts[:8]]}, w, [sql])
+    return ToolResult({"site": site, "period": _fmt_period(s, e), "meter": label, "counts": cnt, "baseline_pct": _r(base),
+                       "alerts": [{"name": d["name"], "meter": d["meter"], "excess_pct": d["value"], "vs_campus_pp": d["rel"]} for d in alerts[:8]]}, w, [sql])
 
 
 # ---------------- 9. 데이터 개요 ----------------

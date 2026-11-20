@@ -68,7 +68,7 @@ export function DetailHud({ floors, data, hour, setHour, exploded, setExploded, 
   return (
     <div className="cmp-detail" role="region" aria-label="IT관 3D 자세히 보기">
       <header>
-        <b>IT관 3D</b><small>가상 데이터</small>
+        <b>IT관 3D</b><small>방별 전기 · 가상 데이터</small>
         <button className="cmp-back" onClick={onExit}>캠퍼스로 돌아가기</button>
       </header>
       {!u ? <p className="cmp-d-msg" role="status">방별 사용량을 불러오는 중…</p> : (

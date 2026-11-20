@@ -17,7 +17,7 @@ const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
 });
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
-type Row = { building_code?: unknown; name?: unknown; value?: unknown; level?: unknown; cluster?: unknown };
+type Row = { building_code?: unknown; name?: unknown; value?: unknown; rel?: unknown; level?: unknown; cluster?: unknown };
 type Meta = MetaResponse & { campus_monthly?: { month: string; kwh: number }[] };
 type BMeta = { building_code?: string; building_id?: string; name?: string; use?: string; sqm?: number; floors_above?: number | null };
 type Accent = 'auto' | 'sky';
@@ -29,7 +29,8 @@ const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : n
 const pct = (v: number | null) => (v === null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
 const codeOf = (b: BMeta) => String(b.building_code ?? b.building_id ?? '');
 /** 알림 기준: 예상(예측) 대비 이만큼(%) 이상 더 쓴 건물. 처음 펼침에는 미터마다 많이 쓴 순 ALERT_PER곳(한 미터가 다 차지하지 않게), '외 n곳'으로 전부 */
-const ALERT_PCT = 10;
+const ALERT_PP = 15;
+const ALERT_PP_REF = 25; // 참고용 미터(가스): 예상 모델 오차가 커서 기준을 높인다
 const ALERT_PER = 3;
 const md = (s?: string) => (s ? `${s.slice(5, 7)}.${s.slice(8, 10)}` : '');
 
@@ -119,7 +120,8 @@ export default function V2Page() {
   }, [brief]);
   const warn = useMemo(() => rows.filter((r) => r.level === 'warn' || r.level === 'alert').sort((a, b) => (num(b.value) ?? 0) - (num(a.value) ?? 0)), [rows]);
   const dataCodes = useMemo(() => new Set(buildings.map(codeOf).filter(Boolean)), [buildings]);
-  // 알림 = 미터별(전기·가스 …) 브리핑 지도에서 예상보다 ALERT_PCT% 이상 더 쓴 건물, 많이 쓴 순.
+  // 알림 = 미터별(전기·가스 …) 브리핑 지도에서 캠퍼스 기준선(그 기간 건물 예상 대비 % 중앙값)보다 ALERT_PP%p 이상 더 쓴 건물, 많이 쓴 순.
+  // 예상 모델은 달마다 캠퍼스 전체가 같이 틀려서(예: 9월 전기 +21%) 예상 대비 %만 보면 모두가 뜬다
   // 기간은 미터마다 브리핑이 고른 달(campus_map 제목의 기간). 지운 알림(미터:번호)은 이 화면에만 저장
   const alerts = useMemo(() => {
     const briefs: [string, AskResponse | null][] = [['electricity', brief], ...Object.entries(otherBriefs)];
@@ -129,11 +131,13 @@ export default function V2Page() {
       if (!w) return [];
       const mon = w.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
       const label = info(m)?.label ?? (m === 'gas' ? '가스' : '전기');
-      return (w.data as Row[]).filter((r) => (num(r.value) ?? -Infinity) >= ALERT_PCT).map((r) => {
-        const code = String(r.building_code), v = num(r.value)!;
+      const ref = info(m)?.reliability === 'reference';
+      const relOf = (r: Row) => num(r.rel) ?? num(r.value);
+      return (w.data as Row[]).filter((r) => (relOf(r) ?? -Infinity) >= (ref ? ALERT_PP_REF : ALERT_PP)).map((r) => {
+        const code = String(r.building_code), v = relOf(r)!, raw = num(r.value);
         const ex = m === 'electricity' ? candidates.find((c) => c.code === code)?.excess : null;
-        return { key: `${m}:${code}`, meter: m, label, code, name: String(r.name), value: v, ref: info(m)?.reliability === 'reference',
-          when: mon ? `${Number(mon)}월` : '', text: `예상보다 ${v.toFixed(1)}% 더 씀${ex != null ? ` (${fmt(ex)} kWh)` : ''}` };
+        return { key: `${m}:${code}`, meter: m, label, code, name: String(r.name), value: v, ref,
+          when: mon ? `${Number(mon)}월` : '', text: `캠퍼스보다 +${v.toFixed(1)}%p${raw != null ? ` · 예상 대비 ${pct(raw)}` : ''}${ex != null ? ` (${fmt(ex)} kWh)` : ''}` };
       });
     }).sort((a, b) => b.value - a.value);
   }, [brief, otherBriefs, meta, candidates]);
@@ -166,6 +170,8 @@ export default function V2Page() {
   const meterInfo = (m: string) => meta?.meters_info?.find((x) => x.key === m);
   const meterLabel = (m: string) => meterInfo(m)?.label ?? (m === 'gas' ? '가스' : '전기');
   const mMap = useMemo(() => (meter === 'electricity' ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map'), [meter, brief, otherBriefs]);
+  // 방별 데이터는 전기뿐(가스는 건물 단위만): 다른 미터를 보다가 3D 자세히 보기를 열면 알린다
+  useEffect(() => { if (detail && meter !== 'electricity') say(`방별 ${meterLabel(meter)} 데이터는 없어 전기로 보여요`, true); }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
   const mRows = useMemo(() => (mMap?.data ?? []) as Row[], [mMap]); // 지도 색도 이 미터 값(배열이 매번 바뀌면 지도가 다시 만들어진다)
   const mMonth = mMap?.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
   const sel = picked ? mRows.find((r) => String(r.name) === picked) : undefined;
@@ -173,13 +179,25 @@ export default function V2Page() {
   const selMeta = buildings.find((b) => codeOf(b) === selCode);
   const selCand = meter === 'electricity' ? candidates.find((c) => c.code === selCode) : undefined;
   const selPct = num(sel?.value);
+  const selRel = num(sel?.rel);
   const total = rows.length || buildings.length;
   const normal = rows.filter((r) => r.level === 'normal').length;
   const monthly = meta?.campus_monthly ?? [];
   const leadMonth = candidates[0]?.month;
-  // 화살표 = 남은 알림 건물을 차례로
-  const ci = live.findIndex((c) => c.name === picked);
-  const step = (k: number) => { if (live.length) { const a = live[(Math.max(0, ci) + k + live.length) % live.length]; goTo(a.name, a.code, a.meter); } };
+  // 지도 조작 막대의 ‹ › = 건물 번호 순서(101 → 102 → … → 410 → 410-1 → …)로 이동. 처음·끝에서는 반대쪽 끝으로 돈다
+  const byNo = useMemo(() => {
+    const key = (c: string) => c.split('-').map(Number);
+    return buildings.filter((b) => codeOf(b)).sort((a, b) => {
+      const [x, y] = [key(codeOf(a)), key(codeOf(b))];
+      return x[0] - y[0] || (x[1] ?? 0) - (y[1] ?? 0);
+    });
+  }, [buildings]);
+  const step = (k: number) => {
+    if (!byNo.length) return;
+    const ci = byNo.findIndex((b) => codeOf(b) === selCode);
+    const b = byNo[ci < 0 ? (k > 0 ? 0 : byNo.length - 1) : (ci + k + byNo.length) % byNo.length];
+    goTo(String(b.name), codeOf(b));
+  };
   const whyQ = (name: string) => meter !== 'electricity'
     ? `${name}${mMonth ? ` ${Number(mMonth)}월` : ''} ${meterLabel(meter)} 왜 많이 썼어?`
     : candidates.find((c) => c.name === name)?.q || `${name}${leadMonth ? ` ${Number(leadMonth.slice(5))}월` : ''} 왜 많이 썼어?`;
@@ -211,7 +229,7 @@ export default function V2Page() {
     <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
       <div className="v2-map">
         <CampusMapPane rows={(mRows.length ? mRows : rows) as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }}
-          bare onDetail={setDetail} focus={focusReq} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
+          bare onStep={step} onDetail={setDetail} focus={focusReq} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
       </div>
       <div className="v2-shade" aria-hidden="true" />
 
@@ -227,7 +245,7 @@ export default function V2Page() {
               {shown.map((a, i) => (
                 <li key={a.key} style={{ '--i': shown.length - 1 - i } as React.CSSProperties} className={`${a.meter}${a.name === picked && a.meter === meter ? ' on' : ''}`}>
                   <button className="go" onClick={() => goTo(a.name, a.code, a.meter)} aria-describedby={`al-${a.key}`}>
-                    <i>{a.label}</i>{a.code}<b style={{ color: a.name === picked && a.meter === meter ? undefined : pctColor(a.value) }}>+{Math.round(a.value)}%</b>
+                    <i>{a.label}</i>{a.code}<b style={{ color: a.name === picked && a.meter === meter ? undefined : pctColor(a.value) }}>+{Math.round(a.value)}%p</b>
                   </button>
                   <button className="x" onClick={() => saveDismissed([...dismissed, a.key])} aria-label={`${a.name} ${a.label} 알림 지우기`} title="알림 지우기">×</button>
                   <span className="tip" role="tooltip" id={`al-${a.key}`}><b>{a.name}</b><em>{a.label} · {a.when}{a.ref ? ' · 참고용' : ''}</em>{a.text}</span>
@@ -259,10 +277,6 @@ export default function V2Page() {
       <section className="v2-title" aria-live="polite">
         <h1>{picked ?? '부산대 장전캠퍼스'}<small>{selMeta ? `${selCode}동 · ${selMeta.use ?? ''}${selMeta.sqm ? ` · ${fmt(selMeta.sqm)} m²` : ''}` : `건물 ${total}개 · 전기`}</small></h1>
       </section>
-      <div className="v2-arrows">
-        <button onClick={() => step(-1)} aria-label="이전 건물">‹</button>
-        <button onClick={() => step(1)} aria-label="다음 건물">›</button>
-      </div>
 
       {/* 왼쪽: 건물 분석 · 캠퍼스 (LLM 없이 브리핑·meta 값으로) */}
       <aside className="v2-left">
@@ -276,7 +290,7 @@ export default function V2Page() {
           {!picked ? <p className="v2-empty">지도에서 건물을 고르세요</p> : (
             <>
               <div className="v2-stat">
-                <div><b style={{ color: selPct !== null ? pctColor(selPct) : undefined }}>{pct(selPct)}</b><span>예상 대비</span></div>
+                <div><b style={{ color: selPct !== null ? pctColor(selPct) : undefined }}>{pct(selPct)}</b><span>예상 대비{selRel !== null ? ` · 캠퍼스보다 ${selRel > 0 ? '+' : ''}${selRel.toFixed(1)}%p` : ''}</span></div>
                 <div className="r"><b>{sel ? (sel.level === 'normal' ? '정상' : '주의') : '–'}</b><span>{selCand ? '우선 조사' : '상태'}</span></div>
               </div>
               <div className="v2-tiles">
