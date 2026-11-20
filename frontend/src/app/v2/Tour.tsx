@@ -1,5 +1,6 @@
 'use client';
-// 첫 방문 때 한 번만 뜨는 사용 안내(4단계). 건너뛰기·다시 보지 않기는 localStorage, 상단 '?'로 다시 연다.
+// 첫 방문 때 한 번 뜨는 길잡이(5단계). 단계마다 실제 위치를 비추고(나머지 블러), 사용자가 직접 눌러 보게 한다.
+// 해 보면(결과가 화면에 나오면) 비춘 곳이 결과로 옮겨 가고 완료 표시가 뜬다 → 다음. 건너뛰기·다시 보지 않기는 localStorage, 상단 '?'로 다시 연다.
 import { useEffect, useRef, useState } from 'react';
 
 const KEY = 'v2.tour.done';
@@ -8,36 +9,95 @@ export const TOUR_EVENT = 'v2-tour-open';
 /** 단계 아이콘(SVG, 24px 선) */
 const ICON: Record<string, React.ReactNode> = {
   map: <path d="M9 4 3 6v14l6-2 6 2 6-2V4l-6 2-6-2zm0 0v14m6-12v14" />,
-  time: <><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></>,
   chat: <path d="M5 5h14v10H9l-4 4V5z" />,
-  gear: <><circle cx="12" cy="12" r="3" /><path d="M12 3v3m0 12v3M3 12h3m12 0h3M5.6 5.6l2.1 2.1m8.6 8.6 2.1 2.1m0-12.8-2.1 2.1m-8.6 8.6-2.1 2.1" /></>,
+  bulb: <path d="M9 18h6m-5 3h4M12 3a6 6 0 0 0-3.5 10.9c.6.4 1 1.1 1 1.8V16h5v-.3c0-.7.4-1.4 1-1.8A6 6 0 0 0 12 3z" />,
+  time: <><circle cx="12" cy="12" r="8" /><path d="M12 8v4l3 2" /></>,
+  bell: <path d="M6 16V11a6 6 0 1 1 12 0v5l2 2H4l2-2zm4 4h4" />,
 };
 
-/** 길잡이(네비게이터) 단계. target = 비출 요소(CSS 선택자), badge = 지도 번호표 글자, chip = 질문 버튼 글자.
- *  waitFor = 이 요소가 나타나면(사용자가 비춘 곳을 직접 누르면) 저절로 다음 단계. light = 흐림 없이 살짝만 어둡게(뒤 3D가 보이게) */
-type Step = { title: string; body: string; icon: keyof typeof ICON; target?: string; badge?: string; chip?: string; waitFor?: string; light?: boolean };
+const visible = (el: Element | null | undefined): el is Element => !!el && (el as HTMLElement).getClientRects().length > 0;
+const q = (sel: string) => [...document.querySelectorAll(sel)].find(visible) ?? null;
+const badge = (t: string) => [...document.querySelectorAll('.cmp-badge')].find((e) => e.textContent?.trim() === t && visible(e)) ?? null;
+const chip = (t: string) => [...document.querySelectorAll('.v2-sugg button')].find((e) => e.textContent?.trim() === t && visible(e)) ?? null;
+/** 대화창에서 이 글자를 담은 마지막 답 */
+const answerWith = (t: string) => [...document.querySelectorAll('.v2-msg')].reverse().find((e) => e.textContent?.includes(t)) ?? null;
+/** 그 답 안에서 이 글자를 제목으로 가진 위젯(제목의 부모). 처음 찾을 때 대화창에서 보이게 스크롤 */
+let scrolledTo: Element | null = null;
+const opened = new WeakSet<Element>();
+const widgetWith = (t: string) => {
+  const m = answerWith(t);
+  if (!m) return null;
+  const title = [...m.querySelectorAll('*')].reverse().find((e) => e.children.length === 0 && e.textContent?.includes(t));
+  // 표는 '근거 펼치기' 안에 있다 → 한 번 펼쳐 준다(펼친 뒤 다음 프레임에 표로 스크롤)
+  const open = [...m.querySelectorAll('button, summary')].find((e) => e.textContent?.includes('근거 펼치기')) as HTMLElement | undefined;
+  if (open && !opened.has(m)) { opened.add(m); open.click(); return m; }
+  if (!visible(title)) return m;
+  const w = title?.parentElement ?? m;
+  if (scrolledTo !== w) { scrolledTo = w; w.scrollIntoView({ block: 'center', behavior: 'smooth' }); }
+  return w;
+};
+
+/** 시간 막대를 움직였는지(4단계). input 이벤트로 표시 */
+let scrubbed = false;
+
+type Step = {
+  icon: keyof typeof ICON; title: string; body: string;
+  /** 해 볼 것(없으면 설명만) */ cta?: string;
+  /** 해 본 뒤 보이는 문장 */ doneText?: string;
+  done?: () => boolean;
+  /** 비출 곳(해 본 뒤에는 결과 쪽) */ target: (done: boolean) => Element | null;
+  /** 흐림 없이 살짝만 어둡게(뒤 3D 변화가 보이게) */ light?: (done: boolean) => boolean;
+};
 const STEPS: Step[] = [
-  { icon: 'map', badge: '102', waitFor: '.cmp-detail', title: 'IT관(102)을 눌러 보세요', body: '지도 색 = 예상보다 얼마나 더 썼는지(파랑 정상 → 노랑 → 빨강 이상). 밝게 비춘 102 번호를 누르면 IT관 층·방 3D로 들어가요.' },
-  { icon: 'map', target: '.cmp-detail', title: '층·방별 사용량', body: '층 버튼으로 층을 고르고, 시간 막대를 끌면 방 색·높이가 그 시각 사용량으로 바뀌어요. 빨강 = 이상한 방.' },
-  { icon: 'chat', chip: 'IT관 어느 방이 이상해?', target: '.v2-chat', waitFor: '.cmp-d-room', title: 'AI에게 물어보세요', body: '비춘 질문을 눌러 보세요. AI가 답하면서 지도가 그 방으로 다가가요. 직접 쓰거나 마이크로 말해도 돼요.' },
-  { icon: 'chat', target: '.cmp-d-room', light: true, title: 'AI가 찾은 방', body: '평소 대비 몇 % 더 썼는지, 수업이 있었는지가 여기 나와요. 오른쪽 답 아래 "왜 그래?" 질문으로 원인과 절감 조치까지 볼 수 있어요.' },
-  { icon: 'gear', target: '.v2-help', title: '안내 다시 보기', body: '이 안내는 언제든 ? 버튼으로 다시 볼 수 있어요. 캠퍼스로 돌아가려면 왼쪽 위 "캠퍼스로 돌아가기".' },
+  {
+    icon: 'map', title: '지도 색으로 이상 찾기',
+    body: '색 = 예상보다 얼마나 더 썼는지(파랑 정상 → 노랑 → 빨강 이상). 숫자는 건물 번호예요.',
+    cta: '102(IT관) 번호를 눌러 보세요', doneText: 'IT관 층·방 3D로 들어왔어요. 방 색·높이 = 그 시각 사용량',
+    done: () => !!q('.cmp-detail'),
+    target: (d) => (d ? q('.cmp-d-floors') : badge('102')), light: (d) => d,
+  },
+  {
+    icon: 'chat', title: 'AI에게 말로 묻기',
+    body: 'SQL 없이 물으면 AI가 데이터를 조회해 답하고, 그래프를 띄우고, 지도를 그 방으로 옮겨요.',
+    cta: '"IT관 어느 방이 이상해?"를 눌러 보세요', doneText: '310호를 찾아 카메라가 다가갔어요 — 수업 0시간인데 평소보다 많이 썼어요',
+    done: () => !!q('.cmp-d-room'),
+    target: (d) => (d ? q('.cmp-d-room') : chip('IT관 어느 방이 이상해?') ?? q('.v2-chat')), light: (d) => d,
+  },
+  {
+    icon: 'bulb', title: '원인과 절감 조치',
+    body: '근거(수업 시간·평소 대비)와 함께 왜 그런지, 무엇을 하면 한 달에 얼마 아끼는지까지 답해요.',
+    cta: '"IT관 310호 왜 그래?"를 눌러 보세요', doneText: '추천 조치 표가 나왔어요 — 옆으로 밀면 1순위 조치의 월 절감 kWh·원',
+    done: () => !!answerWith('추천 조치'),
+    target: (d) => (d ? widgetWith('추천 조치') : chip('IT관 310호 왜 그래?') ?? q('.v2-chat')),
+  },
+  {
+    icon: 'time', title: '시간을 돌려 눈으로 확인',
+    body: '시간 막대를 새벽으로 끌면 다른 방은 꺼지는데 310호만 켜져 있어요 — 밤새 켜 둔 증거예요.',
+    cta: '막대를 왼쪽(0시 무렵)으로 끌어 보세요', doneText: '사용량이 시간에 따라 3D에 바로 반영돼요',
+    done: () => scrubbed,
+    target: () => q('.cmp-d-time') ?? q('.v2-time'), light: () => true,
+  },
+  {
+    icon: 'bell', title: '알림, 그리고 다시 보기',
+    body: '새로 이상해진 건물은 종 알림에 전기·가스별로 쌓여요. 이 안내는 ? 버튼으로 언제든 다시 볼 수 있어요.',
+    target: () => q('.v2-bell') ?? q('.v2-help'),
+  },
 ];
 
-const visible = (el: Element | null | undefined) => !!el && (el as HTMLElement).getClientRects().length > 0;
 type Box = { x: number; y: number; w: number; h: number };
-const PAD = 8;
-function findTarget(s: Step): Box | null {
-  let el: Element | null = null;
-  if (s.chip) el = [...document.querySelectorAll('.v2-sugg button')].find((e) => e.textContent?.trim() === s.chip && visible(e)) ?? null;
-  if (s.badge) el = [...document.querySelectorAll('.cmp-badge')].find((e) => e.textContent?.trim() === s.badge) ?? null;
-  if (!el && s.target) el = [...document.querySelectorAll(s.target)].find(visible) ?? null;
+function boxOf(el: Element | null, small: boolean): Box | null {
   if (!el) return null;
   const r = el.getBoundingClientRect();
   if (!r.width || !r.height) return null;
-  // 작은 번호표는 넉넉히(누르기 쉬운 크기로)
-  const grow = s.badge ? 22 : s.chip ? 6 : PAD;
-  return { x: r.left - grow, y: r.top - grow, w: r.width + grow * 2, h: r.height + grow * 2 };
+  const g = small ? 20 : 8; // 작은 번호표는 넉넉히(누르기 쉬운 크기로)
+  let x0 = r.left - g, y0 = r.top - g, x1 = r.right + g, y1 = r.bottom + g;
+  // 대화창 안(넓은 표 등)은 대화창 밖으로 넘치지 않게, 화면 밖은 잘라 낸다
+  const c = el.closest('.v2-chat')?.getBoundingClientRect();
+  if (c) { x0 = Math.max(x0, c.left); y0 = Math.max(y0, c.top); x1 = Math.min(x1, c.right); y1 = Math.min(y1, c.bottom); }
+  x0 = Math.max(0, x0); y0 = Math.max(0, y0); x1 = Math.min(window.innerWidth, x1); y1 = Math.min(window.innerHeight, y1);
+  if (x1 - x0 < 4 || y1 - y0 < 4) return null;
+  // 정수 픽셀(블러 조각 사이 틈 방지)
+  return { x: Math.floor(x0), y: Math.floor(y0), w: Math.ceil(x1 - Math.floor(x0)), h: Math.ceil(y1 - Math.floor(y0)) };
 }
 
 export function openTour() {
@@ -48,31 +108,37 @@ export default function Tour() {
   const [open, setOpen] = useState(false);
   const [i, setI] = useState(0);
   const [never, setNever] = useState(true);
+  const [done, setDone] = useState(false);
+  const [box, setBox] = useState<Box | null>(null);
   const nextRef = useRef<HTMLButtonElement>(null);
   const prevFocus = useRef<Element | null>(null);
-  const [box, setBox] = useState<Box | null>(null);
-  // 비출 위치를 매 프레임 따라간다(지도 번호표는 카메라에 따라 움직이고, 창 크기도 바뀐다)
+
+  // 비출 위치·해 봤는지를 매 프레임 따라간다(번호표는 카메라에 따라 움직이고, 답은 비동기로 온다)
   useEffect(() => {
     if (!open) return;
-    let raf = 0, prev = '';
-    let moved = false;
+    scrubbed = false;
+    setDone(false);
+    const onInput = (e: Event) => { if ((e.target as Element | null)?.closest?.('.cmp-d-time, .v2-time')) scrubbed = true; };
+    document.addEventListener('input', onInput, true);
+    let raf = 0, prev = '', wasDone = false;
+    const s = STEPS[i];
     const tick = () => {
-      const w = STEPS[i].waitFor;
-      if (w && !moved && visible(document.querySelector(w))) { moved = true; setTimeout(() => setI((v) => Math.min(STEPS.length - 1, v + 1)), 700); }
-      const b = findTarget(STEPS[i]);
+      const d = wasDone || !!s.done?.();
+      if (d && !wasDone) { wasDone = true; setDone(true); }
+      const b = boxOf(s.target(d), i === 0 && !d);
       const k = b ? `${Math.round(b.x)},${Math.round(b.y)},${Math.round(b.w)},${Math.round(b.h)}` : '';
       if (k !== prev) { prev = k; setBox(b); }
       raf = requestAnimationFrame(tick);
     };
     tick();
-    return () => cancelAnimationFrame(raf);
+    return () => { cancelAnimationFrame(raf); document.removeEventListener('input', onInput, true); };
   }, [open, i]);
 
   useEffect(() => {
-    let done = false;
-    try { done = localStorage.getItem(KEY) === '1'; } catch { /* 저장 불가 = 매번 안내하지 않게 열지 않음 */ done = true; }
-    // 첫 방문: 인트로 화면이 걷힌 뒤 띄운다
-    const t = done ? undefined : setTimeout(() => { setI(0); setOpen(true); }, 900);
+    let seen = false;
+    try { seen = localStorage.getItem(KEY) === '1'; } catch { /* 저장 불가 = 매번 안내하지 않게 열지 않음 */ seen = true; }
+    // 첫 방문: 인트로 화면이 걷힌 뒤(지도 번호표가 생긴 뒤) 띄운다
+    const t = seen ? undefined : setTimeout(() => { setI(0); setOpen(true); }, 1500);
     const on = () => { setI(0); setNever(false); setOpen(true); };
     window.addEventListener(TOUR_EVENT, on);
     return () => { if (t) clearTimeout(t); window.removeEventListener(TOUR_EVENT, on); };
@@ -81,9 +147,9 @@ export default function Tour() {
   useEffect(() => {
     if (!open) return;
     prevFocus.current = document.activeElement;
-    nextRef.current?.focus();
     const key = (e: KeyboardEvent) => {
       if (e.key === 'Escape') close();
+      if ((e.target as Element | null)?.closest?.('input, textarea, select')) return; // 시간 막대·입력창의 화살표는 그대로
       if (e.key === 'ArrowRight') setI((v) => Math.min(STEPS.length - 1, v + 1));
       if (e.key === 'ArrowLeft') setI((v) => Math.max(0, v - 1));
     };
@@ -91,6 +157,8 @@ export default function Tour() {
     return () => window.removeEventListener('keydown', key);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
+  // 해 보면 '다음'에 포커스(Enter로 진행). 단 시간 막대·입력창을 쓰는 중이면 빼앗지 않는다
+  useEffect(() => { if (open && done && !document.activeElement?.closest('input, textarea, select')) nextRef.current?.focus(); }, [open, done]);
 
   const close = () => {
     if (never) { try { localStorage.setItem(KEY, '1'); } catch { /* 저장 불가 */ } }
@@ -100,45 +168,57 @@ export default function Tour() {
   if (!open) return null;
   const s = STEPS[i];
   const last = i === STEPS.length - 1;
-  const vw = typeof window !== 'undefined' ? window.innerWidth : 1440, vh = typeof window !== 'undefined' ? window.innerHeight : 900;
-  // 설명 카드 위치: 비춘 곳 옆(오른쪽 → 왼쪽 → 아래 → 위), 자리가 없으면 가운데
-  const CW = Math.min(360, vw - 32), CH = 250;
-  let cardPos: React.CSSProperties = { left: '50%', top: '50%', transform: 'translate(-50%, -50%)' };
-  if (box) {
-    const cy = Math.min(Math.max(16, box.y + box.h / 2 - CH / 2), vh - CH - 16);
-    const cx = Math.min(Math.max(16, box.x + box.w / 2 - CW / 2), vw - CW - 16);
-    if (box.x + box.w + 16 + CW < vw) cardPos = { left: box.x + box.w + 16, top: cy };
-    else if (box.x - 16 - CW > 0) cardPos = { left: box.x - 16 - CW, top: cy };
-    else if (box.y + box.h + 16 + CH < vh) cardPos = { left: cx, top: box.y + box.h + 16 };
-    else if (box.y - 16 - CH > 0) cardPos = { left: cx, top: box.y - 16 - CH };
-  }
+  const light = !!s.light?.(done);
+  const ready = done || !s.cta; // 해 봤거나 설명만 있는 단계 → '다음'을 강조
+  const vw = window.innerWidth, vh = window.innerHeight;
+  // 설명 카드: 비춘 곳 옆(오른쪽 → 왼쪽 → 아래 → 위), 자리가 없으면 아래 가운데
+  const CW = Math.min(360, vw - 32), CH = 280;
+  let cardPos: React.CSSProperties = { left: (vw - CW) / 2, top: vh - CH - 24 };
   const b = box;
+  if (b) {
+    const cy = Math.min(Math.max(16, b.y + b.h / 2 - CH / 2), vh - CH - 16);
+    const cx = Math.min(Math.max(16, b.x + b.w / 2 - CW / 2), vw - CW - 16);
+    if (b.x + b.w + 16 + CW < vw) cardPos = { left: b.x + b.w + 16, top: cy };
+    else if (b.x - 16 - CW > 0) cardPos = { left: b.x - 16 - CW, top: cy };
+    else if (b.y + b.h + 16 + CH < vh) cardPos = { left: cx, top: b.y + b.h + 16 };
+    else if (b.y - 16 - CH > 0) cardPos = { left: cx, top: b.y - 16 - CH };
+  }
   return (
-    <div className={`v2-tour-root${s.light ? ' light' : ''}`}>
+    <div className={`v2-tour-root${light ? ' light' : ''}`}>
       {b ? (
         <>
           {/* 비춘 곳만 남기고 둘레 네 조각을 흐리게(구멍 안은 실제로 누를 수 있다) */}
-          <div className="v2-tour-veil" style={{ left: 0, top: 0, width: '100%', height: Math.max(0, b.y) }} onClick={close} />
-          <div className="v2-tour-veil" style={{ left: 0, top: b.y + b.h, width: '100%', bottom: 0 }} onClick={close} />
-          <div className="v2-tour-veil" style={{ left: 0, top: b.y, width: Math.max(0, b.x), height: b.h }} onClick={close} />
-          <div className="v2-tour-veil" style={{ left: b.x + b.w, top: b.y, right: 0, height: b.h }} onClick={close} />
-          <div className="v2-tour-ring" style={{ left: b.x, top: b.y, width: b.w, height: b.h }} aria-hidden="true" />
+          <div className="v2-tour-veil" style={{ left: 0, top: 0, width: '100%', height: Math.max(0, b.y) }} />
+          <div className="v2-tour-veil" style={{ left: 0, top: b.y + b.h, width: '100%', bottom: 0 }} />
+          <div className="v2-tour-veil" style={{ left: 0, top: b.y, width: Math.max(0, b.x), height: b.h }} />
+          <div className="v2-tour-veil" style={{ left: b.x + b.w, top: b.y, right: 0, height: b.h }} />
+          <div className={`v2-tour-ring${done ? ' done' : ''}`} style={{ left: b.x, top: b.y, width: b.w, height: b.h }} aria-hidden="true" />
         </>
       ) : (
-        <div className="v2-tour-veil" style={{ inset: 0 }} onClick={close} />
+        <div className="v2-tour-veil" style={{ inset: 0 }} />
       )}
-      <section className="v2-tour" style={cardPos} role="dialog" aria-modal="true" aria-labelledby="v2-tour-title" aria-describedby="v2-tour-body">
-        <svg className="v2-tour-icon" viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICON[s.icon]}</svg>
-        <small className="v2-tour-step">{i + 1} / {STEPS.length}</small>
+      <section className="v2-tour" style={{ ...cardPos, width: CW }} role="dialog" aria-modal="false" aria-labelledby="v2-tour-title" aria-describedby="v2-tour-body">
+        <div className="v2-tour-head">
+          <svg className="v2-tour-icon" viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{ICON[s.icon]}</svg>
+          <small className="v2-tour-step">{i + 1} / {STEPS.length}</small>
+          <div className="v2-tour-bar" aria-hidden="true"><i style={{ width: `${((i + (ready ? 1 : 0.5)) / STEPS.length) * 100}%` }} /></div>
+        </div>
         <h2 id="v2-tour-title">{s.title}</h2>
         <p id="v2-tour-body">{s.body}</p>
-        <div className="v2-tour-dots" aria-hidden="true">{STEPS.map((_, k) => <i key={k} className={k === i ? 'on' : ''} />)}</div>
-        <label className="v2-tour-never"><input type="checkbox" checked={never} onChange={(e) => setNever(e.target.checked)} /> 다시 보지 않기</label>
+        {s.cta && (
+          <p className={`v2-tour-cta${done ? ' done' : ''}`} role="status">
+            <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">{done ? <path d="m5 12 5 5 9-10" /> : <path d="M5 12h13m-5-5 5 5-5 5" />}</svg>
+            <span>{done ? s.doneText : s.cta}</span>
+          </p>
+        )}
         <footer>
-          <button className="ghost" onClick={close}>건너뛰기</button>
+          <button className="link" onClick={close}>건너뛰기</button>
+          <label className="v2-tour-never"><input type="checkbox" checked={never} onChange={(e) => setNever(e.target.checked)} /> 다시 보지 않기</label>
           <span />
           {i > 0 && <button className="ghost" onClick={() => setI(i - 1)}>이전</button>}
-          <button ref={nextRef} className="primary" onClick={() => (last ? close() : setI(i + 1))}>{last ? '시작하기' : '다음'}</button>
+          <button ref={nextRef} className={ready ? 'primary' : 'ghost'} onClick={() => (last ? close() : setI(i + 1))}>
+            {last ? '시작하기' : ready ? '다음' : '넘어가기'}
+          </button>
         </footer>
       </section>
     </div>
