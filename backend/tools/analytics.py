@@ -53,10 +53,10 @@ def buildings() -> pd.DataFrame:
 
 def default_site() -> str:
     sites = set(buildings().site) if "site" in buildings().columns else set()
-    for cand in (config.META.get("default_site"), config.META.get("site"), "Bull"):
+    for cand in (config.META.get("default_site"), config.META.get("site")):
         if cand in sites:
             return cand
-    return sorted(sites)[0] if sites else "Bull"
+    return sorted(sites)[0] if sites else ""
 
 
 def site_of(site: str | None) -> str:
@@ -550,7 +550,10 @@ GROUP BY b.name, b.building_id, b.use, b.sqm HAVING SUM(d.kwh) > 0 ORDER BY kwh_
             {"label": "묶음 내 순위", "value": int(mine["rank"]), "unit": f"/ {len(df)}위", "sub": "1위 = 가장 많이 씀"}]},
          {"type": "bar", "title": f"같은 묶음({me.cluster}) 건물 면적당 {_mk(meter)} ({_fmt_period(s, e)})", "size": "md",
           "x": "building", "y": "kwh_per_sqm", "unit": "kWh/m²", "data": rows}]
-    facts = {"building": me["name"], "site": me.site, "peer_scope": f"{me.site} 캠퍼스" if same_site else "전체 15개 캠퍼스",
+    n_sites = int(b.site.nunique())
+    site_label = me.site if str(me.site).endswith("캠퍼스") else f"{me.site} 캠퍼스"
+    peer_scope = site_label if same_site or n_sites == 1 else f"전체 {n_sites}개 캠퍼스"
+    facts = {"building": me["name"], "site": me.site, "peer_scope": peer_scope,
              "cluster": me.cluster, "cluster_size": len(df), "meter": _mk(meter),
              "period": _fmt_period(s, e), "kwh_per_sqm": _r(mine.kwh_per_sqm, 3), "cluster_median": _r(median, 3),
              "vs_median_pct": _pct(mine.kwh_per_sqm, median), "rank": int(mine["rank"]), "percentile_high": pct_rank,

@@ -26,8 +26,8 @@ TABLES = {
 }
 
 SCHEMA_DOC = """\
-테이블 (SQL 방언: {dialect}. 날짜 리터럴은 DATE '2017-12-01', 요일은 EXTRACT(DOW FROM x), JOIN은 ON 사용)
-- energy_daily: 건물×미터×일. building_id, meter('electricity'|'chilledwater'|'steam'|'hotwater'|'gas'), date(TIMESTAMP, 자정),
+테이블 (SQL 방언: {dialect}. 날짜 리터럴은 DATE '{date_example}', 요일은 EXTRACT(DOW FROM x), JOIN은 ON 사용)
+- energy_daily: 건물×미터×일. building_id, meter({meters}), date(TIMESTAMP, 자정),
   kwh(일 사용량, 이상값 제외), expected_kwh(기온·주말·휴일·방학 보정 예상), residual(kwh-expected_kwh), residual_z(표준화 잔차, 3 이상이면 이상),
   avg_temp(℃), hdd, cdd(난방도·냉방도, 기준 18℃), is_weekend, is_holiday, is_break(방학)
 - energy_hourly: 건물×미터×시간. building_id, ts(TIMESTAMP), meter, value(kWh), is_outlier(BOOLEAN, 합계에서 제외), air_temp
@@ -55,7 +55,9 @@ def schema_doc() -> str:
             _uses = ", ".join(f"'{x}'" for x in u["use"].astype(str))
         except Exception:  # noqa: BLE001
             _uses = ""
-    doc = SCHEMA_DOC.replace("{dialect}", "Amazon Athena(Trino)" if config.QUERY_ENGINE == "athena" else "DuckDB")
+    doc = (SCHEMA_DOC.replace("{dialect}", "Amazon Athena(Trino)" if config.QUERY_ENGINE == "athena" else "DuckDB")
+           .replace("{date_example}", f"{config.TODAY[:7]}-01")  # 기준일이 속한 달 1일
+           .replace("{meters}", "|".join(f"'{m}'" for m in config.META.get("meters") or ["electricity"])))
     return doc + (f"buildings.use 실제 값(단과대 구분. 이 값 그대로 use = '공대' 처럼 정확히 비교하고 LIKE를 쓰지 않는다): {_uses}\n" if _uses else "")
 
 

@@ -71,6 +71,11 @@ def _building_list(site: str, q: str = "", history: list | None = None) -> str:
     return names + (f"\n질문에 나온 건물 상세: {detail}" if detail else "")
 
 
+def meters_text() -> str:
+    """프롬프트용 미터 목록. data/meta.json meters 기준(없는 미터를 LLM이 고르지 않게)."""
+    return ", ".join(f"{m}({A._mk(m)})" for m in config.META.get("meters") or ["electricity"])
+
+
 def _history_text(history: list) -> str:
     h = (history or [])[-6:]
     return "\n".join(f"{m.get('role')}: {str(m.get('content'))[:300]}" for m in h) or "(없음)"
@@ -80,7 +85,7 @@ def _history_text(history: list) -> str:
 UNDERSTAND_SYS = """너는 캠퍼스 에너지 데이터 에이전트의 '질문 이해' 단계다. 사용자의 질문을 실행 계획 JSON으로 바꾼다.
 데이터: {dataset}(시간 단위, 기간 {period}, 기준일(오늘) = {today}). 캠퍼스(site)는 {sites}이고 지금 보고 있는 캠퍼스는 {site}다. 다른 캠퍼스를 말하면 args.site에 그 이름을 넣는다.
 IT관 호실(예: 310호, 903호)이나 'IT관 어느 방'을 물으면 room / twin_overview / room_ranking(사용량 순위) 도구를 쓴다(호실 데이터도 가상).
-캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 미터: electricity(전기), steam(증기=난방), chilledwater(냉수=냉방), hotwater(온수=난방), gas(가스).
+캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 미터(데이터에 있는 것만): {meters}.
 지금 캠퍼스({site}) 건물 이름: {buildings}
 
 사용 가능한 도구:
@@ -110,7 +115,8 @@ def understand(state: State) -> State:
         site = state.get("site") or A.default_site()
         sys = UNDERSTAND_SYS.format(today=config.TODAY, dataset=config.DATASET_NAME, period="~".join(config.PERIOD), buildings=_building_list(site, q, state.get("history")), site=site,
                                     sites=", ".join(sorted(A.buildings().site.unique())),
-                                    tools="\n".join(f"- {k}: {v}" for k, v in INTENTS.items()), periods=PERIODS)
+                                    tools="\n".join(f"- {k}: {v}" for k, v in INTENTS.items()), periods=PERIODS,
+                                    meters=meters_text())
         try:
             plan = complete_json(sys, f"이전 대화:\n{_history_text(state.get('history'))}\n\n질문: {q}", name="understand")
             src = "llm"
