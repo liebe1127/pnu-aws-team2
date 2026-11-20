@@ -11,21 +11,31 @@ fileMatchPattern: ["data_prep/**/*", "backend/**/*.py", "prompts/**/*"]
 Athena 업로드용 변환·DDL 생성: `python data_prep/export_athena.py` → `data/athena/<테이블>/`, `infra/athena/<테이블>.sql`.
 SQL은 Athena(Trino)·DuckDB 공통 문법만: `USING` 대신 `ON`, `ANY_VALUE` 대신 `MAX`, 요일은 `EXTRACT(DOW FROM ts)`(월~금 = 1~5).
 
-## 부산대 장전캠퍼스 (가상 데이터 · 2026-01 ~ 2026-10 · 기준일 2026-10-31)
+## 부산대 장전캠 가상 데이터 (전기·가스, 2026-01-01~10-31, 월·일·시간, 기준일 = 2026-10-31)
 
-원본: `pnu_건물별 데이터_20261120/` (meta_pnu.json: 전남대 실측 월 사용량 + 부산대 2026 학사일정·기온·연면적 기반 가상 데이터). 단위 kWh, 전기 단일 미터, 건물 64개.
-Athena DDL: `infra/athena/pnu_*.sql`. IT관 방 데이터(`it_room_*`, `it_rooms`)는 보류.
+생성(C): `python data_prep/build_pnu.py --src <자료 폴더>` → `data/pnu/` → `export_athena.py` → B에게 `pnu_for_B_<날짜>.zip`. 앱 입력: `data_prep/import_pnu.py` (근거·가정은 `.kiro/specs/pnu-synthetic-data/design.md`). 모든 값은 **가상 데이터**, 답변·화면에 meta_pnu.json의 label ("가상 데이터 (부산대 장전캠 실측 월 총량·모양 + 전남대 건물 비율 + BDG2 하루 기록 기반)") 표시.
+`month`는 문자열 `'2026-01'` 형식 (Athena 예약어라 SQL에서는 `"month"`로 감싼다). `meter` = electricity | gas, 단위 kWh (가스도 kWh 환산값). IT관 방 테이블은 전기만. `ts`는 한국 시각, 그 시간의 시작 (예: 09:00 = 9~10시).
+캠퍼스 월 총량·모양: 국토부 건물에너지 장전동 산30 실측(2026-01~07, 8~10월은 2025년 같은 달 × 올해 증감률). 전기는 월별 모양만 실측에 맞춤(규모는 전남대 기반), 가스는 실측 × 64개 건물 연면적 몫.
+일·시간 값은 월 값을 나눈 것 (월 합계 그대로): 날·시간 모양은 건물마다 짝지은 BDG2 대학 건물(부산과 기후 비슷한 사이트)의 실제 하루 기록 중 그날 부산 기온과 가장 가까운 날, IT관 수업 부하는 실제 시간표 30분 슬롯.
 
-| 테이블 | 단위 | 열 |
+| 테이블 | 단위 | 주요 열 |
 |---|---|---|
-| `pnu_buildings` | 건물 | building_code, name, sqm, cnu_group, cnu_member, match_basis, assumed, k, floors("지하/지상"), built_year |
-| `pnu_monthly` | 건물×월 | building_code, month, kwh |
-| `pnu_daily` | 건물×일 | building_code, date, kwh, day_type, term |
-| `pnu_hourly` | 건물×시간 | building_code, ts(KST), kwh |
+| `pnu_buildings` | 건물 (64) | building_code('102' = IT관), name, sqm, cnu_group, cnu_member, match_basis, assumed, k, floors, built_year |
+| `pnu_monthly` | 건물×미터×월 | building_code, meter, month, kwh |
+| `pnu_daily` | 건물×미터×일 | building_code, meter, date, kwh, day_type(평일/주말/공휴일), term(1학기/여름계절수업/2학기/방학), avg_temp |
+| `pnu_hourly` | 건물×미터×시간 | building_code, meter, ts, kwh, air_temp |
+| `it_rooms` | IT관 방 (176) | room_id, floor, name, use, x, y, w, h (층 외곽 기준 비율 0~1), area_sqm |
+| `it_room_monthly` | 방×월 | room_id, month, kwh, class_hours (그 달 수업 시간, 논문연구 0.3 가중) |
+| `it_room_daily` | 방×일 | room_id, date, kwh, class_hours, day_type, term, avg_temp |
+| `it_room_hourly` | 방×시간 | room_id, ts, kwh |
 
+- 매월·매시간 IT관 방 합계 = IT관(102) 값. 일 합계 = 월 값, 시간 합계 = 일 값.
+- room_id는 도면 번호 ('310'). 층마다 있는 화장실 등 이름 방은 '4F 남화장실'처럼 층을 붙인다.
+- 기온(℃) = 부산대 장전 위치 ERA5 시간값을 기상청 부울경 2026 월평균에 맞춘 것 (관측소 값 아님).
+- 심은 이상 정답: `data/pnu/anomalies.json` (A1 IT관 310호 8월 내내 24시간 켜짐, A2 제2공학관 5/11~22 추가 가동). 정답지 `tests/golden/golden_pnu.jsonl` (14문항).
 - `building_code` = 캠퍼스 지도 번호. 값에 `410-1`, `703-1` 이 있어 문자열로 다룬다.
-- 없는 것(BDG2 대비): meter, 기대 사용량, residual, 좌표. 기대 사용량·주의 판정은 데이터 쪽(C)이 정한다.
-- 주의(`level=warn`) 제안 규칙: 월 사용량이 앞뒤 달 평균의 1.4배 이상인 달이 있으면 주의 (양 끝 달 제외). 현재 데이터에서는 405(5월, 1.83배), 515(6월, 1.49배), 420(8월, 1.42배). 시연 시나리오 A2(405, 5월 ×2)와 일치.
+- 전기만 볼 때는 `WHERE meter = 'electricity'` (2026-11-20부터 가스 행이 같이 있음).
+- 주의(`level=warn`) 제안 규칙: 전기 월 사용량이 앞뒤 달 평균의 1.4배 이상인 달이 있으면 주의 (양 끝 달 제외). 현재 데이터: 405(5월, 1.92배), 515(6월 1.54배·8월 1.46배), 420(8월, 1.42배). 시연 시나리오 A2(405, 5월)와 일치.
 - 3D 지도 좌표는 프론트 `campus-layout.ts` 가 가진다 (가상 배치).
 
 ## 캠퍼스 (BDG2 Education 591개 · site 15개, 2016~2017, 기준일 = data/meta.json today)

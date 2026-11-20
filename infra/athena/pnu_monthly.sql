@@ -1,5 +1,6 @@
 CREATE EXTERNAL TABLE IF NOT EXISTS pnu_monthly (
   building_code    string,
+  meter            string,
   `month`          string,
   kwh              double
 )

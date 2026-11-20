@@ -1,6 +1,7 @@
 """data/*.parquet → data/athena/<테이블>/part-0.parquet (Athena용: 타임스탬프 ms) + infra/athena/<테이블>.sql
 
 사용: python data_prep/export_athena.py [--src data] → (B 권한) ./infra/06_data_tables.sh data/athena --replace --recreate
+부산대 가상 데이터는 <src>/<표>.parquet 이 없으면 <src>/pnu/<표>.parquet (build_pnu.py 출력)에서 읽는다.
 """
 from pathlib import Path
 
@@ -12,7 +13,8 @@ SRC = ROOT / "data"
 DST = SRC / "athena"
 SQL = ROOT / "infra" / "athena"
 TABLES = ["energy_hourly", "energy_daily", "buildings", "load_shape", "model_coefs",
-          "it_rooms", "it_room_hourly", "it_room_daily", "it_room_monthly"]  # IT관 호실(있을 때만)
+          "it_rooms", "it_room_hourly", "it_room_daily", "it_room_monthly",  # IT관 호실(있을 때만)
+          "pnu_buildings", "pnu_monthly", "pnu_daily", "pnu_hourly"]  # 부산대 건물 전기·가스(있을 때만)
 HIVE_RESERVED = {"date", "timestamp", "hour", "value", "floor", "store", "month", "order", "user"}
 
 
@@ -42,6 +44,8 @@ def main() -> None:
     SQL.mkdir(parents=True, exist_ok=True)
     for t in TABLES:
         f = SRC / f"{t}.parquet"
+        if not f.exists():
+            f = SRC / "pnu" / f"{t}.parquet"
         if not f.exists():
             print("건너뜀(없음):", t)
             continue

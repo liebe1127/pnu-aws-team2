@@ -34,8 +34,9 @@ def main() -> None:
     pd.DataFrame({"building_id": b.building_code.astype(str), "name": b.name, "site": SITE,
                   "use": b.cnu_group.fillna("기타"), "sqm": b.sqm, "country": "KR"}).to_csv(csv / "buildings.csv", index=False)
     h = pd.read_parquet(ath / "pnu_hourly" / "part-0.parquet")
+    meter = h.meter if "meter" in h else "electricity"  # 2026-11-20부터 전기·가스 (meter 열), 그 전 zip은 전기만
     pd.DataFrame({"building_id": h.building_code.astype(str), "timestamp": h.ts.dt.strftime("%Y-%m-%d %H:%M"),
-                  "meter": "electricity", "value": h.kwh}).to_csv(csv / "meters.csv", index=False)
+                  "meter": meter, "value": h.kwh}).to_csv(csv / "meters.csv", index=False)
     # 방학 구간 = 팀 데이터 it_room_daily.term == '방학'인 날짜의 연속 구간 (캠퍼스·호실이 같은 학사일정을 쓴다)
     t = pd.read_parquet(ath / "it_room_daily" / "part-0.parquet", columns=["date", "term"]).drop_duplicates("date")
     off = sorted(pd.to_datetime(t[t.term == "방학"].date).dt.date)
