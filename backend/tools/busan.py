@@ -82,7 +82,7 @@ def footfall(station: str = "부산대") -> ToolResult:
     if not _has("bs_subway_daily"):
         return ToolResult({"error": "지하철 승하차 데이터가 아직 없습니다"})
     st = station if station in ("부산대", "장전", "온천장") else "부산대"
-    sql_m = f"""SELECT month, ROUND(AVG(riders)) AS avg_riders, ANY_VALUE(is_term) AS is_term FROM bs_subway_daily
+    sql_m = f"""SELECT month, ROUND(AVG(riders)) AS avg_riders, BOOL_OR(is_term) AS is_term FROM bs_subway_daily
 WHERE station = '{st}' AND NOT is_weekend GROUP BY month ORDER BY month"""
     mo = db.q(sql_m)
     sql_h = f"SELECT hour, is_term, avg_riders FROM bs_subway_hourly WHERE station = '{st}' ORDER BY hour"
@@ -120,7 +120,7 @@ def district_energy(top: int = 10) -> ToolResult:
   SELECT lot, CAST(SUBSTR(ym, 5, 2) AS INT) AS m, SUM(usage) AS usage FROM bs_energy WHERE kind = 'electricity' AND usage > 0 GROUP BY lot, ym)
 SELECT e.lot, l.address, l.stores, l.main_category,
   AVG(usage) FILTER (WHERE m IN (3,4,5,6,9,10,11,12)) AS term_kwh, AVG(usage) FILTER (WHERE m IN (1,2,7,8)) AS break_kwh
-FROM e JOIN bs_lots l USING (lot) GROUP BY e.lot, l.address, l.stores, l.main_category HAVING COUNT(*) >= 6"""
+FROM e JOIN bs_lots l ON l.lot = e.lot GROUP BY e.lot, l.address, l.stores, l.main_category HAVING COUNT(*) >= 6"""
     df = db.q(sql).dropna(subset=["term_kwh", "break_kwh"])
     if df.empty:
         return ToolResult({"status": "empty", "message": "수집된 에너지 데이터에 학기·방학이 모두 있는 지번이 없습니다"}, [], [sql])

@@ -152,9 +152,9 @@ def ranking(meter=None, start=None, end=None, period_name=None, metric="total", 
         where += f" AND b.use = '{str(use).replace(chr(39), '')}'"
     if cluster:
         where += f" AND b.cluster = '{str(cluster).replace(chr(39), '')}'"
-    val = "SUM(d.kwh) / ANY_VALUE(b.sqm)" if metric == "per_sqm" else "SUM(d.kwh)"
+    val = "SUM(d.kwh) / MAX(b.sqm)" if metric == "per_sqm" else "SUM(d.kwh)"
     sql = f"""SELECT b.name, b.building_id, b.use, b.cluster, ROUND({val}, 2) AS value, ROUND(SUM(d.kwh), 0) AS total_kwh
-FROM energy_daily d JOIN buildings b USING (building_id)
+FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}'{where}
 GROUP BY b.name, b.building_id, b.use, b.cluster HAVING SUM(d.kwh) > 0
 ORDER BY value {order} LIMIT {n}"""
@@ -200,7 +200,7 @@ FROM energy_daily WHERE meter = '{meter}' AND date BETWEEN DATE '{s}' AND DATE '
                            "total_kwh": _r(total, 0), "expected_kwh": _r(exp, 0), "vs_expected_pct": _pct(total, exp),
                            "days": len(df)}, w, [sql])
     if grain == "hour":
-        sql = f"""SELECT h.ts, b.name, ROUND(h.value, 1) AS value FROM energy_hourly h JOIN buildings b USING (building_id)
+        sql = f"""SELECT h.ts, b.name, ROUND(h.value, 1) AS value FROM energy_hourly h JOIN buildings b ON b.building_id = h.building_id
 WHERE h.building_id IN ({_ids_sql(ids)}) AND h.meter = '{meter}' AND NOT h.is_outlier
   AND h.ts >= TIMESTAMP '{s} 00:00:00' AND h.ts < TIMESTAMP '{e + timedelta(days=1)} 00:00:00' ORDER BY h.ts"""
         df = db.q(sql)
@@ -213,7 +213,7 @@ WHERE h.building_id IN ({_ids_sql(ids)}) AND h.meter = '{meter}' AND NOT h.is_ou
                  "buildings": {n: {"total": _r(df[df.name == n].value.sum(), 0), "peak": _r(df[df.name == n].value.max())} for n in names}}
         return ToolResult(facts, w, [sql])
     sql = f"""SELECT d.date, b.name, ROUND(d.kwh, 1) AS actual, ROUND(d.expected_kwh, 1) AS expected, ROUND(d.residual_z, 2) AS residual_z
-FROM energy_daily d JOIN buildings b USING (building_id)
+FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.building_id IN ({_ids_sql(ids)}) AND d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}' ORDER BY d.date"""
     df = db.q(sql)
     names = list(dict.fromkeys(df.name))
@@ -291,7 +291,7 @@ def anomalies(start=None, end=None, period_name=None, meter=None, building_ids=N
     sql = f"""SELECT b.name, d.building_id, d.meter, COUNT(*) FILTER (WHERE d.residual_z > {z}) AS anomaly_days,
   ROUND(MAX(d.residual_z), 1) AS max_z, ROUND(SUM(GREATEST(d.residual, 0)) FILTER (WHERE d.residual_z > {z}), 0) AS excess_kwh,
   ROUND(SUM(d.expected_kwh) FILTER (WHERE d.residual_z > {z}), 0) AS expected_kwh
-FROM energy_daily d JOIN buildings b USING (building_id)
+FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.date BETWEEN DATE '{s}' AND DATE '{e}' {mfilt} {bfilt}
 GROUP BY b.name, d.building_id, d.meter HAVING COUNT(*) FILTER (WHERE d.residual_z > {z}) > 0
 ORDER BY excess_kwh DESC LIMIT {top}"""
@@ -345,7 +345,7 @@ WHERE building_id = '{bid}' AND meter = '{meter}' AND date BETWEEN DATE '{b0}' A
     actual, expected = cur.kwh.sum(), cur.expected_kwh.sum()
     # (c) 시간대 프로필: 기간 vs 직전 4주 (평일)
     sql_h = f"""SELECT CASE WHEN ts >= TIMESTAMP '{s} 00:00:00' THEN 'now' ELSE 'base' END AS p, HOUR(ts) AS h, AVG(value) AS v
-FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_outlier AND DAYOFWEEK(ts) BETWEEN 1 AND 5
+FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_outlier AND EXTRACT(DOW FROM ts) BETWEEN 1 AND 5
   AND ts >= TIMESTAMP '{b0} 00:00:00' AND ts < TIMESTAMP '{e + timedelta(days=1)} 00:00:00' GROUP BY 1, 2 ORDER BY 2"""
     h = db.q(sql_h).pivot_table(index="h", columns="p", values="v")
     sqls.append(sql_h)
@@ -418,8 +418,8 @@ def similar(building_ids=None, meter=None, start=None, end=None, period_name=Non
     s, e = period(period_name, start, end)
     b = buildings()
     me = b[b.building_id == bid].iloc[0]
-    sql = f"""SELECT b.name, b.building_id, b.use, b.sqm, ROUND(SUM(d.kwh) / ANY_VALUE(b.sqm), 3) AS kwh_per_sqm
-FROM energy_daily d JOIN buildings b USING (building_id)
+    sql = f"""SELECT b.name, b.building_id, b.use, b.sqm, ROUND(SUM(d.kwh) / MAX(b.sqm), 3) AS kwh_per_sqm
+FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE b.cluster = '{me.cluster}' AND d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}'
 GROUP BY b.name, b.building_id, b.use, b.sqm HAVING SUM(d.kwh) > 0 ORDER BY kwh_per_sqm DESC"""
     df = db.q(sql)
@@ -453,10 +453,11 @@ CLUSTER_DESC = {
 
 def clusters() -> ToolResult:
     sql = """SELECT cluster, COUNT(*) AS n, ROUND(AVG(night_ratio), 2) AS night_ratio, ROUND(AVG(weekend_ratio), 2) AS weekend_ratio,
-  ROUND(AVG(kwh_per_sqm_2017), 1) AS kwh_per_sqm_2017, STRING_AGG(name, ', ' ORDER BY name) AS members
+  ROUND(AVG(kwh_per_sqm_2017), 1) AS kwh_per_sqm_2017
 FROM buildings GROUP BY cluster ORDER BY n DESC"""
     df = db.q(sql)
-    shape_sql = """SELECT b.cluster, s.* EXCLUDE (building_id) FROM load_shape s JOIN buildings b USING (building_id)"""
+    hcols = ", ".join(f"s.h{h:02d}" for h in range(24))
+    shape_sql = f"SELECT b.cluster, {hcols} FROM load_shape s JOIN buildings b ON b.building_id = s.building_id"
     sh = db.q(shape_sql).groupby("cluster").mean(numeric_only=True)
     data = [{"hour": f"{h}시", **{c: _r(sh.loc[c, f"h{h:02d}"], 2) for c in sh.index}} for h in range(24)]
     rows = [{"cluster": r.cluster, "n": int(r.n), "night_ratio": r.night_ratio, "weekend_ratio": r.weekend_ratio,
@@ -528,8 +529,8 @@ def campus(start=None, end=None, period_name=None, meter=None) -> ToolResult:
     (SUM(d.kwh) - SUM(d.expected_kwh)) / NULLIF(SUM(d.expected_kwh), 0) * 100 AS excess_pct
   FROM energy_daily d WHERE d.date BETWEEN DATE '{s}' AND DATE '{e}' {mfilt} GROUP BY d.building_id, d.meter)
 SELECT b.building_id, b.name, b.x_pct, b.y_pct, b.cluster, ROUND(MAX(m.max_z), 1) AS max_z,
-  ROUND(ARG_MAX(m.excess_pct, m.max_z), 1) AS excess_pct, ARG_MAX(m.meter, m.max_z) AS worst_meter
-FROM buildings b LEFT JOIN m USING (building_id)
+  ROUND(MAX_BY(m.excess_pct, m.max_z), 1) AS excess_pct, MAX_BY(m.meter, m.max_z) AS worst_meter
+FROM buildings b LEFT JOIN m ON m.building_id = b.building_id
 GROUP BY b.building_id, b.name, b.x_pct, b.y_pct, b.cluster"""
     df = db.q(sql)
     data = []

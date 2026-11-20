@@ -234,7 +234,7 @@ def _clean_args(fn, args: dict) -> dict:
 
 
 # ---------------- free SQL ----------------
-SQL_SYS = """너는 DuckDB SQL 작성기다. 질문에 답하는 SELECT 문 하나와 차트 지정을 JSON으로만 출력한다.
+SQL_SYS = """너는 SQL 작성기다(Athena/Trino와 DuckDB 양쪽에서 도는 표준 SQL만: USING 대신 ON, ANY_VALUE 대신 MAX, 문자열 집계 함수 금지). 질문에 답하는 SELECT 문 하나와 차트 지정을 JSON으로만 출력한다.
 기준일(오늘) = {today}. '지난주'는 오늘이 속한 주(월~일) 바로 앞 주.
 {schema}
 JSON: {{"sql": "...", "chart": {{"type": "bar|line|table", "x": "<열 이름>", "y": "<열 이름 또는 배열>", "title": "<한국어 제목>"}}}}
@@ -255,7 +255,7 @@ def run_sql(state: State) -> State:
             user = f"이전 대화:\n{_history_text(state.get('history'))}\n질문: {q}"
             if err:
                 user += f"\n\n이전 SQL 오류: {err}\n고쳐서 다시 작성."
-            out = complete_json(SQL_SYS.format(today=config.TODAY, schema=db.SCHEMA_DOC), user, name="write_sql")
+            out = complete_json(SQL_SYS.format(today=config.TODAY, schema=db.schema_doc()), user, name="write_sql")
             df, safe = db.run_user_sql(out["sql"])
             _t(state, "sql", "run_query", safe, f"{len(df)}행", t0)
             ch = out.get("chart") or {}

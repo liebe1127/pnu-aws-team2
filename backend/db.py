@@ -24,7 +24,7 @@ TABLES = {
 }
 
 SCHEMA_DOC = """\
-테이블 (DuckDB SQL, 날짜 리터럴은 DATE '2017-12-01' 형식)
+테이블 (SQL 방언: {dialect}. 날짜 리터럴은 DATE '2017-12-01', 요일은 EXTRACT(DOW FROM x), JOIN은 ON 사용)
 - energy_daily: 건물×미터×일. building_id, meter('electricity'|'steam'|'chilledwater'), date(TIMESTAMP, 자정),
   kwh(일 사용량, 이상값 제외), expected_kwh(기온·주말·휴일·방학 보정 예상), residual(kwh-expected_kwh), residual_z(표준화 잔차, 3 이상이면 이상),
   avg_temp(℃), hdd, cdd(난방도·냉방도, 기준 18℃), is_weekend, is_holiday, is_break(방학)
@@ -39,6 +39,10 @@ SCHEMA_DOC = """\
 """
 
 _FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|create|alter|copy|attach|detach|install|load|pragma|set|call|export|import)\b", re.I)
+
+
+def schema_doc() -> str:
+    return SCHEMA_DOC.replace("{dialect}", "Amazon Athena(Trino)" if config.QUERY_ENGINE == "athena" else "DuckDB")
 
 
 class QueryError(Exception):
@@ -103,9 +107,29 @@ class AthenaEngine:
             time.sleep(0.3)
         if st["State"] != "SUCCEEDED":
             raise QueryError(st.get("StateChangeReason", st["State"]))
-        rows = self.client.get_query_results(QueryExecutionId=qid)["ResultSet"]["Rows"]
-        cols = [c["VarCharValue"] for c in rows[0]["Data"]]
-        return pd.DataFrame([[c.get("VarCharValue") for c in r["Data"]] for r in rows[1:]], columns=cols)
+        cols, types, rows, token = None, None, [], None
+        while True:
+            kw = {"QueryExecutionId": qid, "MaxResults": 1000, **({"NextToken": token} if token else {})}
+            res = self.client.get_query_results(**kw)
+            if cols is None:
+                meta = res["ResultSet"]["ResultSetMetadata"]["ColumnInfo"]
+                cols, types = [c["Name"] for c in meta], [c["Type"].lower() for c in meta]
+                page = res["ResultSet"]["Rows"][1:]  # 첫 행 = 열 이름
+            else:
+                page = res["ResultSet"]["Rows"]
+            rows += [[c.get("VarCharValue") for c in r["Data"]] for r in page]
+            token = res.get("NextToken")
+            if not token:
+                break
+        df = pd.DataFrame(rows, columns=cols)
+        for c, t in zip(cols, types):
+            if t in ("double", "float", "real", "decimal", "bigint", "integer", "int", "smallint", "tinyint"):
+                df[c] = pd.to_numeric(df[c], errors="coerce")
+            elif t == "boolean":
+                df[c] = df[c].map({"true": True, "false": False})
+            elif t.startswith("timestamp") or t == "date":
+                df[c] = pd.to_datetime(df[c], errors="coerce")
+        return df
 
 
 _engine = None

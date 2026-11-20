@@ -79,7 +79,8 @@ def energy(lots: pd.DataFrame) -> pd.DataFrame | None:
     files = sorted(RAW.glob("energy_*.csv"))
     if not files:
         return None
-    e = pd.concat([pd.read_csv(f, dtype={"lot": str}) for f in files], ignore_index=True)
+    e = pd.concat([pd.read_csv(f, dtype={"lot": str, "ym": str}) for f in files], ignore_index=True)
+    e = e[["lot", "ym", "kind", "usage"]]
     e = e[e.lot.isin(set(lots.lot))]
     return e  # lot, ym(YYYYMM), kind(electricity|gas), usage
 

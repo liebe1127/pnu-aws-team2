@@ -80,3 +80,7 @@ def lambda_handler(event, context):  # Function URL (payload v2)
     status, text = handle(http.get("method", "GET"), event.get("rawPath", "/"), event.get("queryStringParameters"), raw,
                           event.get("headers"))
     return {"statusCode": status, "headers": {"content-type": "application/json; charset=utf-8"}, "body": text}
+
+
+# B의 Lambda 설정(--handler handler.handler)과 맞추는 이름
+handler = lambda_handler
