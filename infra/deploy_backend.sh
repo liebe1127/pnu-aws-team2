@@ -31,7 +31,12 @@ if [ -d "$ROOT_DIR/prompts" ]; then
   rsync -a --exclude '.gitkeep' "$ROOT_DIR/prompts/" "$BUILD/prompts/"
 fi
 
-(cd "$BUILD" && zip -qr "$ZIP" . -x '*.pyc' -x '*/__pycache__/*')
+if command -v zip >/dev/null; then
+  (cd "$BUILD" && zip -qr "$ZIP" . -x '*.pyc' -x '*/__pycache__/*')
+else  # zip이 없는 환경(WSL 등): 파이썬 표준 zipfile
+  python3 -c "import os,sys,zipfile; b,z=sys.argv[1:]; zf=zipfile.ZipFile(z,'w',zipfile.ZIP_DEFLATED)
+[zf.write(os.path.join(r,f),os.path.relpath(os.path.join(r,f),b)) for r,_,fs in os.walk(b) if '__pycache__' not in r for f in fs if not f.endswith('.pyc')]; zf.close()" "$BUILD" "$ZIP"
+fi
 echo "패키지 크기: $(du -h "$ZIP" | cut -f1)"
 
 # zip 직접 업로드는 50MB 제한이 있어 S3 경유
