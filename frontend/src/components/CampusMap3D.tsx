@@ -1,0 +1,179 @@
+'use client';
+
+import { Suspense, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { Canvas } from '@react-three/fiber';
+import { Edges, Html, OrbitControls, useTexture } from '@react-three/drei';
+import * as THREE from 'three';
+import { GROUND_D, GROUND_W, placeAll, type Placement } from '@/lib/campus-layout';
+import { colorOf, levelOf, LEVEL_COLOR, LEVEL_LABEL, SELECTED_COLOR, type Level } from '@/lib/campus-status';
+import type { BuildingMeta } from '@/lib/types';
+
+interface Item extends Placement {
+  name: string;
+  level: Level;
+  value?: number;
+  kwh?: number;
+}
+
+function hasWebGL(): boolean {
+  try {
+    const c = document.createElement('canvas');
+    return !!(c.getContext('webgl2') || c.getContext('webgl'));
+  } catch {
+    return false;
+  }
+}
+
+/** 장전캠 지도를 바닥에 깔되, 건물 상자가 돋보이도록 살짝 옅게 */
+function Ground() {
+  const tex = useTexture('/campus-map.png');
+  tex.colorSpace = THREE.SRGBColorSpace;
+  tex.anisotropy = 8;
+  return (
+    <mesh rotation={[-Math.PI / 2, 0, 0]}>
+      <planeGeometry args={[GROUND_W, GROUND_D]} />
+      <meshBasicMaterial map={tex} toneMapped={false} color="#E6EAF0" />
+    </mesh>
+  );
+}
+
+function Building({
+  it,
+  selected,
+  hovered,
+  onHover,
+  onPick,
+}: {
+  it: Item;
+  selected: boolean;
+  hovered: boolean;
+  onHover: (code: string | null) => void;
+  onPick?: (name: string) => void;
+}) {
+  const warn = it.level === 'warn';
+  const lift = hovered ? 0.35 : 0;
+  return (
+    <group position={[it.x, 0, it.z]}>
+      <mesh
+        position={[0, it.h / 2 + lift, 0]}
+        castShadow
+        onPointerOver={(e) => {
+          e.stopPropagation();
+          onHover(it.code);
+          document.body.style.cursor = onPick ? 'pointer' : 'default';
+        }}
+        onPointerOut={() => {
+          onHover(null);
+          document.body.style.cursor = 'auto';
+        }}
+        onClick={(e) => {
+          e.stopPropagation();
+          onPick?.(it.name);
+        }}
+      >
+        <boxGeometry args={[it.w, it.h, it.d]} />
+        <meshStandardMaterial color={colorOf(it.level)} roughness={0.85} metalness={0} emissive={warn ? '#FFB300' : '#000000'} emissiveIntensity={warn ? 0.18 : 0} />
+        <Edges color={selected ? SELECTED_COLOR : warn ? '#8A6400' : '#6B7685'} lineWidth={selected ? 3 : 1} />
+      </mesh>
+      <Html position={[0, it.h + lift + 0.5, 0]} center zIndexRange={[20, 0]} style={{ pointerEvents: 'none' }}>
+        <span className={`b3d-code ${warn ? 'warn' : ''} ${selected ? 'sel' : ''}`}>{it.code}</span>
+      </Html>
+      {hovered && (
+        <Html position={[0, it.h + lift + 2.4, 0]} center zIndexRange={[40, 30]} style={{ pointerEvents: 'none' }}>
+          <div className="b3d-tip">
+            <b>{it.name}</b>
+            <span>
+              {it.code} · {LEVEL_LABEL[it.level]}
+              {it.kwh !== undefined ? ` · ${Math.round(it.kwh).toLocaleString('ko-KR')} kWh` : ''}
+            </span>
+          </div>
+        </Html>
+      )}
+    </group>
+  );
+}
+
+export default function CampusMap3D({
+  data,
+  buildings,
+  selected,
+  onPick,
+  height = 560,
+  fallback,
+}: {
+  /** campus_map 위젯 data: {building_code, name, level, value, kwh} */
+  data: Record<string, unknown>[];
+  buildings: BuildingMeta[];
+  /** 선택된 건물 이름 */
+  selected?: string;
+  onPick?: (name: string) => void;
+  height?: number;
+  /** WebGL 을 쓸 수 없을 때 대신 보여 줄 화면 */
+  fallback?: ReactNode;
+}) {
+  const [gl, setGl] = useState<boolean | null>(null);
+  const [hover, setHover] = useState<string | null>(null);
+  useEffect(() => setGl(hasWebGL()), []);
+
+  const items: Item[] = useMemo(() => {
+    const byCode = new Map(data.map((d) => [String(d.building_code), d]));
+    return placeAll(buildings).map((p) => {
+      const d = byCode.get(p.code);
+      const meta = buildings.find((b) => b.building_code === p.code);
+      return {
+        ...p,
+        name: String(d?.name ?? meta?.name ?? p.code),
+        level: levelOf(d?.level),
+        value: typeof d?.value === 'number' ? d.value : undefined,
+        kwh: typeof d?.kwh === 'number' ? d.kwh : undefined,
+      };
+    });
+  }, [data, buildings]);
+
+  const counts = useMemo(() => {
+    const c = { normal: 0, warn: 0 };
+    items.forEach((i) => (c[i.level] += 1));
+    return c;
+  }, [items]);
+
+  if (gl === false) return <>{fallback ?? <p className="muted">이 브라우저에서는 3D 지도를 표시할 수 없습니다.</p>}</>;
+
+  return (
+    <div className="map3d" style={{ height }}>
+      {gl && (
+        <Canvas flat dpr={[1, 2]} camera={{ position: [0, 275, 180], fov: 35, near: 1, far: 1200 }}>
+          <color attach="background" args={['#F3F6FA']} />
+          <ambientLight intensity={1.15} />
+          <directionalLight position={[-80, 160, 90]} intensity={1.6} />
+          <Suspense fallback={null}>
+            <Ground />
+          </Suspense>
+          {items.map((it) => (
+            <Building
+              key={it.code}
+              it={it}
+              selected={selected === it.name}
+              hovered={hover === it.code}
+              onHover={setHover}
+              onPick={onPick}
+            />
+          ))}
+          <OrbitControls
+            makeDefault
+            target={[0, 0, 0]}
+            minDistance={60}
+            maxDistance={480}
+            minPolarAngle={0}
+            maxPolarAngle={Math.PI / 2.4}
+            enableDamping
+          />
+        </Canvas>
+      )}
+      <div className="map3d-legend" aria-label="상태 범례">
+        <span><i style={{ background: LEVEL_COLOR.normal }} />정상 <b>{counts.normal}</b></span>
+        <span><i style={{ background: LEVEL_COLOR.warn }} />주의 <b>{counts.warn}</b></span>
+      </div>
+      <p className="map3d-hint">드래그 회전 · 휠 확대 · 건물을 누르면 조사 · 위치는 지도 위 번호 기준의 가상 배치</p>
+    </div>
+  );
+}

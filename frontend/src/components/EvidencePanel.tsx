@@ -1,7 +1,6 @@
 'use client';
 
-import type { AskResponse, WidgetSpec } from '@/lib/types';
-import { CampusMap } from './Widget';
+import type { AskResponse } from '@/lib/types';
 
 const STEP_KO: Record<string, string> = {
   understand: '질문 이해',
@@ -76,42 +75,14 @@ export function TraceTimeline({ res, label }: { res: AskResponse | null; label?:
   );
 }
 
-/** 오른쪽 근거 패널 (교체하기 쉽게 하나로 묶음) */
-export default function EvidencePanel({
-  res,
-  traceLabel,
-  mapWidget,
-  selected,
-  onPick,
-}: {
-  res: AskResponse | null;
-  traceLabel?: string;
-  mapWidget?: WidgetSpec | null;
-  selected?: string;
-  onPick?: (name: string) => void;
-}) {
-  const counts = { alert: 0, warn: 0, normal: 0 } as Record<string, number>;
-  (mapWidget?.data || []).forEach((d) => {
-    counts[String(d.level || 'normal')] = (counts[String(d.level || 'normal')] || 0) + 1;
-  });
+/** 오른쪽 근거 패널: AI가 한 일(실행 기록). 캠퍼스 상태 지도는 본문 상단의 3D 지도가 맡는다. */
+export default function EvidencePanel({ res, traceLabel }: { res: AskResponse | null; traceLabel?: string }) {
   return (
     <aside className="evidence" aria-label="근거">
       <section className="panel">
         <h2>AI가 한 일</h2>
         <TraceTimeline res={res} label={traceLabel} />
       </section>
-      {mapWidget && (
-        <section className="panel">
-          <h2>캠퍼스 전체 상태</h2>
-          <div className="status-counts">
-            <span className="st alert"><i aria-hidden />이상 <b>{counts.alert}</b></span>
-            <span className="st warn"><i aria-hidden />주의 <b>{counts.warn}</b></span>
-            <span className="st normal"><i aria-hidden />정상 <b>{counts.normal}</b></span>
-          </div>
-          <CampusMap w={mapWidget} compact aspect={80} selected={selected} onAsk={onPick ? (_q, row) => onPick(String(row.name)) : undefined} />
-          <p className="muted small">가상 배치 · 실제 지도 아님 · 점을 누르면 그 건물을 조사</p>
-        </section>
-      )}
     </aside>
   );
 }
