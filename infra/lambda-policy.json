@@ -1,0 +1,63 @@
+{
+  "Version": "2012-10-17",
+  "Statement": [
+    {
+      "Sid": "Bedrock",
+      "Effect": "Allow",
+      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Resource": "*"
+    },
+    {
+      "Sid": "Athena",
+      "Effect": "Allow",
+      "Action": [
+        "athena:StartQueryExecution",
+        "athena:GetQueryExecution",
+        "athena:GetQueryResults",
+        "athena:StopQueryExecution"
+      ],
+      "Resource": "arn:aws:athena:__REGION__:__ACCOUNT_ID__:workgroup/__ATHENA_WG__"
+    },
+    {
+      "Sid": "GlueCatalog",
+      "Effect": "Allow",
+      "Action": [
+        "glue:GetDatabase",
+        "glue:GetDatabases",
+        "glue:GetTable",
+        "glue:GetTables",
+        "glue:GetPartition",
+        "glue:GetPartitions"
+      ],
+      "Resource": [
+        "arn:aws:glue:__REGION__:__ACCOUNT_ID__:catalog",
+        "arn:aws:glue:__REGION__:__ACCOUNT_ID__:database/__ATHENA_DB__",
+        "arn:aws:glue:__REGION__:__ACCOUNT_ID__:table/__ATHENA_DB__/*"
+      ]
+    },
+    {
+      "Sid": "DataRead",
+      "Effect": "Allow",
+      "Action": ["s3:GetObject", "s3:ListBucket", "s3:GetBucketLocation"],
+      "Resource": ["arn:aws:s3:::__DATA_BUCKET__", "arn:aws:s3:::__DATA_BUCKET__/*"]
+    },
+    {
+      "Sid": "AthenaResults",
+      "Effect": "Allow",
+      "Action": [
+        "s3:GetObject",
+        "s3:PutObject",
+        "s3:ListBucket",
+        "s3:GetBucketLocation",
+        "s3:AbortMultipartUpload"
+      ],
+      "Resource": ["arn:aws:s3:::__ATHENA_BUCKET__", "arn:aws:s3:::__ATHENA_BUCKET__/*"]
+    },
+    {
+      "Sid": "Dashboards",
+      "Effect": "Allow",
+      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:DeleteItem"],
+      "Resource": "arn:aws:dynamodb:__REGION__:__ACCOUNT_ID__:table/__DDB_TABLE__"
+    }
+  ]
+}
