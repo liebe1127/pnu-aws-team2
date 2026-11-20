@@ -371,6 +371,32 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   background: var(--bad); color: #fff; box-shadow: var(--float);
 }
 
+/* ---------- 3D 캠퍼스 맵 (첫 화면) ---------- */
+.map-hero { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 20px; padding: 20px; }
+.map-hero .side { display: flex; flex-direction: column; gap: 12px; min-width: 0; }
+.map-hero .side h1 { font-size: 26px; font-weight: 700; letter-spacing: -0.02em; }
+.map-hero .side .callout { margin-bottom: 0; }
+.map-hero .cands { grid-template-columns: 1fr; margin: 0; }
+.map3d { position: relative; overflow: hidden; border: 1px solid var(--line); border-radius: var(--r-in); background: #F3F6FA; min-height: 320px; }
+.map3d canvas { display: block; }
+.map3d-legend {
+  position: absolute; top: 12px; left: 12px; display: flex; gap: 14px; padding: 6px 12px; font-size: 14px; z-index: 5;
+  background: rgba(255, 255, 255, 0.92); border: 1px solid var(--line); border-radius: 999px;
+}
+.map3d-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.map3d-legend i { width: 12px; height: 12px; border-radius: 3px; border: 1px solid rgba(0, 0, 0, 0.25); }
+.map3d-hint { position: absolute; left: 12px; bottom: 8px; font-size: 12px; color: var(--muted); z-index: 5; pointer-events: none; }
+.b3d-code {
+  display: inline-block; padding: 0 5px; font-size: 11px; font-weight: 700; line-height: 16px; color: #172B4D; white-space: nowrap;
+  background: rgba(255, 255, 255, 0.88); border: 1px solid rgba(23, 43, 77, 0.35); border-radius: 8px;
+}
+.b3d-code.warn { background: #FFC21A; border-color: #8A6400; }
+.b3d-code.sel { background: #172B4D; color: #fff; border-color: #172B4D; }
+.b3d-tip {
+  display: flex; flex-direction: column; gap: 2px; padding: 8px 12px; font-size: 13px; white-space: nowrap;
+  background: #fff; border: 1px solid var(--line); border-radius: var(--r-in); box-shadow: var(--float);
+}
+.b3d-tip span { color: var(--muted); }
 /* ---------- 1024 이하: 근거 패널을 본문 아래로 ---------- */
 @media (max-width: 1024px) {
   .app { grid-template-columns: 1fr; grid-template-rows: auto; height: auto; }
@@ -379,6 +405,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   .main, .main.district { grid-column: 1; grid-row: auto; overflow: visible; padding: 16px; }
   .evidence { grid-column: 1; grid-row: auto; padding: 0 16px 16px; }
   .cands { grid-template-columns: 1fr; }
+  .map-hero { grid-template-columns: 1fr; }
   .grid, .grid.two, .map-row, .kpi-strip, .facts { grid-template-columns: 1fr; }
   .grid .w.sm, .grid .w.md, .grid .w.lg, .grid.two .w.lg { grid-column: span 1; }
   .kg + .kg { border-left: 0; border-top: 1px solid var(--line); }
@@ -386,3 +413,4 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   .hero-head.row { flex-direction: column; }
   .composer .ctx { display: none; }
 }
+.map3d-empty { position: absolute; inset: 40% 12% auto; text-align: center; padding: 12px 16px; font-size: 14px; background: rgba(255, 255, 255, 0.95); border: 1px solid var(--line); border-radius: var(--r-in); z-index: 6; }

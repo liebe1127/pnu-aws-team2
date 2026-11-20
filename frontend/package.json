@@ -5,7 +5,8 @@
   "scripts": {
     "dev": "next dev -p 3000",
     "build": "next build",
-    "start": "npx serve out"
+    "start": "npx serve out",
+    "test:campus": "node --test scripts/check-campus.test.mjs"
   },
   "dependencies": {
     "@fontsource/noto-sans-kr": "^5.3.1",

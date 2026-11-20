@@ -1,12 +1,20 @@
 'use client';
 
+import dynamic from 'next/dynamic';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import AnswerCard, { type Entry } from '@/components/AnswerCard';
 import EvidencePanel from '@/components/EvidencePanel';
 import { IconBoard, IconBookmark, IconBrief, IconDb, IconInfo, IconSearch, IconTrash } from '@/components/Icons';
-import { fmt } from '@/components/Widget';
+import { CampusMap, fmt } from '@/components/Widget';
 import * as api from '@/lib/api';
+import { CAMPUS_NAME, DEFAULT_METER, meterLabel } from '@/lib/campus';
 import type { AskResponse, Dashboard, HistoryItem, MetaResponse, WidgetSpec } from '@/lib/types';
+
+// three.js 는 브라우저에서만 쓴다 (정적 export 에서 서버 렌더 제외)
+const CampusMap3D = dynamic(() => import('@/components/CampusMap3D'), {
+  ssr: false,
+  loading: () => <div className="skeleton" aria-busy="true">3D 지도를 불러오는 중…</div>,
+});
 
 const USERS = ['u1', 'u2', 'u3'];
 // 데이터 품질 키 → 한국어 (A: 86a6bd4, data/meta.json 의 data_quality 키)
@@ -18,20 +26,16 @@ const DQ_LABEL: Record<string, string> = {
   outliers_spike: '급등값 표시',
   outliers_zero_run: '연속 0 구간 표시',
 };
-const METER_KO: Record<string, string> = { electricity: '전기', chilledwater: '냉수', steam: '증기', hotwater: '온수', gas: '가스' };
-const METER_SHORT: Record<string, string> = {
-  '냉수(냉방)': '냉수', '증기(난방)': '증기', '온수(난방)': '온수', 전기: '전기', 가스: '가스',
-};
-
 interface Candidate {
   name: string;
-  meter: string;
+  code: string;
+  month: string;
   excess: number;
 }
 
 export default function Home() {
   const [userId, setUserId] = useState('u1');
-  const [site, setSite] = useState<string>('');
+
   const [meta, setMeta] = useState<MetaResponse | null>(null);
   const [brief, setBrief] = useState<AskResponse | null>(null);
   const [entries, setEntries] = useState<Entry[]>([]);
@@ -105,7 +109,7 @@ export default function Home() {
       if (!question) return false;
       let ok = false;
       await run('분석 중', async () => {
-        const res = await api.ask(question, userId, histRef.current, site || undefined);
+        const res = await api.ask(question, userId, histRef.current);
         const id = `${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
         setEntries((prev) => [{ id, question, res }, ...prev]);
         setHistory((h) =>
@@ -117,54 +121,45 @@ export default function Home() {
       }).catch(() => {});
       return ok;
     },
-    [userId, site, run],
+    [userId, run],
   );
 
-  // site 바뀌면: 메타 + 브리핑, 첫 후보 자동 조사
+  // 처음 열 때: 메타 + 브리핑, 첫 후보 자동 조사
   useEffect(() => {
     let alive = true;
-    setBrief(null);
-    setEntries([]);
-    setHistory([]);
-    setPicked(null);
-    api.getMeta(site || undefined).then((m) => {
-      if (!alive) return;
-      setMeta(m);
-      if (!site && m.site) setSite(m.site);
+    api.getMeta().then((m) => {
+      if (alive) setMeta(m);
     }).catch(showError);
-    if (!site) return;
     run('브리핑 준비 중', async () => {
-      const b = await api.getBriefing(userId, { site });
+      const b = await api.getBriefing(userId);
       if (alive) setBrief(b);
     }).catch(() => {});
     return () => {
       alive = false;
     };
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [site]);
+  }, []);
 
   const candidates: Candidate[] = useMemo(() => {
     const bar = brief?.widgets.find((w) => w.type === 'bar' && w.y === 'excess_kwh');
-    return (bar?.data || []).slice(0, 3).map((d) => {
-      const [name, meter] = String(d.label).split('·');
-      return { name, meter: meter || '', excess: Number(d.excess_kwh) };
-    });
+    return (bar?.data || []).slice(0, 3).map((d) => ({
+      name: String(d.label),
+      code: String(d.code ?? ''),
+      month: String(d.month ?? ''),
+      excess: Number(d.excess_kwh),
+    }));
   }, [brief]);
   const campusMap: WidgetSpec | null = useMemo(() => brief?.widgets.find((w) => w.type === 'campus_map') || null, [brief]);
   const period = useMemo(() => {
-    const k = brief?.widgets.find((w) => w.type === 'kpi');
-    const sub = String(k?.data?.[0]?.sub ?? '');
-    const m = sub.match(/(\d{4})-(\d{2})-(\d{2})\s*~\s*(\d{4})-(\d{2})-(\d{2})/);
+    const [a, b] = meta?.period ?? [];
+    const m = a && b ? `${a}~${b}`.match(/(\d{4})-(\d{2})-(\d{2})~(\d{4})-(\d{2})-(\d{2})/) : null;
     return m ? `${m[2]}.${m[3]}–${m[5]}.${m[6]}` : '';
-  }, [brief]);
+  }, [meta]);
 
   const pick = useCallback(
-    (name: string, meter?: string) => {
+    (name: string) => {
       setPicked(name);
-      // 후보의 미터를 질문에 넣어 같은 미터를 조사하게 한다 (예: Theodore 온수 → 온수)
-      const m = meter ?? candidates.find((c) => c.name === name)?.meter;
-      const short = m ? METER_SHORT[m] || m : '';
-      const q = `${name}${short ? ` ${short}` : ''} 왜 많이 썼어?`;
+      const q = `${name} 왜 많이 썼어?`;
       const found = entries.find((e) => e.question === q);
       if (found) {
         // 이미 조사한 후보: 그 카드를 맨 위로
@@ -174,7 +169,7 @@ export default function Home() {
       }
       runAsk(q, { record: false });
     },
-    [entries, runAsk, candidates],
+    [entries, runAsk],
   );
 
   // 브리핑이 오면 1순위 후보를 바로 조사
@@ -224,7 +219,7 @@ export default function Home() {
       const hist: HistoryItem[] = [];
       for (const [i, q] of d.questions.entries()) {
         try {
-          const res = await api.ask(q, userId, hist.slice(-6), site || undefined);
+          const res = await api.ask(q, userId, hist.slice(-6));
           slots[i] = { id: `${base}-${i}`, question: q, res };
           hist.push({ role: 'user', content: q }, { role: 'assistant', content: res.answer });
           setEntries(slots.filter((x): x is Entry => x !== null));
@@ -248,13 +243,10 @@ export default function Home() {
   const list = entries;
   const selected = list.find((e) => e.id === selectedId) || list[0] || null;
   const dq = meta?.data_quality || {};
-  // /meta 의 sites: 백엔드는 {site, buildings} 객체, 옛 meta.json 은 이름 문자열
-  const sites = (meta?.sites || []).map((x) => (typeof x === 'string' ? { site: x, buildings: undefined as number | undefined } : x));
-  const siteInfo = sites.find((s) => s.site === site);
-  const context =
-    picked
-        ? `${picked}${candidates.find((c) => c.name === picked) ? ` · ${METER_SHORT[candidates.find((c) => c.name === picked)!.meter] || ''}` : ''}${period ? ` · ${period}` : ''}`
-        : `${site} 캠퍼스`;
+
+
+  const campus = meta?.campus || meta?.name || CAMPUS_NAME;
+  const context = picked ? `${picked} · ${meterLabel(DEFAULT_METER)}${period ? ` · ${period}` : ''}` : campus;
 
   return (
     <div className="app">
@@ -262,17 +254,10 @@ export default function Home() {
         <div className="brand">캠퍼스 에너지</div>
         <a className="brand-link" href="itgwan/" style={{ marginLeft: 12, fontSize: 13, color: "#007F7B", textDecoration: "none" }}>IT관 3D →</a>
         {meta && (
-          <label className="site-pick">
-            <span>{meta?.name || "데이터"} ·</span>
-            <select value={site} onChange={(e) => setSite(e.target.value)} aria-label="캠퍼스(site) 선택" disabled={!!busy}>
-              {(sites.length ? sites : [{ site: meta.site, buildings: meta.buildings.length }]).map((s) => (
-                <option key={s.site} value={s.site}>
-                  {s.site}{s.buildings !== undefined ? ` (${s.buildings}개)` : ''}
-                </option>
-              ))}
-            </select>
+          <span className="site-pick">
+            <span>{campus}</span>
             <span>· 기준일 {meta.today.replace(/-/g, '.')}</span>
-          </label>
+          </span>
         )}
         <span className="spacer" />
         {api.MOCK && <span className="badge warn">MOCK</span>}
@@ -315,12 +300,12 @@ export default function Home() {
             데이터 통합 현황 <IconInfo size={16} />
           </button>
           <p className="small">
-            {fmt(dq.rows)}행 · {fmt(dq.buildings)}개 건물{sites.length ? ` · ${sites.length}개 캠퍼스` : ''}
+            {fmt(dq.rows)}행 · {fmt(dq.buildings)}개 건물
           </p>
           {dqOpen && (
             <dl className="small">
               <dt>기간</dt><dd>{meta?.period?.join(' ~ ')}</dd>
-              <dt>이 캠퍼스</dt><dd>{siteInfo ? `${siteInfo.buildings}개 건물` : '—'}</dd>
+
               {Object.entries(DQ_LABEL).map(([k, label]) =>
                 dq[k] === undefined ? null : (
                   <Fragment key={k}>
@@ -328,12 +313,7 @@ export default function Home() {
                   </Fragment>
                 ),
               )}
-              {dq.dropped_bad_unit && typeof dq.dropped_bad_unit === 'object' && (
-                <>
-                  <dt>단위 불일치 제외</dt>
-                  <dd>{Object.entries(dq.dropped_bad_unit as Record<string, number>).map(([m, n]) => `${METER_KO[m] || m} ${n}`).join(' · ')}</dd>
-                </>
-              )}
+
             </dl>
           )}
         </div>
@@ -347,48 +327,58 @@ export default function Home() {
           </p>
         )}
         <>
-            <section className="hero card">
-              <header className="hero-head row">
-                <h1>{brief && candidates.length === 0 ? '지난주 이상 없음' : `오늘 볼 이상 ${candidates.length || ''}건`}</h1>
-                <span className="muted">
-                  {meta?.name || "데이터"} · {site} · 기준일 {meta?.today.replace(/-/g, '.')}
-                  {period && <> <span className="sep">|</span> 분석 기간 {period}</>}
-                </span>
-              </header>
-              {brief ? (
-                <>
-                  {candidates[0] && (
-                    <div className="callout">
-                      <IconInfo size={22} />
-                      <div>
-                        <b>{candidates[0].name} {METER_SHORT[candidates[0].meter] || candidates[0].meter} 사용을 먼저 확인하세요.</b>
-                        <p>{brief.answer.split(/(?<=요\.|다\.)\s/)[0]}</p>
+            <section className="map-hero card" aria-label="캠퍼스 3D 지도와 오늘 볼 이상">
+              <CampusMap3D
+                data={campusMap?.data ?? []}
+                buildings={meta?.buildings ?? []}
+                selected={picked || undefined}
+                onPick={(n) => pick(n)}
+                height={600}
+                fallback={campusMap ? <CampusMap w={campusMap} selected={picked || undefined} onAsk={(_q, row) => pick(String(row.name))} /> : undefined}
+              />
+              <div className="side">
+                <header>
+                  <h1>{brief && candidates.length === 0 ? '이상 없음' : `오늘 볼 이상 ${candidates.length || ''}건`}</h1>
+                  <span className="muted small">
+                    {campus} · 기준일 {meta?.today.replace(/-/g, '.')}
+                    {period && <> <span className="sep">|</span> 분석 기간 {period}</>}
+                  </span>
+                </header>
+                {brief ? (
+                  <>
+                    {candidates[0] && (
+                      <div className="callout">
+                        <IconInfo size={22} />
+                        <div>
+                          <b>{candidates[0].name} {meterLabel(DEFAULT_METER)} 사용을 먼저 확인하세요.</b>
+                          <p>{brief.answer.split(/(?<=요\.|다\.)\s/)[0]}</p>
+                        </div>
                       </div>
+                    )}
+                    <p className="muted">우선 확인 {candidates.length}건 · 전체 {meta?.buildings.length ?? '—'}개 건물 중</p>
+                    <div className="cands" role="list">
+                      {candidates.map((c, i) => (
+                        <button
+                          key={c.code || c.name}
+                          role="listitem"
+                          className={`cand ${picked === c.name ? 'on' : ''}`}
+                          onClick={() => pick(c.name)}
+                          disabled={!!busy}
+                          aria-pressed={picked === c.name}
+                        >
+                          <span className="n">{String(i + 1).padStart(2, '0')}</span>
+                          <span className="nm">{c.name}{c.month ? ` · ${Number(c.month.slice(5))}월` : ''}</span>
+                          <span className="v">+{fmt(c.excess)} kWh</span>
+                        </button>
+                      ))}
+                      {candidates.length === 0 && <p className="muted">분석 기간에 뚜렷한 이상이 없습니다.</p>}
                     </div>
-                  )}
-                  <p className="muted">우선 확인 {candidates.length}건 · 전체 {meta?.buildings.length ?? '—'}개 건물 중</p>
-                  <div className="cands" role="list">
-                    {candidates.map((c, i) => (
-                      <button
-                        key={c.name + c.meter}
-                        role="listitem"
-                        className={`cand ${picked === c.name ? 'on' : ''}`}
-                        onClick={() => pick(c.name)}
-                        disabled={!!busy}
-                        aria-pressed={picked === c.name}
-                      >
-                        <span className="n">{String(i + 1).padStart(2, '0')}</span>
-                        <span className="nm">{c.name} · {METER_SHORT[c.meter] || c.meter}</span>
-                        <span className="v">+{fmt(c.excess)} kWh</span>
-                      </button>
-                    ))}
-                    {candidates.length === 0 && <p className="muted">지난주에는 뚜렷한 이상이 없습니다.</p>}
-                  </div>
-                  <p className="muted small">수치 = 이상으로 표시된 날들의 예상 초과량 합계. 증감률은 조사 카드에서 기간 전체 기준으로 봅니다.</p>
-                </>
-              ) : (
-                <div className="skeleton" aria-busy="true">브리핑을 준비하고 있습니다…</div>
-              )}
+                    <p className="muted small">수치 = 앞뒤 달 평균보다 더 쓴 양(kWh). 자세한 증감률은 조사 카드에서 봅니다.</p>
+                  </>
+                ) : (
+                  <div className="skeleton" aria-busy="true">브리핑을 준비하고 있습니다…</div>
+                )}
+              </div>
             </section>
             {busy && <div className="loading" role="status"><span className="spinner" /> {busy} · {elapsed}초</div>}
             {list.map((en) => (
@@ -422,9 +412,6 @@ export default function Home() {
         <EvidencePanel
           res={selected?.res || brief}
           traceLabel={selected ? selected.question : '브리핑'}
-          mapWidget={campusMap}
-          selected={picked || undefined}
-          onPick={(n) => pick(n)}
         />
       )}
 
