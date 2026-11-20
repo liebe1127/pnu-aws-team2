@@ -1,5 +1,6 @@
 CREATE EXTERNAL TABLE IF NOT EXISTS pnu_daily (
   building_code    string,
+  meter            string,
   `date`           date,
   kwh              double,
   day_type         string,

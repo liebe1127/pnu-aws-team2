@@ -1,16 +1,20 @@
-"""부산대 장전캠퍼스 2026-01~10 월·일·시간 가상 전력 데이터 생성 (spec: .kiro/specs/pnu-synthetic-data).
+"""부산대 장전캠퍼스 2026-01~10 월·일·시간 가상 전기·가스 데이터 생성 (spec: .kiro/specs/pnu-synthetic-data).
 
 입력 (--src, 저장소 밖 자료 폴더):
     csv/부산대_장전캠_건물목록.csv          건물 64개 + 연면적 (부산대 시설과 건물현황)
     csv/전남대_건물별_전기사용량_2020_01-10.csv  짝 건물 월 사용량 (전남대 공개 표)
     csv/부산_2026년_1-10월_기후특성_요약.csv   부울경 월평균기온·평년차
     csv/부산대_IT관_강의실시간표_2026_전체통합.csv
+    csv/01.전기에너지_*.csv, csv/02. 가스에너지_*.csv   국토부 건물에너지 (장전동, 2025-01~2026-07 월별)
+    csv/부산대_부산캠퍼스_건물현황_시설과.csv  캠퍼스 전체 연면적 (가스 몫 계산)
     floorplan/IT관_층별도면.json
     python data_prep/build_pnu.py --src "../data"
 출력: data/pnu/*.csv·parquet + meta_pnu.json + anomalies.json, 짝 표는 <src>/csv/부산대_전남대_짝표.csv 에도 저장
 일·시간 단위는 월 값을 BDG2 실제 건물(부산과 기후 비슷한 사이트)의 실제 하루 기록 모양으로 나눈 것 (build_pnu_time.py, BDG2 data/*.parquet 필요)
 
-건물 월 사용량 E(b,m) = k(b) × C(b,m) × A(묶음,m) × T(m)   (design.md 3.1)
+건물 월 전기 E(b,m) = k(b) × C(b,m) × A(묶음,m) × T(m)   (design.md 3.1)
+  → 캠퍼스 월별 모양을 부산대 실측(장전동 산30 전기)으로 맞춤. 10개월 합·건물 사이 비율은 유지 (design.md 3.5)
+건물 월 가스 = 장전동 산30 가스 실측 × (64개 건물 연면적 ÷ 캠퍼스 연면적) × 건물 연면적 비율
 IT관 방 월 사용량 = 상시(서버 고정 + 용도별 면적) + 활동(수업 시간 × 면적), 매월 방 합계 = IT관 값 (design.md 3.2)
 모든 값은 가상 데이터다. 실제 부산대 사용량이 아니다.
 """
@@ -32,7 +36,9 @@ ROOT = Path(__file__).resolve().parent.parent
 OUT = ROOT / "data" / "pnu"
 MONTHS = [f"2026-{m:02d}" for m in range(1, 11)]
 IT_CODE = "102"
-LABEL = "가상 데이터 (전남대 실측 월 사용량 + 부산대 2026 학사일정·기온·연면적 기반)"
+LABEL = "가상 데이터 (부산대 장전캠 실측 월 총량·모양 + 전남대 건물 비율 + BDG2 하루 기록 기반)"
+PNU_LOT = "부산광역시 금정구 장전동 산30"  # 장전캠 지번 (도로명 부산대학로63번길 2-1)
+ENERGY_FILES = {"electricity": "01.전기에너지_*.csv", "gas": "02.*가스에너지_*.csv"}
 
 # 전남대 묶음 (design.md 1.6). 값이 이상하거나 건물이 바뀐 사범대2호관/교육융합관, 프라임홀, 수의대2호관(빈 값)은 쓰지 않는다
 CNU_GROUPS = {
@@ -264,16 +270,59 @@ def plant(bm: pd.DataFrame, rm: pd.DataFrame) -> list[dict]:
     return rec
 
 
-def validate(b, bm, rooms, rm):
-    assert (bm.kwh >= 0).all() and (rm.kwh >= 0).all(), "음수 사용량"
-    assert len(bm) == len(b) * 10 and len(rm) == len(rooms) * 10
+def pnu_actual(src: Path) -> pd.DataFrame:
+    """국토부 건물에너지 (장전동 산30) 월 사용량 kWh. index YYYYMM, 열 electricity·gas."""
+    out = {}
+    for meter, pat in ENERGY_FILES.items():
+        d = pd.concat([pd.read_csv(f, encoding="utf-8-sig", dtype=str) for f in sorted((src / "csv").glob(pat))])
+        d.columns = [c.strip("\ufeff") for c in d.columns]
+        d = d[d["대지위치"].str.strip() == PNU_LOT].drop_duplicates("사용년월")
+        out[meter] = d.set_index("사용년월")["사용량(KWh)"].astype(float)
+    a = pd.DataFrame(out).sort_index()
+    need = [f"2025{m:02d}" for m in range(1, 13)] + [f"2026{m:02d}" for m in range(1, 8)]
+    assert set(need) <= set(a.index), "건물에너지 파일에 2025-01~2026-07이 다 없다"
+    return a
+
+
+def months_2026(s: pd.Series) -> tuple[pd.Series, float]:
+    """2026-01~07은 실측, 08~10은 2025년 같은 달 × (2026 ÷ 2025, 1~7월 합)."""
+    r = s[[f"2026{m:02d}" for m in range(1, 8)]].sum() / s[[f"2025{m:02d}" for m in range(1, 8)]].sum()
+    return pd.Series([s[f"2026{m:02d}"] if m <= 7 else s[f"2025{m:02d}"] * r for m in range(1, 11)], index=MONTHS), r
+
+
+def calibrate_electricity(bm: pd.DataFrame, shape: pd.Series) -> pd.Series:
+    """캠퍼스 월별 모양을 부산대 실측 모양으로. 10개월 합과 그달 건물 사이 비율은 그대로 (달마다 같은 배율)."""
+    camp = bm.groupby("month").kwh.sum()
+    f = camp.sum() * shape / shape.sum() / camp
+    bm["kwh"] = (bm.kwh * bm.month.map(f)).round(1)
+    return f
+
+
+def gas_monthly(src: Path, b: pd.DataFrame, campus: pd.Series) -> tuple[pd.DataFrame, float]:
+    """산30 가스(캠퍼스 전체) × 64개 건물 연면적 몫 → 건물별은 연면적 비율 (용도별 차이 근거 없음, 가정)."""
+    off = pd.read_csv(src / "csv/부산대_부산캠퍼스_건물현황_시설과.csv", dtype=str)
+    sqm = pd.to_numeric(off["연면적(㎡)"].str.replace(",", ""), errors="coerce")
+    it_sqm = b.loc[b.building_code == IT_CODE, "sqm"].iloc[0]  # 시설과 표 102는 옛 제1부속공장 면적
+    cover = b.sqm.sum() / (sqm.sum() - sqm[off["건물번호"] == IT_CODE].sum() + it_sqm)
+    share = b.set_index("building_code").sqm / b.sqm.sum()
+    gm = pd.DataFrame([{"building_code": c, "month": m, "kwh": round(campus[m] * cover * w, 1)}
+                       for m in MONTHS for c, w in share.items()])
+    return gm, cover
+
+
+def validate(b, bm, gm, rooms, rm, shape):
+    assert (bm.kwh >= 0).all() and (gm.kwh >= 0).all() and (rm.kwh >= 0).all(), "음수 사용량"
+    assert len(bm) == len(b) * 10 and len(gm) == len(b) * 10 and len(rm) == len(rooms) * 10
     it = bm[bm.building_code == IT_CODE].set_index("month").kwh
     diff = (rm.groupby("month").kwh.sum() - it).abs().max()
     assert diff < 1.0, f"IT관 방 합계 ≠ IT관 월 값 (최대 차이 {diff:.2f} kWh)"
-    camp = bm.groupby("month").kwh.sum()
-    shape_ok = min(camp["2026-01"], camp["2026-08"]) > max(camp["2026-04"], camp["2026-10"])
-    return {"it_room_sum_max_diff_kwh": round(float(diff), 3), "monthly_shape_winter_summer_gt_spring_fall": bool(shape_ok),
-            "k_range": [float(b.k.min()), float(b.k.max())], "campus_kwh_by_month": camp.round(0).to_dict()}
+    camp = bm.assign(n=bm.kwh - bm.kwh_extra).groupby("month").n.sum()
+    sdiff = (camp / camp.sum() - shape / shape.sum()).abs().max()
+    assert sdiff < 1e-4, f"캠퍼스 전기 월별 모양 ≠ 부산대 실측 모양 ({sdiff:.5f})"
+    gcamp = gm.groupby("month").kwh.sum()
+    return {"it_room_sum_max_diff_kwh": round(float(diff), 3), "elec_shape_vs_actual_max_diff": round(float(sdiff), 6),
+            "k_range": [float(b.k.min()), float(b.k.max())], "campus_elec_kwh_by_month": bm.groupby("month").kwh.sum().round(0).to_dict(),
+            "campus_gas_kwh_by_month": gcamp.round(0).to_dict()}
 
 
 def main():
@@ -289,25 +338,33 @@ def main():
     b = buildings(src)
     b["cnu_member"] = b.building_code.map(assign_members(b))
     bm = building_monthly(b, level, a, shape, t)
+    actual = pnu_actual(src)
+    e_shape, e_ratio = months_2026(actual.electricity)
+    g_campus, g_ratio = months_2026(actual.gas)
+    e_factor = calibrate_electricity(bm, e_shape)
+    gm, gas_cover = gas_monthly(src, b, g_campus)
 
     it_sqm = b.loc[b.building_code == IT_CODE, "sqm"].iloc[0]
     rooms = it_rooms(src, it_sqm)
     ch = room_class_hours(src)
     rm = room_monthly(rooms, bm[bm.building_code == IT_CODE].set_index("month").kwh, ch)
     planted = plant(bm, rm)
-    checks = validate(b, bm, rooms, rm)
-    tt, tmpl, tmpl_days = split_time(src, b, bm, rm, TERMS, THESIS_WEIGHT, IT_CODE)
+    checks = validate(b, bm, gm, rooms, rm, e_shape)
+    tt, tmpl, tmpl_days = split_time(src, b, bm, gm, rm, TERMS, THESIS_WEIGHT, IT_CODE)
     tmpl.to_csv(src / "csv/부산대_BDG2_짝표.csv", index=False, encoding="utf-8-sig")
     tmpl_days.to_csv(OUT / "time_template_days.csv", index=False, encoding="utf-8-sig")
-    checks |= validate_time(bm, rm, tt, IT_CODE)
+    monthly = pd.concat([bm[["building_code", "month", "kwh"]].assign(meter="electricity"), gm.assign(meter="gas")],
+                        ignore_index=True)[["building_code", "meter", "month", "kwh"]]
+    checks |= validate_time(monthly, rm, tt, IT_CODE)
 
     cols = ["building_code", "name", "sqm", "cnu_group", "cnu_member", "match_basis", "assumed", "k"]
     b[cols].to_csv(src / "csv/부산대_전남대_짝표.csv", index=False, encoding="utf-8-sig")
     info = b[cols + ["층수_지하/지상", "준공연도"]].rename(columns={"층수_지하/지상": "floors", "준공연도": "built_year"})
     info["built_year"] = info.built_year.astype("Int64")
-    tables = {"pnu_buildings": info, "pnu_monthly": bm[["building_code", "month", "kwh"]],
+    tables = {"pnu_buildings": info, "pnu_monthly": monthly,
               "it_rooms": rooms, "it_room_monthly": rm[["room_id", "month", "kwh", "class_hours"]], **tt,
-              "factors": pd.DataFrame({"month": MONTHS, "temp_factor": t.values,
+              "factors": pd.DataFrame({"month": MONTHS, "temp_factor": t.values, "elec_shape_factor": e_factor.values,
+                                       "actual_elec_kwh": e_shape.values, "actual_gas_kwh": g_campus.values,
                                        **{f"covid_{g}": a.loc[g].values for g in a.index}})}
     for name, df in tables.items():
         df.to_parquet(OUT / f"{name}.parquet", index=False)
@@ -315,7 +372,12 @@ def main():
     json.dump(planted, open(OUT / "anomalies.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     meta = {"label": LABEL, "campus": "부산대 장전캠퍼스", "period": [MONTHS[0], MONTHS[-1]], "today_month": MONTHS[-1],
             "today": "2026-10-31", "buildings": len(b), "it_rooms": len(rooms),
-            "unit": "kWh (월·일·시간 합계)", "ts": "한국 시각, 시작 시각 기준 1시간", "checks": checks,
+            "meters": ["electricity", "gas"], "unit": "kWh (월·일·시간 합계, 가스도 kWh 환산값)",
+            "ts": "한국 시각, 시작 시각 기준 1시간", "checks": checks,
+            "actual_source": {"lot": PNU_LOT, "data": "국토교통부 건물에너지 (공공데이터포털) 2025-01~2026-07",
+                              "aug_oct_2026": "2025년 같은 달 × 2026/2025 1~7월 비율",
+                              "elec_ratio_2026_2025": round(e_ratio, 4), "gas_ratio_2026_2025": round(g_ratio, 4),
+                              "gas_area_cover": round(gas_cover, 4)},
             "spec": ".kiro/specs/pnu-synthetic-data"}
     json.dump(meta, open(OUT / "meta_pnu.json", "w", encoding="utf-8"), ensure_ascii=False, indent=1)
     print(json.dumps(meta, ensure_ascii=False, indent=1))

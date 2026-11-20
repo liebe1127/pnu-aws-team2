@@ -16,7 +16,9 @@ P = ROOT / "data" / "pnu"
 OUT = ROOT / "tests" / "golden" / "golden_pnu.jsonl"
 
 B = pd.read_parquet(P / "pnu_buildings.parquet")
-M = pd.read_parquet(P / "pnu_monthly.parquet").merge(B[["building_code", "name", "sqm"]], on="building_code")
+MA = pd.read_parquet(P / "pnu_monthly.parquet").merge(B[["building_code", "name", "sqm"]], on="building_code")
+M = MA[MA.meter == "electricity"]  # 전기 문항은 전기만, 가스 문항은 GM
+GM = MA[MA.meter == "gas"]
 R = pd.read_parquet(P / "it_rooms.parquet")
 RM = pd.read_parquet(P / "it_room_monthly.parquet").merge(R[["room_id", "name", "use"]], on="room_id")
 ANOM = {a["id"]: a for a in json.loads((P / "anomalies.json").read_text())}
@@ -56,7 +58,7 @@ def main():
     today = pd.Timestamp(json.loads((P / "meta_pnu.json").read_text())["today"])
     mon = today - pd.Timedelta(days=today.day_of_week)
     ws, we = mon - pd.Timedelta(days=7), mon - pd.Timedelta(days=1)
-    D = pd.read_parquet(P / "pnu_daily.parquet").merge(B[["building_code", "name"]])
+    D = pd.read_parquet(P / "pnu_daily.parquet", filters=[("meter", "==", "electricity")]).merge(B[["building_code", "name"]])
     D["date"] = pd.to_datetime(D.date)
     wk = D[D.date.between(ws, we)].groupby("name", as_index=False).kwh.sum()
     q.append(("p09", "지난주 전기 사용량 Top 5 건물", "ranking",
@@ -71,11 +73,15 @@ def main():
     hi = sm[sm > 2 * sm.median()]
     q.append(("p11", f"{M.loc[M.building_code == a2['building_code'], 'name'].iloc[0]} 5월 언제 많이 썼어?", "anomaly",
               {"from": str(hi.index.min().date()), "to": str(hi.index.max().date()), "days": len(hi)}, True))
-    BH = pd.read_parquet(P / "pnu_hourly.parquet")
+    BH = pd.read_parquet(P / "pnu_hourly.parquet", filters=[("meter", "==", "electricity")])
     y = BH[(BH.building_code == "102") & (BH.ts.dt.normalize() == today - pd.Timedelta(days=1))].set_index("ts").kwh
     q.append(("p12", "어제 IT관 시간대별 전기 사용량", "trend",
               {"date": str((today - pd.Timedelta(days=1)).date()), "peak_hour": int(y.idxmax().hour),
                "total": round(float(y.sum()), 1)}, False))
+    gc = GM.groupby("month").kwh.sum().round(1)
+    q.append(("p13", "캠퍼스 월별 가스 사용량 추이", "trend",
+              {"months": gc.index.tolist(), "values": gc.tolist(), "max_month": gc.idxmax(), "min_month": gc.idxmin()}, False))
+    q.append(("p14", "1월 가스 사용량 Top 5 건물", "ranking", top(GM[GM.month == "2026-01"], "kwh"), False))
     use = RM[RM.month == LAST].groupby("use").kwh.sum().round(1).sort_values(ascending=False)
     q.append(("p08", "IT관 지난달 방 용도별 사용량", "breakdown", {"names": use.index.tolist(), "values": use.tolist()}, False))
     OUT.parent.mkdir(parents=True, exist_ok=True)
