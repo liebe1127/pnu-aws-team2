@@ -6,6 +6,7 @@ import { Edges, Html, OrbitControls, useTexture } from '@react-three/drei';
 import * as THREE from 'three';
 import { GROUND_D, GROUND_W, placeAll, type Placement } from '@/lib/campus-layout';
 import { colorOf, levelOf, LEVEL_COLOR, LEVEL_LABEL, SELECTED_COLOR, type Level } from '@/lib/campus-status';
+import { codeOf } from '@/lib/campus';
 import type { BuildingMeta } from '@/lib/types';
 
 interface Item extends Placement {
@@ -116,10 +117,11 @@ export default function CampusMap3D({
   useEffect(() => setGl(hasWebGL()), []);
 
   const items: Item[] = useMemo(() => {
-    const byCode = new Map(data.map((d) => [String(d.building_code), d]));
-    return placeAll(buildings).map((p) => {
+    const byCode = new Map(data.map((d) => [codeOf(d), d]));
+    const list = buildings.map((b) => ({ ...b, building_code: codeOf(b) }));
+    return placeAll(list as (BuildingMeta & { building_code: string })[]).map((p) => {
       const d = byCode.get(p.code);
-      const meta = buildings.find((b) => b.building_code === p.code);
+      const meta = list.find((b) => b.building_code === p.code);
       return {
         ...p,
         name: String(d?.name ?? meta?.name ?? p.code),
@@ -135,6 +137,8 @@ export default function CampusMap3D({
     items.forEach((i) => (c[i.level] += 1));
     return c;
   }, [items]);
+
+  const unmatched = buildings.length > 0 && items.length === 0;
 
   if (gl === false) return <>{fallback ?? <p className="muted">이 브라우저에서는 3D 지도를 표시할 수 없습니다.</p>}</>;
 
@@ -173,6 +177,9 @@ export default function CampusMap3D({
         <span><i style={{ background: LEVEL_COLOR.normal }} />정상 <b>{counts.normal}</b></span>
         <span><i style={{ background: LEVEL_COLOR.warn }} />주의 <b>{counts.warn}</b></span>
       </div>
+      {unmatched && (
+        <p className="map3d-empty">이 데이터의 건물 번호가 부산대 지도와 맞지 않아 건물을 표시하지 못했습니다 (building_code 가 지도 번호여야 합니다).</p>
+      )}
       <p className="map3d-hint">드래그 회전 · 휠 확대 · 건물을 누르면 조사 · 위치는 지도 위 번호 기준의 가상 배치</p>
     </div>
   );

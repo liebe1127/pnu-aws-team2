@@ -210,6 +210,10 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .facts ul { margin: 0; padding-left: 18px; }
 .facts li { margin-bottom: 4px; }
 .answer { margin-bottom: 12px; }
+.answer-head { font-weight: 700; font-size: 17px; line-height: 1.5; margin: 0 0 6px; color: var(--text); }
+.answer-points { margin: 0; padding-left: 18px; }
+.answer-points li { margin-bottom: 3px; line-height: 1.5; }
+.facts .answer-head { font-size: 15px; }
 .followups { display: flex; justify-content: space-between; align-items: center; gap: 12px; flex-wrap: wrap; margin-top: 16px; }
 .pin { display: flex; align-items: center; gap: 12px; font-weight: 600; }
 .chips { display: flex; gap: 8px; flex-wrap: wrap; }
@@ -409,3 +413,4 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
   .hero-head.row { flex-direction: column; }
   .composer .ctx { display: none; }
 }
+.map3d-empty { position: absolute; inset: 40% 12% auto; text-align: center; padding: 12px 16px; font-size: 14px; background: rgba(255, 255, 255, 0.95); border: 1px solid var(--line); border-radius: var(--r-in); z-index: 6; }

@@ -9,3 +9,6 @@ export type MeterKey = keyof typeof METERS;
 export const DEFAULT_METER: MeterKey = 'electricity';
 
 export const meterLabel = (m: string = DEFAULT_METER): string => (METERS as Record<string, { label: string }>)[m]?.label ?? m;
+
+/** 건물 번호(지도의 번호). building_code 가 없으면 building_id 를 쓴다. */
+export const codeOf = (b: { building_code?: unknown; building_id?: unknown }): string => String(b.building_code ?? b.building_id ?? '');

@@ -45,7 +45,8 @@ export interface HistoryItem {
 
 /** 부산대 장전캠퍼스 건물. building_code = 캠퍼스 지도의 번호 (예: "102", "405", "410-1") */
 export interface BuildingMeta {
-  building_code: string;
+  building_code?: string;
+  building_id?: string; // 과도기: 백엔드가 building_code 대신 building_id 에 지도 번호를 담아도 받는다
   name: string;
   use?: string; // 소속 단과대·용도 (pnu_buildings.cnu_group)
   sqm: number;
@@ -55,6 +56,7 @@ export interface BuildingMeta {
 }
 
 export interface MetaResponse {
+  name?: string;
   today: string;
   campus?: string;
   period: [string, string];

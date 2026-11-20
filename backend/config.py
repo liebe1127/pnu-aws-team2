@@ -11,6 +11,8 @@ IN_LAMBDA = bool(os.environ.get("AWS_LAMBDA_FUNCTION_NAME"))
 DATA_DIR = Path(os.environ.get("TEAM2_DATA_DIR", (Path(__file__).resolve().parent / "meta") if IN_LAMBDA else ROOT / "data"))
 META = json.loads((DATA_DIR / "meta.json").read_text())
 TODAY = os.environ.get("TEAM2_TODAY", META["today"])  # 기준일 "오늘"
+DATASET_NAME = META.get("name") or "에너지 데이터"
+PERIOD = META.get("period") or ["", ""]
 
 # LLM: bedrock | claude_cli | rule
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "bedrock")

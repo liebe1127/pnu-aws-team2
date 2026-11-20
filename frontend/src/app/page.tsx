@@ -245,13 +245,14 @@ export default function Home() {
   const dq = meta?.data_quality || {};
 
 
-  const campus = meta?.campus || CAMPUS_NAME;
+  const campus = meta?.campus || meta?.name || CAMPUS_NAME;
   const context = picked ? `${picked} · ${meterLabel(DEFAULT_METER)}${period ? ` · ${period}` : ''}` : campus;
 
   return (
     <div className="app">
       <header className="topbar">
         <div className="brand">캠퍼스 에너지</div>
+        <a className="brand-link" href="itgwan/" style={{ marginLeft: 12, fontSize: 13, color: "#007F7B", textDecoration: "none" }}>IT관 3D →</a>
         {meta && (
           <span className="site-pick">
             <span>{campus}</span>

@@ -251,7 +251,7 @@ export function LineWidget({ w, height = 260 }: { w: WidgetSpec; height?: number
 export const COL_KO: Record<string, string> = {
   building: '건물', value: '값', use: '용도', cluster: '패턴 묶음', meter: '미터', anomaly_days: '이상 일수',
   max_z: '최대 z', excess_kwh: '초과 kWh', excess_pct: '예상 대비 %', n: '건물 수', night_ratio: '야간/주간',
-  weekend_ratio: '주말/평일', kwh_per_sqm_2017: '2017 kWh/m²', desc: '설명', address: '지번', building_name: '건물명',
+  weekend_ratio: '주말/평일', kwh_per_sqm_year: '최근 1년 kWh/m²', desc: '설명', address: '지번', building_name: '건물명',
   stores: '상가 수', main_category: '주 업종', main: '업종', term_kwh: '학기 월평균 kWh', break_kwh: '방학 월평균 kWh',
   break_change_pct: '방학 증감 %', peer_median_pct: '업종 중앙값 %', excess_vs_peers: '이웃 대비 %p',
   store: '상호', subcategory: '업종', floor: '층', rows: '행 수', buildings: '건물 수',

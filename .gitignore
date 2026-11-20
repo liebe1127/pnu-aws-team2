@@ -13,3 +13,4 @@ data/
 node_modules/
 frontend/out/
 frontend/.next/
+data/athena/
