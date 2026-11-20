@@ -39,6 +39,8 @@ export interface AskResponse {
   precomputed?: boolean;
   /** Bedrock Guardrail이 막은 질문. 이 질문·답은 대화 이력에 넣지 않는다(뒤 질문까지 막히지 않게) */
   blocked?: boolean;
+  /** 3D 카메라 이동 대상(도구 결과에서 만든다). IT관 호실 질문이면 room_id·floor */
+  focus?: { room_id?: string; floor?: number; date?: string; building_code?: string } | null;
   error?: string;
 }
 

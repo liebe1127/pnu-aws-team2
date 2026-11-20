@@ -108,7 +108,7 @@ function Rig({ campus, api, bare }: { campus: CampusFile; api: React.MutableRefO
   return <CameraControls ref={ref} makeDefault smoothTime={0.6} minPolarAngle={0.05} maxPolarAngle={Math.PI / 2.3} minDistance={4} maxDistance={400} />;
 }
 
-export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false, onStep, onDetail, focus, onFocusMiss }: {
+export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare = false, onStep, onDetail, focus, roomFocus, onFocusMiss }: {
   rows: MapRow[]; dataCodes: Set<string>; selected: string | null;
   /** 건물 클릭(사용량 데이터가 없는 건물·번호 없는 건물도). code = 지도 번호, 없으면 '' */
   onPick: (name: string, code: string) => void;
@@ -118,6 +118,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   onDetail?: (on: boolean) => void;
   /** 바깥(알림 목록 등)에서 고른 건물로 지도를 옮긴다. seq가 바뀔 때마다 한 번 */
   focus?: { code: string; seq: number } | null;
+  /** AI 답의 focus(IT관 호실·층): 층·방 3D를 열고 그 방(없으면 그 층)으로 카메라를 옮긴다 */
+  roomFocus?: { room?: string; floor?: number; seq: number } | null;
   /** 조작 막대의 ‹ › (이전·다음 건물 번호). 없으면 버튼을 안 그린다 */
   onStep?: (k: number) => void;
   /** focus 건물이 지도 파일에 없어 주변 번호 건물 쪽으로 옮겼을 때(이웃 번호들) */
@@ -255,6 +257,14 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     void c.setLookAt(t.x + 22, 32, t.z + 32, t.x, 0, t.z, true);
     onFocusMiss?.(focus.code, near.map((x) => x.code!));
   }, [focus?.seq, campus]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => {
+    if (!roomFocus || !itg) return;
+    const f = roomFocus.room ? itg.floors.find((fl) => fl.rooms.some((r) => r.id === roomFocus.room)) : undefined;
+    const level = f?.level ?? roomFocus.floor ?? null;
+    if (level === null && !f) return;
+    if (!detail) openDetail();
+    setDFloor(level); setDRoom(f ? roomFocus.room! : null);
+  }, [roomFocus?.seq, itg]); // eslint-disable-line react-hooks/exhaustive-deps
   const reset = () => {
     const c = ctl.current as (CameraControls & { _home?: { pos: THREE.Vector3; tgt: THREE.Vector3 } }) | null;
     const v = c?._home;
