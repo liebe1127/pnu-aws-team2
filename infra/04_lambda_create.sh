@@ -50,7 +50,7 @@ aws logs put-retention-policy --log-group-name "$LOG_GROUP" --retention-in-days 
 if [ "$FUNC_EXISTS" = true ]; then
   echo "있음: Lambda $FUNC_NAME (환경변수 병합 갱신)"
   aws lambda update-function-configuration --function-name "$FUNC_NAME" \
-    --environment "file://$WORK/env.json" --timeout 90 --memory-size 1024 >/dev/null
+    --environment "file://$WORK/env.json" --timeout 90 --memory-size "${LAMBDA_MEMORY:-2048}" >/dev/null
   aws lambda wait function-updated-v2 --function-name "$FUNC_NAME"
 else
   TMP=$(mktemp -d)
@@ -63,7 +63,7 @@ else
         --runtime python3.12 --architectures x86_64 \
         --handler handler.handler --role "$ROLE_ARN" \
         --zip-file "fileb://$TMP.zip" \
-        --timeout 90 --memory-size 1024 \
+        --timeout 90 --memory-size "${LAMBDA_MEMORY:-2048}" \
         --environment "file://$WORK/env.json" >/dev/null 2>"$TMP.err"; then
       break
     fi
