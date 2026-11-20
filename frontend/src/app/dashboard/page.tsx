@@ -6,6 +6,7 @@ import AnswerCard, { periodWord, type Entry } from '@/components/AnswerCard';
 import { notSavable, scopedQuestion } from '@/lib/humanize';
 import { IconBookmark, IconBrief, IconSearch, IconTrash } from '@/components/Icons';
 import ThemeToggle from '@/components/ThemeToggle';
+import MeterToggle from '@/components/MeterToggle';
 import { fmt } from '@/components/Widget';
 import { HEAT_GRADIENT, pctColor, PCT_RANGE } from '@/lib/campus-status';
 import * as api from '@/lib/api';
@@ -151,6 +152,18 @@ export default function DashboardPage() {
     void loadBriefing();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  // 미터 체크박스가 바뀌면 브리핑(지도·후보)을 다시 받고, 열려 있던 조사 카드는 비워 새 미터로 다시 조사하게 한다
+  useEffect(() => {
+    const on = () => {
+      setEntries([]);
+      setSelectedId(null);
+      setPicked(null);
+      void loadBriefing();
+    };
+    window.addEventListener('meterchange', on);
+    return () => window.removeEventListener('meterchange', on);
+  }, [loadBriefing]);
 
   const candidates: Candidate[] = useMemo(() => {
     const bar = brief?.widgets.find((w) => w.type === 'bar' && w.y === 'excess_kwh');
@@ -314,6 +327,7 @@ export default function DashboardPage() {
         <div className="brand">캠퍼스 에너지</div>
         {today && <span className="hud-badge">기준일 {today} · 사후 분석</span>}
         <span className="hud-badge mark" title={campus}>{api.MOCK ? '시연 데이터' : '가상 데이터 · 팀 생성'}</span>
+        {meta?.meters_info && <MeterToggle info={meta.meters_info} />}
         <span className="spacer" />
         <label className="user-pick">
           <span className="sr">사용자</span>
@@ -460,14 +474,16 @@ function WatchList({ candidates, rows, picked, busy, loading, period, basis, onP
   candidates: Candidate[]; rows: Record<string, unknown>[]; picked: string | null; busy: boolean; loading: boolean;
   period: string; basis: string; onPick: (name: string) => void;
 }) {
-  const pri = new Set(candidates.map((c) => c.name));
+  // 후보 이름은 '인문관·가스'처럼 미터가 붙을 수 있어 지도 행과는 건물 번호로 맞춘다
+  const pri = new Set(candidates.map((c) => c.code || c.name));
   const byName = new Map(rows.map((r) => [String(r.name), r]));
+  const byCode = new Map(rows.map((r) => [String(r.building_code ?? r.building_id ?? ''), r]));
   const warn = rows
-    .filter((r) => (r.level === 'warn' || r.level === 'alert') && !pri.has(String(r.name)))
+    .filter((r) => (r.level === 'warn' || r.level === 'alert') && !pri.has(String(r.building_code ?? r.building_id ?? r.name)))
     .map((r) => ({ name: String(r.name), code: String(r.building_code ?? r.building_id ?? ''), pct: typeof r.value === 'number' ? r.value : null }));
   const items = [
     ...candidates.map((c) => {
-      const r = byName.get(c.name);
+      const r = byCode.get(c.code) ?? byName.get(c.name);
       return { name: c.name, code: c.code || String(r?.building_code ?? ''), pct: typeof r?.value === 'number' ? (r.value as number) : null, pri: true, excess: c.excess };
     }),
     ...warn.sort((a, b) => (b.pct ?? -1e9) - (a.pct ?? -1e9)).map((w) => ({ ...w, pri: false, excess: null as number | null })),

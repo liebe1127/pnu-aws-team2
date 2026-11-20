@@ -1,5 +1,6 @@
 import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from './types';
 import * as mock from '@/mock/data';
+import { meterParam } from './meters';
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
 export const MOCK = process.env.NEXT_PUBLIC_MOCK === '1';
@@ -50,7 +51,8 @@ export async function getBriefing(userId: string): Promise<AskResponse> {
     await delay(400);
     return mock.briefing;
   }
-  return call<AskResponse>(`/briefing?userId=${encodeURIComponent(userId)}`);
+  const m = meterParam();
+  return call<AskResponse>(`/briefing?userId=${encodeURIComponent(userId)}${m ? `&meter=${encodeURIComponent(m)}` : ''}`);
 }
 
 export async function ask(question: string, userId: string, history: HistoryItem[]): Promise<AskResponse> {
@@ -60,7 +62,7 @@ export async function ask(question: string, userId: string, history: HistoryItem
   }
   return call<AskResponse>('/ask', {
     method: 'POST',
-    body: JSON.stringify({ question, userId, history: history.slice(-6) }),
+    body: JSON.stringify({ question, userId, history: history.slice(-6), ...(meterParam() ? { meter: meterParam() } : {}) }),
   });
 }
 

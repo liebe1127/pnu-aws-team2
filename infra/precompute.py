@@ -109,6 +109,25 @@ def main() -> None:
         body.pop("pin_suggestion", None)  # 사용자별 값 → 요청 때 계산
         save(handler.ask_key(q), body)
         print(f"/ask {q}  {time.time() - t0:.1f}s")
+    # 화면 미터 체크박스의 다른 선택(예: 가스만, 전기+가스)도 첫 화면 브리핑과 1순위 조사를 미리 계산
+    from backend.tools import analytics as A
+    have = list(handler.config.META.get("meters") or [])
+    combos = [[m] for m in have if m != A.PRIMARY_METER] + ([have] if len(have) > 1 else [])
+    for ms in combos:
+        mq = ",".join(ms)
+        t0 = time.time()
+        status, body = handler.route("GET", "/briefing", {"meter": mq}, None, {}, use_precomputed=False)
+        if status != 200:
+            print(f"건너뜀 /briefing?meter={mq}: {status}")
+            continue
+        save(f"/briefing?meter={mq}", body)
+        print(f"/briefing?meter={mq}  {time.time() - t0:.1f}s")
+        for q in briefing_questions(body)[:1]:
+            st, ab = handler.route("POST", "/ask", {}, {"question": q, "userId": "precompute", "meter": mq}, {}, use_precomputed=False)
+            if st == 200 and ab.get("answer") and not tool_failed(ab):
+                ab.pop("pin_suggestion", None)
+                save(handler.ask_key(q, mq), ab)
+                print(f"/ask {q} (meter={mq})")
     (out / "index.json").write_text(json.dumps(index, ensure_ascii=False, indent=1))
     print(f"OK: 미리 계산 {len(index)}개 → {out}")
 
