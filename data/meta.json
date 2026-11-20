@@ -1,0 +1,28 @@
+{
+  "today": "2017-12-18",
+  "site": "Bull",
+  "period": [
+    "2016-01-01",
+    "2017-12-31"
+  ],
+  "meters": [
+    "electricity",
+    "steam",
+    "chilledwater"
+  ],
+  "unit_note": "BDG2 원본 단위(kWh, 증기·냉수는 열량 환산값으로 가정)",
+  "data_quality": {
+    "rows": 3017568,
+    "buildings": 63,
+    "missing_raw": 4568,
+    "missing_filled": 4056,
+    "outliers_spike": 463,
+    "outliers_zero_run": 25618
+  },
+  "clusters": {
+    "24시간 가동형": 26,
+    "냉방 민감형": 17,
+    "주말 사용형": 13,
+    "주간 강의형": 7
+  }
+}

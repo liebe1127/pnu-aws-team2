@@ -15,8 +15,18 @@ if [ -f "$ROOT_DIR/backend/requirements.txt" ]; then
     --only-binary=:all: --upgrade --quiet
 fi
 
-rsync -a --exclude '__pycache__' --exclude '.gitkeep' --exclude 'requirements.txt' \
-  "$ROOT_DIR/backend/" "$BUILD/"
+# backend/ 는 패키지로 넣고(상대 import), 최상위 handler.py 가 Lambda 진입점(handler.handler)을 넘겨준다
+rsync -a --exclude '__pycache__' --exclude '.gitkeep' --exclude 'requirements.txt' --exclude 'meta/' \
+  "$ROOT_DIR/backend/" "$BUILD/backend/"
+printf 'from backend.handler import lambda_handler as handler  # noqa: F401\n' > "$BUILD/handler.py"
+# 기준일·데이터 품질 등 메타 JSON (분석 데이터 자체는 Athena)
+mkdir -p "$BUILD/backend/meta"
+cp "$ROOT_DIR/data/meta.json" "$BUILD/backend/meta/"
+[ -f "$ROOT_DIR/data/busan_meta.json" ] && cp "$ROOT_DIR/data/busan_meta.json" "$BUILD/backend/meta/"
+# 2층 표(bs_*)가 있는지 Lambda가 알 수 있게 빈 표시 파일
+for t in bs_stores bs_lots bs_subway_daily bs_subway_hourly bs_energy; do
+  [ -f "$ROOT_DIR/data/$t.parquet" ] && : > "$BUILD/backend/meta/$t.parquet"
+done
 if [ -d "$ROOT_DIR/prompts" ]; then
   rsync -a --exclude '.gitkeep' "$ROOT_DIR/prompts/" "$BUILD/prompts/"
 fi

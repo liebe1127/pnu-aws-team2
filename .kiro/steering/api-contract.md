@@ -3,38 +3,66 @@ inclusion: fileMatch
 fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 ---
 
-# API Contract
+# API Contract (v2)
 
-Lambda Function URL 하나, endpoint 3개. CORS 허용, 인증 NONE (해커톤용).
+로컬: `http://127.0.0.1:8000` (backend/server.py). 배포: Lambda Function URL 하나. CORS 허용.
+배포 시 요청 헤더 `x-api-key` (값은 환경변수 `TEAM2_API_KEY`, 로컬은 비어 있으면 검사 안 함).
 
 ## POST /ask
 요청
 ```json
-{"question": "지난주 전기 사용량 Top 5 건물", "userId": "u1"}
+{"question": "지난주 전기 사용량 Top 5 건물", "userId": "u1",
+ "history": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
 ```
+- `history`: 최근 대화 최대 6개 (프론트가 보관·전송). 후속 질문("왜?", "그거 비교해 줘") 해석용.
+
 응답
 ```json
 {
   "answer": "지난주 전기 사용량이 가장 많은 건물은 ...",
   "widgets": [WidgetSpec],
-  "trace": [{"tool": "run_query", "input": "SELECT ...", "output_summary": "5 rows"}]
+  "trace": [{"step": "classify", "tool": "llm", "input": "...", "output_summary": "intent=ranking", "ms": 812}],
+  "intent": "ranking",
+  "suggestions": ["이 건물 지난주 왜 많이 썼어?"],
+  "pin_suggestion": null
 }
 ```
+- `trace`: 그래프 노드·도구 순서. SQL은 `input`에 그대로.
+- `pin_suggestion`: 같은 종류 질문을 3번 이상 하면 `{"question": "..."}` → 프론트가 "대시보드에 고정할까요?" 표시.
 
-## POST /dashboard
-요청 `{"userId", "name", "questions": [str], "widgets": [WidgetSpec]}` → 응답 `{"dashboardId"}`
+## GET /briefing?userId=
+접속 시 자동 브리핑 "오늘 볼 이상 3건". 응답 형식은 /ask와 같다.
 
-## GET /dashboard?userId=
-응답 `[{"dashboardId", "name", "questions", "widgets"}]`
+## GET /meta
+```json
+{"today": "2017-12-15", "site": "Bull", "period": ["2016-01-01", "2017-12-31"],
+ "meters": ["electricity", "steam", "chilledwater"],
+ "buildings": [{"building_id": "Bull_education_Luke", "name": "Luke", "use": "College Classroom",
+                "sqm": 1234.0, "cluster": "주간 강의형", "x_pct": 30.0, "y_pct": 40.0}],
+ "data_quality": {"rows": 0, "buildings": 63, "missing_filled": 0, "outliers_flagged": 0}}
+```
+
+## 대시보드
+- `POST /dashboard` `{"userId", "name", "questions": [str]}` → `{"dashboardId"}`
+- `GET /dashboard?userId=` → `[{"dashboardId", "name", "questions", "createdAt"}]`
+- `DELETE /dashboard?userId=&dashboardId=` → `{"ok": true}`
+- 대시보드는 질문만 저장한다. 열 때 질문마다 `/ask`를 다시 불러 최신 결과를 그린다.
 
 ## WidgetSpec
 ```json
-{"type": "bar", "title": "지난주 전기 사용량 Top 5", "x": "building_id", "y": "total_kwh", "data": [{"building_id": "...", "total_kwh": 0}]}
+{"id": "w1", "type": "bar", "title": "지난주 전기 사용량 Top 5", "size": "md", "order": 1,
+ "x": "building", "y": "kwh", "unit": "kWh",
+ "data": [{"building": "Luke", "kwh": 1234.5}],
+ "highlight": null, "note": null}
 ```
-- `type`: `bar` | `line` | `table` | `campus_map` | `floorplan`
-- `y`: 문자열 또는 배열 (line에서 여러 series)
-- 선택 규칙: 시간 흐름 = line, 항목 간 비교 = bar, 상세 수치 = table, 방 위치 = floorplan, 캠퍼스 전체 = campus_map
-- `trace`는 agent가 부른 tool 순서를 화면에 보여 주는 용도 (실행한 SQL 포함)
+- `type`: `kpi` | `bar` | `line` | `table` | `campus_map`
+- `size`: `sm`(1칸) | `md`(2칸) | `lg`(전체 폭). `order`: 작은 수가 먼저.
+- `y`: 문자열 또는 배열 (line 여러 series, 예: `["실제", "예상"]`)
+- `highlight`: line에서 강조할 x 구간 `{"from": "2017-12-04", "to": "2017-12-10", "label": "이상 구간"}`
+- `kpi`: `data` = `[{"label": "지난주 사용량", "value": 1234.5, "unit": "kWh", "delta_pct": 12.3, "sub": "작년 같은 주 대비"}]` (카드 여러 개 가능)
+- `table`: `data` 행 배열, 열 순서 = `y` 배열(없으면 키 순서)
+- `campus_map`: `data` = `[{"building_id", "name", "x_pct", "y_pct", "value", "level": "normal|warn|alert"}]`
+- 선택 규칙: 시간 흐름 = line, 항목 간 비교 = bar, 상세 수치 = table, 핵심 숫자 = kpi, 캠퍼스 전체 = campus_map
 
 ## 에러
 `{"error": "메시지"}` + HTTP 4xx/5xx. 프론트는 error 필드가 있으면 토스트로 표시.

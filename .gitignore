@@ -7,3 +7,9 @@ build/
 function.zip
 CLAUDE.local.md
 .build/
+data_prep/raw/
+data/
+.dashboards/
+node_modules/
+frontend/out/
+frontend/.next/

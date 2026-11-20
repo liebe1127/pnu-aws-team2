@@ -1,0 +1,7 @@
+# Lambda 런타임용 (duckdb·pyarrow·scikit-learn은 로컬 전처리 전용이라 제외, boto3는 런타임 내장)
+langgraph>=0.2
+langchain-core>=0.3
+langchain-aws>=0.2
+pandas>=2.2
+numpy>=1.26
+langfuse>=2.50

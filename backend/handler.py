@@ -1,110 +1,86 @@
-"""Lambda Function URL 진입점 (B 소유).
+"""HTTP 라우팅. Lambda Function URL 이벤트와 로컬 서버가 같은 route()를 쓴다."""
+from __future__ import annotations
 
-라우팅만 한다. 실제 로직은
-- POST /ask        → backend/agent.py 의 ask(question, user_id)  (D)
-- /dashboard       → backend/tools/dashboard.py                  (B)
-
-agent.py가 아직 없으면 API 계약 형식의 mock 응답을 돌려줘서 A가 먼저 화면을 개발할 수 있다.
-"""
 import base64
 import json
 import traceback
-from decimal import Decimal
+
+from . import agent, config, store
+from .tools import analytics as A
 
 
-def _json_default(o):
-    if isinstance(o, Decimal):
-        return int(o) if o == o.to_integral_value() else float(o)
-    raise TypeError(f"직렬화 불가: {type(o)}")
+class HTTPError(Exception):
+    def __init__(self, status: int, msg: str):
+        super().__init__(msg)
+        self.status = status
 
 
-def _resp(status, body):
-    return {
-        "statusCode": status,
-        "headers": {"Content-Type": "application/json; charset=utf-8"},
-        "body": json.dumps(body, ensure_ascii=False, default=_json_default),
-    }
+def route(method: str, path: str, query: dict, body: dict | None, headers: dict) -> tuple[int, dict | list]:
+    if method == "OPTIONS":
+        return 204, {}
+    if path.rstrip("/") in ("", "/health"):
+        return 200, {"ok": True, "llm": config.LLM_PROVIDER, "engine": config.QUERY_ENGINE}
+    if config.API_KEY and headers.get("x-api-key") != config.API_KEY:
+        raise HTTPError(401, "API 키가 올바르지 않습니다")
+    body = body or {}
+    user = str(body.get("userId") or query.get("userId") or "u1")[:40]
+    p = path.rstrip("/")
+    if p == "/ask" and method == "POST":
+        q = str(body.get("question") or "").strip()
+        if not q:
+            raise HTTPError(400, "question이 비어 있습니다")
+        hist = body.get("history") if isinstance(body.get("history"), list) else []
+        res = agent.ask(q, hist)
+        res["pin_suggestion"] = store.pin_suggestion(user, q, res.get("intent"))
+        return 200, res
+    if p == "/briefing" and method == "GET":
+        res = agent.briefing()
+        res["pin_suggestion"] = None
+        return 200, res
+    if p == "/meta" and method == "GET":
+        b = A.buildings()
+        return 200, {"today": config.TODAY, "site": config.META["site"], "period": config.META["period"],
+                     "meters": config.META["meters"], "data_quality": config.META["data_quality"],
+                     "buildings": [{"building_id": r.building_id, "name": r["name"], "use": r.use, "sqm": float(r.sqm),
+                                    "cluster": r.cluster, "x_pct": float(r.x_pct), "y_pct": float(r.y_pct)} for _, r in b.iterrows()]}
+    if p == "/dashboard":
+        s = store.store()
+        if method == "POST":
+            qs = [str(x)[:500] for x in (body.get("questions") or []) if str(x).strip()][:12]
+            if not qs:
+                raise HTTPError(400, "저장할 질문이 없습니다")
+            return 200, {"dashboardId": s.save_dashboard(user, str(body.get("name") or "내 대시보드")[:60], qs)}
+        if method == "GET":
+            return 200, s.list_dashboards(user)
+        if method == "DELETE":
+            s.delete_dashboard(user, str(query.get("dashboardId") or body.get("dashboardId") or ""))
+            return 200, {"ok": True}
+    raise HTTPError(404, f"{method} {path} 없음")
 
 
-def _body(event):
-    raw = event.get("body") or "{}"
-    if event.get("isBase64Encoded"):
-        raw = base64.b64decode(raw).decode("utf-8")
-    return json.loads(raw)
-
-
-MOCK_ASK = {
-    "answer": "(mock) 지난주 전기 사용량이 가장 많은 건물은 A동입니다.",
-    "widgets": [
-        {
-            "type": "bar",
-            "title": "(mock) 지난주 전기 사용량 Top 5",
-            "x": "building_id",
-            "y": "total_kwh",
-            "data": [
-                {"building_id": "A동", "total_kwh": 5200},
-                {"building_id": "B동", "total_kwh": 4800},
-                {"building_id": "C동", "total_kwh": 4100},
-                {"building_id": "D동", "total_kwh": 3900},
-                {"building_id": "E동", "total_kwh": 3500},
-            ],
-        }
-    ],
-    "trace": [
-        {"tool": "get_schema", "input": "", "output_summary": "mock"},
-        {"tool": "run_query", "input": "SELECT ... LIMIT 5", "output_summary": "5 rows (mock)"},
-        {"tool": "make_widget", "input": "bar", "output_summary": "1 widget (mock)"},
-    ],
-}
-
-
-def _ask(body):
-    question = body.get("question", "")
-    user_id = body.get("userId", "demo")
+def handle(method, path, query, raw_body, headers) -> tuple[int, str]:
     try:
-        from agent import ask  # D: backend/agent.py 에 ask(question, user_id) -> dict 구현
-    except ModuleNotFoundError as e:
-        # agent.py 자체가 없을 때만 mock. agent.py 안의 import 실패(strands 누락 등)는 500으로 드러낸다
-        if e.name != "agent":
-            raise
-        return {**MOCK_ASK, "question": question}
-    return ask(question, user_id)
-
-
-def handler(event, context):
-    http = event.get("requestContext", {}).get("http", {})
-    method = http.get("method", "GET")
-    path = event.get("rawPath", "/").rstrip("/") or "/"
-
-    try:
-        if path == "/health":
-            return _resp(200, {"ok": True})
-
-        if method == "POST" and path == "/ask":
-            return _resp(200, _ask(_body(event)))
-
-        if path == "/dashboard":
-            from tools import dashboard
-
-            if method == "POST":
-                b = _body(event)
-                if not b.get("userId") or not b.get("name"):
-                    return _resp(400, {"error": "userId와 name이 필요합니다"})
-                dashboard_id = dashboard.save(
-                    b["userId"], b["name"], b.get("questions", []), b.get("widgets", [])
-                )
-                return _resp(200, {"dashboardId": dashboard_id})
-
-            if method == "GET":
-                user_id = (event.get("queryStringParameters") or {}).get("userId")
-                if not user_id:
-                    return _resp(400, {"error": "userId 쿼리 파라미터가 필요합니다"})
-                return _resp(200, dashboard.list_for(user_id))
-
-        return _resp(404, {"error": f"{method} {path} 는 없는 경로입니다"})
-
+        body = json.loads(raw_body) if raw_body else None
+        status, payload = route(method, path, query or {}, body, {k.lower(): v for k, v in (headers or {}).items()})
+    except HTTPError as e:
+        status, payload = e.status, {"error": str(e)}
     except json.JSONDecodeError:
-        return _resp(400, {"error": "요청 body가 JSON이 아닙니다"})
-    except Exception as e:  # CloudWatch에 전체 traceback 남김
+        status, payload = 400, {"error": "JSON 형식이 아닙니다"}
+    except Exception as e:  # noqa: BLE001
         traceback.print_exc()
-        return _resp(500, {"error": str(e)})
+        status, payload = 500, {"error": f"서버 오류: {str(e)[:200]}"}
+    return status, json.dumps(payload, ensure_ascii=False, default=str)
+
+
+def lambda_handler(event, context):  # Function URL (payload v2)
+    http = event.get("requestContext", {}).get("http", {})
+    raw = event.get("body") or ""
+    if event.get("isBase64Encoded"):
+        raw = base64.b64decode(raw).decode()
+    status, text = handle(http.get("method", "GET"), event.get("rawPath", "/"), event.get("queryStringParameters"), raw,
+                          event.get("headers"))
+    return {"statusCode": status, "headers": {"content-type": "application/json; charset=utf-8"}, "body": text}
+
+
+# B의 Lambda 설정(--handler handler.handler)과 맞추는 이름
+handler = lambda_handler
