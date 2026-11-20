@@ -103,9 +103,24 @@ ANOMALIES = [
     {"id": "A1", "level": "room", "building_code": IT_CODE, "room_id": "310", "month": "2026-08",
      "story": "방학(8월, 수업 0시간)인데 IT관 310 SW실습실 사용량이 학기 중 최고 달보다 많음",
      "rule": "8월 값 = 학기 달(3~6·9~10월) 최댓값 × 1.5, 늘어난 만큼 IT관 합계도 증가"},
-    {"id": "A2", "level": "building", "building_code": "405", "month": "2026-05", "factor": 2.0,
-     "story": "제2공학관(재료관) 5월 사용량 급증", "rule": "5월 값 × 2.0 (그 건물 연중 최대 달이 되도록)"},
+    # A3: IT관 강의·연구층(3~10층) 공조가 수업 없는 시간에도 돈다. 2026-11-21 데모 조정: 예전 A2(405 5월 × 2.0)는 근거 없는
+    # 한 건물 배율이라 다른 건물을 다 가려서 뺐고, 이상을 시간표·부하 가정으로 설명되는 IT관으로 옮겼다 (design.md 3.3)
+    {"id": "A3", "level": "floors", "building_code": IT_CODE, "floors": [3, 4, 5, 6, 7, 8, 9, 10], "month": "2026-10",
+     "start": "2026-10-19", "end": "2026-10-31",
+     "uses": ["강의실", "실습실", "연구실", "교수연구실", "세미나실", "사무실"], "w_per_sqm": 30.0,
+     "story": "10월 19일(월)부터 IT관 3~10층 냉난방이 밤·주말에도 꺼지지 않음 (공조 야간 정지 스케줄 누락, 지난주 야간 사용량 급증)",
+     "rule": "3~10층 냉난방 대상 방(강의·실습·연구·교수연구·세미나·사무)에 수업 없는 시간(평일 23~8시, 주말·공휴일)마다 "
+             "면적 × 30 W/㎡ 추가 (30 W/㎡ = 수업 중 냉난방 부하 가정과 같은 값, CLASS_KW_PER_SQM 분해)"},
 ]
+AFTER_HOURS = (23, 8)  # 평일 이 시각부터 다음 날 이 시각 전까지 + 주말·공휴일 하루 종일 = 수업 없는 시간 (A3, 시간표 마지막 수업 22:00~22:30)
+
+
+def after_hours(start: str, end: str) -> pd.DatetimeIndex:
+    """start~end 중 수업 없는 시간(평일 23~8시, 주말·공휴일). 대상 층 방은 시간표에 이 시간 수업이 없다(split_time에서 확인)."""
+    kr = holidays.KR(years=2026)
+    h = pd.date_range(start, pd.Timestamp(end) + pd.Timedelta(hours=23), freq="h")
+    off = (h.day_of_week >= 5) | pd.Index(h.date).map(lambda d: d in kr).to_numpy()
+    return h[off | (h.hour >= AFTER_HOURS[0]) | (h.hour < AFTER_HOURS[1])]
 
 
 def n_buildings(name: str) -> int:
@@ -249,10 +264,11 @@ def room_monthly(rooms: pd.DataFrame, it_month: pd.Series, ch: pd.DataFrame) -> 
     return rm
 
 
-def plant(bm: pd.DataFrame, rm: pd.DataFrame) -> list[dict]:
-    """심은 만큼을 kwh_extra에 따로 적어 둔다 (일·시간 나누기용, 저장하지 않음)."""
+def plant(bm: pd.DataFrame, rm: pd.DataFrame, rooms: pd.DataFrame) -> list[dict]:
+    """심은 만큼을 kwh_extra(그 달 균등)·kwh_after(수업 없는 시간)에 따로 적어 둔다 (일·시간 나누기용, 저장하지 않음).
+    방 이상은 IT관 건물 값에도 더하고 건물 kwh_extra에도 적는다(캠퍼스 월 모양 검사에서 빼도록)."""
     rec = []
-    bm["kwh_extra"], rm["kwh_extra"] = 0.0, 0.0
+    bm["kwh_extra"], rm["kwh_extra"], rm["kwh_after"] = 0.0, 0.0, 0.0
     for a in ANOMALIES:
         if a["level"] == "room":
             sel = (rm.room_id == a["room_id"])
@@ -260,7 +276,24 @@ def plant(bm: pd.DataFrame, rm: pd.DataFrame) -> list[dict]:
             target = 1.5 * rm.loc[sel & rm.month.isin(SEMESTER_MONTHS), "kwh"].max()
             delta = round(target - before, 2)
             rm.loc[sel & (rm.month == a["month"]), ["kwh", "kwh_extra"]] = [before + delta, delta]
-            bm.loc[(bm.building_code == a["building_code"]) & (bm.month == a["month"]), "kwh"] += delta
+            bsel = (bm.building_code == a["building_code"]) & (bm.month == a["month"])
+            bm.loc[bsel, "kwh"] += delta
+            bm.loc[bsel, "kwh_extra"] += delta
+        elif a["level"] == "floors":
+            n = len(after_hours(a["start"], a["end"]))
+            target = rooms[rooms.floor.isin(a["floors"]) & rooms.use.isin(a["uses"])]
+            add = (target.set_index("room_id").area_sqm * a["w_per_sqm"] / 1000 * n).round(2)
+            sel = (rm.month == a["month"]) & rm.room_id.isin(add.index)
+            rm.loc[sel, "kwh_after"] = rm.loc[sel, "room_id"].map(add).to_numpy()
+            rm.loc[sel, "kwh"] = (rm.loc[sel, "kwh"] + rm.loc[sel, "kwh_after"]).round(2)
+            bsel = (bm.building_code == a["building_code"]) & (bm.month == a["month"])
+            before = bm.loc[bsel, "kwh"].iloc[0]
+            delta = round(float(add.sum()), 1)
+            bm.loc[bsel, "kwh"] += delta
+            bm.loc[bsel, "kwh_extra"] += delta
+            rec.append({**a, "rooms": sorted(add.index), "after_hours": n, "kwh_before": round(float(before), 1),
+                        "kwh_added": delta, "pct_added": round(delta / before * 100, 1)})
+            continue
         else:
             sel = (bm.building_code == a["building_code"]) & (bm.month == a["month"])
             before = bm.loc[sel, "kwh"].iloc[0]
@@ -348,9 +381,11 @@ def main():
     rooms = it_rooms(src, it_sqm)
     ch = room_class_hours(src)
     rm = room_monthly(rooms, bm[bm.building_code == IT_CODE].set_index("month").kwh, ch)
-    planted = plant(bm, rm)
+    planted = plant(bm, rm, rooms)
     checks = validate(b, bm, gm, rooms, rm, e_shape)
-    tt, tmpl, tmpl_days = split_time(src, b, bm, gm, rm, TERMS, THESIS_WEIGHT, IT_CODE)
+    a3 = next((x for x in ANOMALIES if x["level"] == "floors"), None)
+    tt, tmpl, tmpl_days = split_time(src, b, bm, gm, rm, TERMS, THESIS_WEIGHT, IT_CODE,
+                                     after_hours(a3["start"], a3["end"]) if a3 else None)
     tmpl.to_csv(src / "csv/부산대_BDG2_짝표.csv", index=False, encoding="utf-8-sig")
     tmpl_days.to_csv(OUT / "time_template_days.csv", index=False, encoding="utf-8-sig")
     monthly = pd.concat([bm[["building_code", "month", "kwh"]].assign(meter="electricity"), gm.assign(meter="gas")],

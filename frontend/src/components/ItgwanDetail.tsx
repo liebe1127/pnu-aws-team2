@@ -24,13 +24,17 @@ export function useDetailData(on: boolean, floors: Floor[] | null) {
       const span = weekSpan(date);
       const live = await loadWeek(span.start, span.days).catch(() => null);
       const usage = live ?? mockUsage(floors);
-      const h = live ? hourIndex(usage.start, date, 14) : 14; // 그날 14시(수업 시간)
+      const h0 = an?.hour ?? 14; // 이상이 정한 시각(새벽 묶음 = 2시), 없으면 14시(수업 시간)
+      const h = live ? hourIndex(usage.start, date, h0) : h0;
       if (!dead) setData({ usage, anomaly: live ? an : null, hour0: Math.max(0, Math.min(usage.hours - 1, h)) });
     })();
     return () => { dead = true; };
   }, [on, data, floors]);
   return data;
 }
+
+/** 이상 방들: 묶음이면 rooms 전부, 아니면 room_id 하나 */
+export const alertRoomsOf = (an: TwinAnomaly | null | undefined) => new Set(an ? (an.rooms?.length ? an.rooms : [an.room_id]) : []);
 
 /** 지금 시각에 이상이 진행 중인가(이상 기간 = start~end 날짜) */
 export function alertAt(an: TwinAnomaly | null, u: Usage, hour: number) {

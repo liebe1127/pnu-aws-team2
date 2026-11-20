@@ -1,4 +1,4 @@
-"""부산대 가상 데이터(C의 pnu_for_B) 시험: 팀이 심은 이상 A1·A2를 앱이 찾는가, 호실 API·AI 호실 질문.
+"""부산대 가상 데이터(C의 pnu_for_B) 시험: 팀이 심은 이상 A1·A3을 앱이 찾는가, 호실 API·AI 호실 질문.
 data/ 가 부산대 데이터일 때만 돈다 (python data_prep/import_pnu.py && ./data_prep/run.sh data_prep/raw/pnu/csv)."""
 import os
 
@@ -19,9 +19,11 @@ def test_campus_64_buildings_and_meta():
     assert st == 200 and meta["name"].startswith("부산대") and len(meta["buildings"]) == 64
 
 
-def test_a2_building_405_may():
-    rows = A.anomalies(start="2026-05-01", end="2026-05-31", top=3).facts["rows"]
-    assert rows and rows[0]["building_id"] == "405" and rows[0]["excess_pct"] > 100
+def test_a3_itgwan_last_week_first():
+    # A3: 10/19부터 IT관 3~10층 냉난방이 밤·주말에도 돈다 → 지난주 이상 1위, 브리핑도 IT관
+    rows = A.anomalies(period_name="last_week", top=3).facts["rows"]
+    assert rows and rows[0]["building_id"] == "102"
+    assert "IT관" in agent.briefing()["answer"]
 
 
 def test_briefing_and_followup_keep_period():
@@ -30,9 +32,9 @@ def test_briefing_and_followup_keep_period():
     assert "살펴볼 이상" in b["answer"] and b["suggestions"]
 
 
-def test_a2_month_question():
-    out = agent.ask("제2공학관(재료관) 5월 왜 많이 썼어?")
-    assert out["intent"] == "explain" and "많았어요" in out["answer"].split("\n")[0]
+def test_a3_question_points_to_night():
+    out = agent.ask("IT관 왜 많이 썼어?")
+    assert out["intent"] == "explain" and "많았어요" in out["answer"].split("\n")[0] and "새벽" in out["answer"]
 
 
 def test_room_month_not_mixed():
@@ -41,9 +43,13 @@ def test_room_month_not_mixed():
     assert agent.ask("405호관 왜 많이 썼어?")["intent"] != "room"
 
 
-def test_a1_room_310_first():
+def test_twin_anomalies_a3_then_a1():
     st, an = handler.route("GET", "/twin/anomalies", {}, None, {})
-    assert st == 200 and an[0]["room_id"] == "310" and an[0]["month"] == "2026-08" and an[0]["injected"]
+    # A3(최근 새벽 급증, 3~10층 방 묶음)이 맨 앞, A1(310호 방학 8월)이 그다음
+    assert st == 200 and an[0]["start"] == "2026-10-19" and an[0]["injected"] and len(an[0]["rooms"]) >= 100
+    assert "208" not in an[0]["rooms"]  # 토요일 수업이 있는 2층은 대상 아님
+    a1 = next(a for a in an if a["room_id"] == "310")
+    assert a1["month"] == "2026-08" and a1["injected"]
     assert all(a["month"] != "2026-01" or a["room_id"] != "101" for a in an)  # 겨울 설비실 오탐 없음
 
 
@@ -68,7 +74,7 @@ def test_agent_room_question_with_focus(q):
 
 def test_agent_twin_overview():
     r = agent.ask("IT관 어느 방이 이상해?")
-    assert r["intent"] == "twin_overview" and "310" in r["answer"]
+    assert r["intent"] == "twin_overview" and "126개 방" in r["answer"] and "새벽" in r["answer"]
 
 
 def test_prompts_match_current_data():
@@ -114,11 +120,12 @@ def test_resolve_buildings_prefers_longer_name(q, ids):
     assert A.resolve_buildings(q) == ids
 
 
-def test_campus_series_405_may_and_units():
+def test_campus_series_itgwan_october_and_units():
     st, r = handler.route("GET", "/campus/series", {"unit": "month"}, None, {})
     assert st == 200 and len(r["periods"]) == 10 and len(r["pct"]) == 64
-    i = [p["start"] for p in r["periods"]].index("2026-05-01")
-    assert r["pct"]["405"][i] - r["baseline_pct"][i] > 80  # A2: 5월 405 가 캠퍼스 기준선보다 크게 튄다
+    i = [p["start"] for p in r["periods"]].index("2026-10-01")
+    assert r["pct"]["102"][i] - r["baseline_pct"][i] > 15  # A3: 10월 IT관이 캠퍼스 기준선보다 알림 기준(15%p) 넘게 높다
+    assert all(v is None or v - r["baseline_pct"][j] < 80 for j in range(10) for v in [r["pct"]["405"][j]])  # 예전 A2 없음
     w = handler.route("GET", "/campus/series", {"unit": "week", "meter": "gas"}, None, {})[1]
     assert w["meter"] == "gas" and w["periods"][0]["start"] == "2026-01-01"
     with pytest.raises(handler.HTTPError):

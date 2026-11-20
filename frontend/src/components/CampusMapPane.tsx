@@ -10,7 +10,7 @@ import { useScene } from '@/itgwan/sceneTheme';
 import { loadFloors, loadRoomUsage, mockUsage, type Floor, type Usage } from '@/itgwan/data';
 import { maxRoomKw } from '@/itgwan/analysis';
 import { HEAT_GRADIENT, PCT_RANGE, pctColor } from '@/lib/campus-status';
-import { alertAt, DETAIL_CODES, DetailHud, useDetailData } from './ItgwanDetail';
+import { alertAt, alertRoomsOf, DETAIL_CODES, DetailHud, useDetailData } from './ItgwanDetail';
 
 // IT관 내부(층·방)는 "3D 자세히 보기"를 열 때만 불러온다
 const Interior = lazy(() => import('@/itgwan/Building3D').then((m) => ({ default: m.Interior })));
@@ -288,8 +288,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
             <Suspense fallback={null}>
               <Interior floors={itg.floors} usage={detailData?.usage ?? itg.usage} hour={detailData ? hour : 14} norm={detailData ? maxRoomKw(detailData.usage) : itg.norm}
                 exploded={exploded} shadows={false} bloom={false} selectedFloor={dFloor} selectedRoom={dRoom}
-                alertRooms={detailData?.anomaly ? new Set([detailData.anomaly.room_id]) : NO_SET}
-                activeAlerts={detailData && alertAt(detailData.anomaly, detailData.usage, hour) ? new Set([detailData.anomaly!.room_id]) : NO_SET}
+                alertRooms={detailData?.anomaly ? alertRoomsOf(detailData.anomaly) : NO_SET}
+                activeAlerts={detailData && alertAt(detailData.anomaly, detailData.usage, hour) ? alertRoomsOf(detailData.anomaly) : NO_SET}
                 labels={[...(detailData?.anomaly ? [{ room: detailData.anomaly.room_id, text: `${detailData.anomaly.room_id} ${detailData.anomaly.name}` }] : []),
                   ...(dRoom && dRoom !== detailData?.anomaly?.room_id ? [{ room: dRoom, text: dRoom }] : [])]}
                 focus={{ kind: 'building' }} mode="interior" pal={pal} fade={itgFade}

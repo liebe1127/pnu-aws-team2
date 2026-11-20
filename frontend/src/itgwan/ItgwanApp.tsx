@@ -225,11 +225,14 @@ export default function ItgwanApp({ onClose, onAsk, busy = false }: {
       return apiAnoms.flatMap((a) => {
         const room = roomOf(String(a.room_id), a.floor);
         const unitLevel = a.metric === '예상 대비'; // 구역 = 동 현장(온실 칸 등): 백엔드가 % 와 기간 설명(story)을 준다
-        const extra = unitLevel ? undefined : a.value - a.baseline;
+        const group = !!a.rooms?.length; // 방 묶음(층 공조 새벽 가동 등): value·baseline = 묶음 새벽 평균 kW
+        const extra = unitLevel || group ? undefined : a.value - a.baseline;
         const mo = `${Number(a.month.slice(5))}월`;
         const detail = unitLevel ? a.story
+          : group ? `${a.story} · 새벽 평균 ${fmt(a.value)} kW (직전 4주 ${fmt(a.baseline)} kW)`
           : `${a.story} · ${mo} 전체 ${fmt(a.value)} kWh (기준 학기 최고 달 ${fmt(a.baseline)} kWh) · ${mo} 전체 초과 +${fmt(extra!)} kWh`;
-        return room ? [{ key: `${a.room_id}-${a.month}`, room, rooms: [room], floor: a.floor, title: a.title, detail, extra, start: a.start, end: a.end, month: mo }] : [];
+        const rooms = group ? a.rooms!.flatMap((r) => roomOf(r) ?? []) : room ? [room] : [];
+        return room ? [{ key: `${a.room_id}-${a.month}`, room, rooms, floor: a.floor, title: a.title, detail, extra, start: a.start, end: a.end, month: mo }] : [];
       });
     }
     return localAnoms.map((a) => ({
