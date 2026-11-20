@@ -105,6 +105,7 @@ export interface ExteriorProps {
   floors: Floor[]; usage: Usage; hour: number; norm: number; alertRooms: Set<string>; sky: SkyState;
   fade: React.MutableRefObject<number>; // 1 = 보임, 0 = 사라짐(내부 보기)
   onPickRoom: (id: string) => void;
+  canPick?: () => boolean; // false면 창 클릭을 넘긴다(캠퍼스 단계)
   mode?: Mode; // 다크/라이트
 }
 
@@ -344,7 +345,7 @@ export default function Exterior(p: ExteriorProps) {
 
       {/* ---- 창(사용량 조명) ---- */}
       <instancedMesh ref={inst} args={[undefined, undefined, wins.length]} material={mats.win}
-        onClick={(e) => { const w = e.instanceId !== undefined ? wins[e.instanceId] : null; if (w?.room) { e.stopPropagation(); p.onPickRoom(w.room); } }}>
+        onClick={(e) => { const w = e.instanceId !== undefined ? wins[e.instanceId] : null; if (w?.room && (p.canPick?.() ?? true)) { e.stopPropagation(); p.onPickRoom(w.room); } }}>
         <planeGeometry args={[1, 1]} />
       </instancedMesh>
     </group>
