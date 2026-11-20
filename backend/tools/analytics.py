@@ -788,13 +788,16 @@ ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
                 "anomaly_ranges": ex.facts.get("anomaly_ranges"),
                 "pct_basis": f"분석 기간 전체, {config.ADJ} 보정 예상 대비 (직전 4주 대비로도 급증한 것만)",
                 "cause": [c_["type"] for c_ in ex.facts.get("cause_candidates", [])]} for r, ex in picked]
-    w = [dict(x) for x in a.widgets[:1]] + c.widgets + [dict(x) for x in a.widgets[1:2]]
+    w = [dict(x) for x in a.widgets[:1]] + [dict(x) for x in c.widgets] + [dict(x) for x in a.widgets[1:2]]
     # 후속 질문에 붙일 기간 말(지난주가 아니면 그 기간을 그대로 조사하게)
     hint = "" if win.get("period_name") == "last_week" else ("최근 30일" if win.get("period_name") == "last_30d"
                                                              else f"{int(win['start'][5:7])}월")
     for x in w:  # 화면이 후보를 누르면 그대로 물을 질문(기간 포함) — 화면마다 질문을 만들다 기간을 빠뜨리지 않게
         if x.get("y") == "excess_kwh":
             x["data"] = [{**d, "q": f"{d['label']}{' ' + hint if hint else ''} 왜 많이 썼어?"} for d in x["data"]]
+        elif x.get("type") == "campus_map":  # 지도에서 주의로 칠한 건물을 누르면 칠한 기간으로 조사(기간이 없으면 지난주로 조사됨)
+            x["data"] = [{**d, "q": f"{d['name']}{' ' + hint if hint else ''} 왜 많이 썼어?"} if d.get("level") in ("warn", "alert") else d
+                         for d in x["data"]]
     return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "count": len(details), "top3": details,
                        "rule": f"예상 대비 5% 이상 + 직전 4주 대비 {SUDDEN_PCT}% 이상 급증", "campus_counts": c.facts["counts"]},
                       w, a.sql + c.sql)

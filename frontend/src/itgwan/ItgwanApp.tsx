@@ -119,6 +119,7 @@ export default function ItgwanApp() {
   const [campusMapFailed, setCampusMapFailed] = useState(false);
   const [campusData, setCampusData] = useState<Set<string>>(new Set());
   const campusNames = useRef<Map<string, string>>(new Map()); // 건물 번호 → 백엔드 건물 이름(질문용)
+  const campusQs = useRef<Map<string, string>>(new Map()); // 건물 번호 → 브리핑이 준 질문(기간 포함, 주의 건물·후보만)
   // 캠퍼스 이상 강조 = 브리핑 campus_map의 '주의'(level warn) 건물. 태그가 아니라 건물 자체를 칠한다(Campus.tsx)
   const [campusAlerts, setCampusAlerts] = useState<Map<string, string>>(new Map());
   const campusStatus: CampusStatus = useMemo(() => ({ data: campusData, alerts: campusAlerts }), [campusData, campusAlerts]);
@@ -156,8 +157,13 @@ export default function ItgwanApp() {
       setCampusData(new Set(bs.map(buildingCode).filter(Boolean)));
       setCampusMetaState('ready');
     }).catch(() => setCampusMetaState('failed'));
+    campusQs.current = new Map();
     apiGet<AskResponse>('/briefing?userId=campus').then((b) => {
       const rows = b.widgets?.find((w) => w.type === 'campus_map')?.data ?? [];
+      // 클릭 질문: 지도 주의 건물의 q, 브리핑 후보 행의 q(미리 계산된 문장이라 우선)
+      const bar = b.widgets?.find((w) => w.type === 'bar' && w.y === 'excess_kwh')?.data ?? [];
+      campusQs.current = new Map([...rows, ...bar].filter((r) => r.q && (r.building_code ?? r.code))
+        .map((r) => [String(r.building_code ?? r.code), String(r.q)] as [string, string]));
       setCampusAlerts(new Map(rows.filter((r) => r.level === 'warn' || r.level === 'alert').map((r) => {
         const v = typeof r.value === 'number' ? r.value : null;
         return [String(r.building_code), `주의 · 예상 대비 ${v !== null ? `${v > 0 ? '+' : ''}${v.toFixed(1)}%` : '증가'}`] as [string, string];
@@ -232,8 +238,8 @@ export default function ItgwanApp() {
     if (!(b.code && campusData.has(b.code))) return;
     const name = campusNames.current.get(b.code) || b.name;
     if (!name) return;
-    // 브리핑 1순위 건물이면 브리핑과 같은 기간으로 조사(달 없이 물으면 지난주로 조사돼 이상이 안 보인다)
-    const q = briefLead && briefLead.name === name ? briefLead.q : `${name} 왜 많이 썼어?`;
+    // 브리핑 후보·지도 주의 건물이면 브리핑과 같은 기간으로 조사(달 없이 물으면 지난주로 조사돼 이상이 안 보인다)
+    const q = campusQs.current.get(b.code) || `${name} 왜 많이 썼어?`;
     location.href = `${BASE_PATH}/dashboard/?q=${encodeURIComponent(q)}`;
   };
 

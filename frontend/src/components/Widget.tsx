@@ -385,7 +385,7 @@ export function CampusMap({
           const base = dense ? 0.42 : compact ? 0.9 : 1.1;
           const r = isSel ? base * 2.4 : level === 'alert' ? base * 1.7 : level === 'warn' ? base * 1.3 : base;
           const color = STATUS[level] || STATUS.normal;
-          const q = String(d.ask ?? `${d.name} 지난주 왜 많이 썼어?`);
+          const q = String(d.q ?? d.ask ?? `${d.name} 지난주 왜 많이 썼어?`);
           return (
             <g key={i} className="pt" onClick={onAsk ? () => onAsk(q, d) : undefined} style={{ cursor: onAsk ? 'pointer' : 'default' }}>
               <title>{`${d.name} · ${fmt(d.value, 1)}${d.category ? ' · ' + d.category : ''}`}</title>
