@@ -10,7 +10,11 @@ import { C, MAP, SCENE, WORLD, type Mode } from './tokens';
 
 type Kind = 'alert' | 'data' | 'plain';
 
-export interface CampusBuilding { code: string | null; name: string; zone: number | null; levels: number | null; poly: number[][] }
+export interface CampusBuilding {
+  code: string | null; name: string; zone: number | null; levels: number | null; poly: number[][];
+  /** 부속 건물(703-1 등)의 본관 번호. guess = 윤곽이 실제가 아니라 위치 추정(점선 윤곽·배지로 구분) */
+  annex_of?: string; guess?: boolean;
+}
 export interface CampusFile { source: string; bounds: number[]; buildings: CampusBuilding[]; roads: { w: number; kind: string; pts: number[][] }[] }
 export interface CampusStatus { data: Set<string>; alerts: Map<string, string> } // 사용량 데이터가 있는 건물 코드 / 이상 건물 코드 → 설명
 
@@ -129,6 +133,24 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     ring: new THREE.MeshBasicMaterial({ color: PM.me, transparent: true, depthWrite: false, toneMapped: false }),
   }), [groups, mode]); // eslint-disable-line react-hooks/exhaustive-deps
   useEffect(() => () => { groups.forEach((g) => { g.geo.dispose(); g.edges.dispose(); }); roads.dispose(); casing.dispose(); }, [groups, roads, casing]);
+  // 부속 건물(위치 추정)은 실선 대신 점선 윤곽을 따로 덧그린다
+  const annexEdges = useMemo(() => {
+    const list = others.filter((b) => b.annex_of);
+    if (!list.length) return null;
+    const gs = list.map((b) => {
+      const g = new THREE.ExtrudeGeometry(new THREE.Shape(b.poly.map(([x, y]) => toLocal(x, y))), { depth: hOf(b), bevelEnabled: false });
+      g.rotateX(-Math.PI / 2);
+      const e = new THREE.EdgesGeometry(g, 25);
+      g.dispose();
+      return e;
+    });
+    const m = mergeGeometries(gs, false)!;
+    gs.forEach((g) => g.dispose());
+    m.rotateY(ROT);
+    return m;
+  }, [others, floorsOf]); // eslint-disable-line react-hooks/exhaustive-deps
+  const annexMat = useMemo(() => new THREE.LineDashedMaterial({ color: PM.edge, dashSize: 0.18, gapSize: 0.12, transparent: true, depthWrite: false }), [PM]);
+  useEffect(() => () => { annexEdges?.dispose(); }, [annexEdges]);
 
   const frame = useMemo(() => campusFrame(campus), [campus]);
   // 번호 배지: 번호 있는 건물만, 우선순위(102 > 이상 > 데이터 있음 > 나머지)로 겹치면 뒤의 것을 숨긴다
@@ -151,7 +173,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     els.current = badges.map(({ b }) => {
       const e = document.createElement('span');
       const z = b.zone ?? 1;
-      e.className = `cmp-badge${b.code === '102' ? ' me' : ''}`; // 주의 건물은 태그가 아니라 건물 색으로 표시
+      e.className = `cmp-badge${b.code === '102' ? ' me' : ''}${b.annex_of ? ' annex' : ''}`; // 주의 건물은 태그가 아니라 건물 색으로 표시
       e.style.setProperty('--zone', MAP.zone[z] ?? PM.ink); // 구역 색은 배지 왼쪽 띠로만
       e.textContent = b.code!;
       e.setAttribute('aria-label', `${b.code} ${b.name || ''}`.trim());
@@ -165,6 +187,11 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     root.appendChild(box);
     return () => { box.remove(); };
   }, [badges, overlay, status]); // eslint-disable-line react-hooks/exhaustive-deps
+  const annexNote = (b: CampusBuilding) => {
+    if (!b.annex_of) return '';
+    const p = campus.buildings.find((x) => x.code === b.annex_of);
+    return `${b.annex_of}${p?.name ? ` ${p.name}` : ''} 부속 · 위치 추정 · `;
+  };
   const onPickRef = useRef(onPick);
   onPickRef.current = onPick;
   const untipRef = useRef<() => void>(() => {});
@@ -178,7 +205,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     const head = document.createElement('b');
     head.textContent = `${b.code ? b.code + ' ' : ''}${b.name || '이름 없는 건물'}`;
     const sub = document.createElement('span');
-    sub.textContent = (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 확대 + 건물 카드' : '사용량 데이터 없음 · 클릭하면 건물 카드');
+    sub.textContent = annexNote(b) + (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 확대 + 건물 카드' : '사용량 데이터 없음 · 클릭하면 건물 카드');
     el.append(head, sub);
     const r = badge.getBoundingClientRect(), o = root.getBoundingClientRect();
     el.style.display = 'block';
@@ -194,6 +221,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     if (grp.current) grp.current.visible = o > 0.01;
     mats.b.forEach((m, i) => { m.opacity = o * (groups[i].color === 'alert' || (colorOf && groups[i].color === 'data') ? 0.9 : mode === 'light' ? 0.85 : 0.4); });
     mats.e.forEach((m, i) => { m.opacity = o * (groups[i].color === 'plain' ? (mode === 'light' ? 0.5 : 0.35) : 0.75); });
+    annexMat.opacity = o * 0.9;
     mats.road.opacity = o; mats.casing.opacity = o; mats.ground.opacity = o;
     const t = clock.elapsedTime;
     if (ring.current) {
@@ -235,7 +263,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     const sub = document.createElement('span');
     // colorOf가 있으면 첫 화면 지도 창(클릭 = 확대 + 오른쪽 분석)
     sub.textContent = b.code === '102' && !colorOf ? '클릭하면 IT관으로 줌인'
-      : (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? (colorOf ? '클릭하면 확대 + 건물 카드' : '클릭하면 대시보드에서 원인 조사') : '사용량 데이터 없음 · 클릭하면 건물 카드');
+      : annexNote(b) + (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? (colorOf ? '클릭하면 확대 + 건물 카드' : '클릭하면 대시보드에서 원인 조사') : '사용량 데이터 없음 · 클릭하면 건물 카드');
     el.appendChild(sub);
     el.style.display = 'block';
     el.style.transform = `translate(${e.nativeEvent.offsetX + 14}px, ${e.nativeEvent.offsetY + 14}px)`;
@@ -262,6 +290,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
           onClick={(e) => { if (visible.current < 0.5 || e.faceIndex == null) return; e.stopPropagation(); const b = g.owners.find((x) => e.faceIndex! * 3 < x.end)?.b; if (b) onPick(b); }} />
       ))}
       {groups.map((g, i) => <lineSegments key={`e${i}`} geometry={g.edges} material={mats.e[i]} raycast={() => null} />)}
+      {annexEdges && <lineSegments geometry={annexEdges} material={annexMat} raycast={() => null} position={[0, 0.01, 0]} onUpdate={(l) => l.computeLineDistances()} />}
       {/* IT관(102) 강조 펄스 */}
       <mesh ref={ring} visible={!withSelf && !colorOf} rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} material={mats.ring}>
         <ringGeometry args={[6.2, 6.6, 64]} />

@@ -82,6 +82,7 @@
 
 /* 지도 배지: 둥근 어두운 꼬리표, 선택 건물 = 라임 */
 .v2 .campus-pane .cmp-badge { background: rgba(18, 20, 22, 0.85); color: var(--ink); border-color: transparent; border-radius: 999px; }
+.v2 .campus-pane .cmp-badge.annex { border: 1px dashed var(--dim); }
 .v2 .campus-pane .cmp-badge.sel { background: var(--lime); color: var(--lime-ink); font-weight: 700; opacity: 1; min-width: 28px; height: 20px; }
 .v2 .campus-pane .cmp-tip { background: rgba(18, 20, 22, 0.92); color: var(--ink); border-color: var(--line); }
 .v2 .campus-pane .cmp-tip span { color: var(--dim); }
@@ -283,6 +284,8 @@
 .v2-mic.on { background: #ef4444; border-color: #ef4444; color: #fff; animation: v2-mic 1.2s ease-out infinite; }
 @keyframes v2-mic { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); } 100% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); } }
 @media (prefers-reduced-motion: reduce) { .v2-mic.on { animation: none; } }
+/* IT관 '3D 자세히 보기' 버튼: 시간 막대 바로 위, 막대와 같은 가운데 */
+.v2 .campus-pane.bare .cmp-detail-open { bottom: calc(var(--gap) + 46px + 10px); left: calc(var(--gap) * 2 + var(--side)); right: calc(var(--gap) * 2 + var(--chat)); }
 
 /* ---------- 배경 빛 번짐(오로라): 가장자리에만, 아주 천천히 ---------- */
 .v2-aurora { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden;

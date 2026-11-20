@@ -728,6 +728,9 @@ body { background: var(--hud-bg); color: var(--hud-text); }
 /* 지도 위 번호 배지·툴팁(Campus.tsx가 직접 그림) */
 .campus-pane .cmp-overlay { position: absolute; inset: 0; pointer-events: none; overflow: hidden; z-index: 1; }
 .campus-pane .cmp-badge { position: absolute; left: 0; top: 0; min-width: 22px; height: 15px; padding: 0 4px; display: inline-grid; place-items: center; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: 3px; font-size: 10px; font-variant-numeric: tabular-nums; opacity: 0.85; }
+/* 부속 건물(703-1 등, 위치 추정): 점선 테두리 + '부속' */
+.campus-pane .cmp-badge.annex { border-style: dashed; display: inline-flex; align-items: center; white-space: nowrap; }
+.campus-pane .cmp-badge.annex::after { content: '부속'; margin-left: 3px; font-size: 8px; opacity: 0.75; }
 .campus-pane .cmp-badge.me { min-width: 30px; height: 20px; font-size: 12px; font-weight: 700; color: #c2410c; border-color: #c2410c; opacity: 1; }
 .campus-pane .cmp-tip { position: absolute; left: 0; top: 0; display: none; padding: 8px 10px; background: var(--surface); color: var(--text); border: 1px solid var(--line); border-radius: var(--r-in); font-size: 12px; line-height: 1.5; box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12); z-index: 3; }
 /* 지도 안 IT관 3D 자세히 보기 */
