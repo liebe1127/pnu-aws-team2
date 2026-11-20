@@ -35,6 +35,7 @@ PERIODS = "yesterday, today, this_week, last_week, this_month, last_month, last_
 
 class State(TypedDict, total=False):
     question: str
+    site: str
     history: list
     plan: dict
     results: list
@@ -51,9 +52,14 @@ def _t(state: State, step: str, tool: str, inp: Any, out: str, t0: float) -> Non
          "output_summary": out, "ms": int((time.time() - t0) * 1000)})
 
 
-def _building_list() -> str:
+def _building_list(site: str, q: str = "", history: list | None = None) -> str:
+    """질문 이해 프롬프트용 건물 목록. 토큰 절약: 지금 캠퍼스 건물은 이름만, 질문·최근 대화에 나온 건물만 용도·묶음까지.
+    (591개 전체 상세를 넣으면 질문마다 약 17,600자 → 캠퍼스 이름만이면 Bull 63개 기준 약 400자)"""
     b = A.buildings()
-    return ", ".join(f"{r['name']}({r.use.replace('College ', '')},{r.cluster})" for _, r in b.iterrows())
+    names = ", ".join(b[b.site == site].name.tolist())
+    mentioned = A.resolve_buildings(" ".join([q] + [str(m.get("content", "")) for m in (history or [])[-4:]]))
+    detail = "; ".join(f"{r['name']}({r.site}, {r.use}, {r.cluster})" for _, r in b[b.building_id.isin(mentioned)].iterrows())
+    return names + (f"\n질문에 나온 건물 상세: {detail}" if detail else "")
 
 
 def _history_text(history: list) -> str:
@@ -63,9 +69,9 @@ def _history_text(history: list) -> str:
 
 # ---------------- understand ----------------
 UNDERSTAND_SYS = """너는 캠퍼스 에너지 데이터 에이전트의 '질문 이해' 단계다. 사용자의 질문을 실행 계획 JSON으로 바꾼다.
-데이터: BDG2 교육 건물(시간 단위, 기준일(오늘) = {today}, 2016~2017). 미터: electricity(전기), steam(증기=난방), chilledwater(냉수=냉방).
-캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다.
-건물 목록(이름(용도,패턴묶음)): {buildings}
+데이터: BDG2 교육 건물(시간 단위, 기준일(오늘) = {today}, 2016~2017). 캠퍼스(site)는 {sites}이고 지금 보고 있는 캠퍼스는 {site}다. 다른 캠퍼스를 말하면 args.site에 그 이름을 넣는다.
+캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 미터: electricity(전기), steam(증기=난방), chilledwater(냉수=냉방), hotwater(온수=난방), gas(가스).
+지금 캠퍼스({site}) 건물 이름: {buildings}
 
 사용 가능한 도구:
 {tools}
@@ -87,7 +93,9 @@ def understand(state: State) -> State:
     q = state["question"]
     plan = None
     if config.LLM_PROVIDER in ("bedrock", "claude_cli"):
-        sys = UNDERSTAND_SYS.format(today=config.TODAY, buildings=_building_list(),
+        site = state.get("site") or A.default_site()
+        sys = UNDERSTAND_SYS.format(today=config.TODAY, buildings=_building_list(site, q, state.get("history")), site=site,
+                                    sites=", ".join(sorted(A.buildings().site.unique())),
                                     tools="\n".join(f"- {k}: {v}" for k, v in INTENTS.items()), periods=PERIODS)
         try:
             plan = complete_json(sys, f"이전 대화:\n{_history_text(state.get('history'))}\n\n질문: {q}", name="understand")
@@ -98,14 +106,14 @@ def understand(state: State) -> State:
     if not plan:
         plan = rule_understand(q, state.get("history"))
         src = "rule"
-    plan = normalize_plan(plan, q, state.get("history"))
+    plan = normalize_plan(plan, q, state.get("history"), state.get("site"))
     state["plan"] = plan
     state["intent"] = plan["intent"]
     _t(state, "understand", src, q, f"intent={plan['intent']} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
     return state
 
 
-def normalize_plan(plan: dict, q: str, history: list | None) -> dict:
+def normalize_plan(plan: dict, q: str, history: list | None, site: str | None = None) -> dict:
     calls = [c for c in plan.get("calls") or [] if isinstance(c, dict) and c.get("tool") in (*INTENTS, "sql", "chat")][:3]
     intent = plan.get("intent") if plan.get("intent") in (*INTENTS, "sql", "chat") else (calls[0]["tool"] if calls else "chat")
     if not calls:
@@ -121,6 +129,9 @@ def normalize_plan(plan: dict, q: str, history: list | None) -> dict:
             a["building_ids"] = ids
         else:
             a.pop("building_ids", None)
+        # 캠퍼스: 질문에 다른 site 이름이 있으면 그것, 아니면 화면에서 고른 site
+        named = [x for x in A.buildings().site.unique() if re.search(rf"(?<![A-Za-z]){x}(?![a-z])", q, re.I)]
+        a["site"] = A.site_of(a.get("site") or (named[0] if named else site))
     return {"intent": intent, "calls": calls, "assumption": plan.get("assumption")}
 
 
@@ -385,7 +396,7 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
         elif tool == "clusters":
             parts.append("건물을 사용 패턴으로 4묶음으로 나눴어요: " + ", ".join(f"{c['cluster']} {c['n']}개" for c in f["clusters"]) + ".")
         elif tool == "overview":
-            parts.append(f"BDG2 {f['site']} site 교육 건물 {f['buildings']}개, {f['period'][0]}~{f['period'][1]} 시간 단위 데이터를 통합했어요.")
+            parts.append(f"BDG2 교육 건물 {f['buildings']}개({f['sites']}개 캠퍼스), {f['period'][0]}~{f['period'][1]} 시간 단위 데이터를 통합했어요.")
         elif tool == "briefing":
             items = [f"{t['building']}({t['meter']}, 예상 대비 {t['excess_pct']}%)" for t in f["top3"]]
             parts.append(f"{f['period']} 살펴볼 이상 {len(items)}건: " + ", ".join(items) + ".")
@@ -424,7 +435,7 @@ def build_graph():
 _graph = None
 
 
-def ask(question: str, history: list | None = None) -> dict:
+def ask(question: str, history: list | None = None, site: str | None = None) -> dict:
     global _graph
     if _graph is None:
         _graph = build_graph()
@@ -432,15 +443,16 @@ def ask(question: str, history: list | None = None) -> dict:
 
     h = langfuse_handler()
     cfg = {"callbacks": [h], "run_name": "team2-ask"} if h else {}
-    out = _graph.invoke({"question": question.strip()[:500], "history": history or [], "trace": []}, config=cfg)
+    out = _graph.invoke({"question": question.strip()[:500], "history": history or [], "trace": [],
+                         "site": A.site_of(site)}, config=cfg)
     flush()
     return {"answer": out.get("answer", ""), "widgets": out.get("widgets", []), "trace": out.get("trace", []),
             "intent": out.get("intent"), "suggestions": out.get("suggestions", [])}
 
 
-def briefing() -> dict:
+def briefing(site: str | None = None) -> dict:
     t0 = time.time()
-    r = A.briefing()
+    r = A.briefing(site)
     state: State = {"question": "오늘 볼 이상 3건 브리핑", "plan": {"intent": "briefing", "calls": [], "assumption": None},
                     "results": [{"tool": "briefing", "facts": r.facts}], "widgets": r.widgets, "trace": []}
     for sql in r.sql:

@@ -16,8 +16,7 @@ import pandas as pd
 
 from .. import config, db
 
-METER_KO = {"electricity": "전기", "steam": "증기(난방)", "chilledwater": "냉수(냉방)",
-            "hotwater": "온수(난방)", "gas": "가스"}
+METER_KO = {"electricity": "전기", "steam": "증기(난방)", "chilledwater": "냉수(냉방)", "hotwater": "온수(난방)", "gas": "가스"}
 METERS = list(METER_KO)
 
 
@@ -35,8 +34,36 @@ _buildings: pd.DataFrame | None = None
 def buildings() -> pd.DataFrame:
     global _buildings
     if _buildings is None:
-        _buildings = db.q("SELECT * FROM buildings ORDER BY name")
+        b = db.q("SELECT * FROM buildings ORDER BY name")
+        if "site" not in b.columns and "site_id" in b.columns:  # C 데이터 열 이름(site_id) → 코드 안에서는 site
+            b = b.rename(columns={"site_id": "site"})
+        _buildings = b
     return _buildings
+
+
+def default_site() -> str:
+    sites = set(buildings().site) if "site" in buildings().columns else set()
+    for cand in (config.META.get("default_site"), config.META.get("site"), "Bull"):
+        if cand in sites:
+            return cand
+    return sorted(sites)[0] if sites else "Bull"
+
+
+def site_of(site: str | None) -> str:
+    """요청 site 검증. 없거나 모르면 기본 site."""
+    sites = set(buildings().site) if "site" in buildings().columns else set()
+    if site and str(site) in sites:
+        return str(site)
+    if site:
+        for x in sites:  # 대소문자 무시
+            if x.lower() == str(site).lower():
+                return x
+    return default_site()
+
+
+def _in_site(site: str, col: str = "building_id") -> str:
+    """energy_* 표를 site로 거르는 조건(Athena·DuckDB 공통)."""
+    return f"AND {col} IN (SELECT building_id FROM buildings WHERE site_id = '{site}')"
 
 
 def name_of(bid: str) -> str:
@@ -123,6 +150,15 @@ def _pct(a, b):
     return None if not b else round((a - b) / b * 100, 1)
 
 
+def _pct_vs_expected(actual, expected):
+    """예상 대비 %. 예상이 실제의 5% 미만이면(예상≈0, 계량 시작·고장 의심) % 대신 None."""
+    if expected is None or actual is None or pd.isna(expected) or pd.isna(actual):
+        return None
+    if expected <= 0 or expected < 0.05 * abs(actual):
+        return None
+    return _pct(actual, expected)
+
+
 def _krw(kwh: float) -> int:
     return int(round(kwh * config.PRICE_KRW_PER_KWH, -3))
 
@@ -143,12 +179,13 @@ def _anomaly_ranges(days: pd.DataFrame, z: float = 3.0) -> list[dict]:
 
 # ---------------- 1. 순위 ----------------
 def ranking(meter=None, start=None, end=None, period_name=None, metric="total", n=5, order="desc",
-            use=None, cluster=None) -> ToolResult:
+            use=None, cluster=None, site=None) -> ToolResult:
     meter = _meter(meter)
+    site = site_of(site)
     s, e = period(period_name, start, end)
     n = max(1, min(int(n or 5), 30))
     order = "ASC" if str(order).lower() == "asc" else "DESC"
-    where = ""
+    where = f" AND b.site_id = '{site}'"
     if use:
         where += f" AND b.use = '{str(use).replace(chr(39), '')}'"
     if cluster:
@@ -175,29 +212,30 @@ ORDER BY value {order} LIMIT {n}"""
     widgets.append({"type": "bar", "title": title, "size": "md", "x": "building", "y": "value", "unit": unit, "data": rows})
     widgets.append({"type": "table", "title": "상세", "size": "sm", "x": "building", "y": ["building", "value", "use", "cluster"],
                     "data": rows})
-    facts = {"period": _fmt_period(s, e), "meter": METER_KO[meter], "metric": label, "unit": unit,
+    facts = {"site": site, "period": _fmt_period(s, e), "meter": METER_KO[meter], "metric": label, "unit": unit,
              "order": order, "rows": rows}
     return ToolResult(facts, widgets, [sql])
 
 
 # ---------------- 2. 추이 ----------------
-def trend(building_ids=None, meter=None, start=None, end=None, period_name=None, grain="day") -> ToolResult:
+def trend(building_ids=None, meter=None, start=None, end=None, period_name=None, grain="day", site=None) -> ToolResult:
     meter = _meter(meter)
+    site = site_of(site)
     ids = [i for i in (building_ids or []) if i in set(buildings().building_id)][:5]
     s, e = period(period_name, start, end)
     if (e - s).days < 6 and grain == "day" and period_name in (None, "yesterday", "today"):
         grain = "hour"
     if not ids:  # 캠퍼스 전체
         sql = f"""SELECT date, ROUND(SUM(kwh), 0) AS actual, ROUND(SUM(expected_kwh), 0) AS expected
-FROM energy_daily WHERE meter = '{meter}' AND date BETWEEN DATE '{s}' AND DATE '{e}' GROUP BY date ORDER BY date"""
+FROM energy_daily WHERE meter = '{meter}' AND date BETWEEN DATE '{s}' AND DATE '{e}' {_in_site(site)} GROUP BY date ORDER BY date"""
         df = db.q(sql)
         data = [{"date": r.date.date().isoformat(), "실제": _r(r.actual, 0), "예상": _r(r.expected, 0)} for _, r in df.iterrows()]
         total, exp = df.actual.sum(), df.expected.sum()
-        w = [{"type": "kpi", "title": "캠퍼스 합계", "size": "sm", "data": [
+        w = [{"type": "kpi", "title": f"{site} 캠퍼스 합계", "size": "sm", "data": [
                 {"label": "실제 사용량", "value": _r(total, 0), "unit": "kWh", "delta_pct": _pct(total, exp), "sub": "예상 대비"}]},
-             {"type": "line", "title": f"캠퍼스 {METER_KO[meter]} 일별 추이 (실제 vs 예상)", "size": "lg", "x": "date",
+             {"type": "line", "title": f"{site} 캠퍼스 {METER_KO[meter]} 일별 추이 (실제 vs 예상)", "size": "lg", "x": "date",
               "y": ["실제", "예상"], "unit": "kWh", "data": data}]
-        return ToolResult({"scope": "캠퍼스 전체", "period": _fmt_period(s, e), "meter": METER_KO[meter],
+        return ToolResult({"scope": f"{site} 캠퍼스 전체", "period": _fmt_period(s, e), "meter": METER_KO[meter],
                            "total_kwh": _r(total, 0), "expected_kwh": _r(exp, 0), "vs_expected_pct": _pct(total, exp),
                            "days": len(df)}, w, [sql])
     if grain == "hour":
@@ -253,8 +291,10 @@ def _sum_kwh(bid, meter, s, e) -> float:
 
 
 # ---------------- 3. 기간 비교 ----------------
-def compare_period(building_ids=None, meter=None, start=None, end=None, period_name=None, vs="last_year") -> ToolResult:
+def compare_period(building_ids=None, meter=None, start=None, end=None, period_name=None, vs="last_year",
+                   site=None) -> ToolResult:
     meter = _meter(meter)
+    site = site_of(site)
     s, e = period(period_name, start, end)
     if vs == "previous":
         span = (e - s).days + 1
@@ -262,8 +302,8 @@ def compare_period(building_ids=None, meter=None, start=None, end=None, period_n
     else:
         s2, e2, vs_label = s.replace(year=s.year - 1), e.replace(year=e.year - 1), "작년 같은 기간"
     ids = [i for i in (building_ids or []) if i in set(buildings().building_id)][:5]
-    filt = f"AND building_id IN ({_ids_sql(ids)})" if ids else ""
-    scope = ", ".join(name_of(i) for i in ids) if ids else "캠퍼스 전체"
+    filt = f"AND building_id IN ({_ids_sql(ids)})" if ids else _in_site(site)
+    scope = ", ".join(name_of(i) for i in ids) if ids else f"{site} 캠퍼스 전체"
     sql = f"""SELECT CASE WHEN date BETWEEN DATE '{s}' AND DATE '{e}' THEN 'now' ELSE 'before' END AS p,
   ROUND(SUM(kwh), 0) AS kwh, ROUND(AVG(avg_temp), 1) AS temp
 FROM energy_daily WHERE meter = '{meter}' {filt}
@@ -284,22 +324,30 @@ FROM energy_daily WHERE meter = '{meter}' {filt}
 
 
 # ---------------- 4. 이상 탐지 ----------------
-def anomalies(start=None, end=None, period_name=None, meter=None, building_ids=None, top=5, z=3.0) -> ToolResult:
+def anomalies(start=None, end=None, period_name=None, meter=None, building_ids=None, top=5, z=3.0, site=None,
+              reliable_only=False) -> ToolResult:
     s, e = period(period_name, start, end)
+    site = site_of(site)
     mfilt = f"AND d.meter = '{meter}'" if meter in METERS else ""
-    bfilt = f"AND d.building_id IN ({_ids_sql(building_ids)})" if building_ids else ""
+    bfilt = f"AND d.building_id IN ({_ids_sql(building_ids)})" if building_ids else f"AND b.site_id = '{site}'"
     top = max(1, min(int(top or 5), 20))
+    limit = top * 3 if reliable_only else top
     sql = f"""SELECT b.name, d.building_id, d.meter, COUNT(*) FILTER (WHERE d.residual_z > {z}) AS anomaly_days,
   ROUND(MAX(d.residual_z), 1) AS max_z, ROUND(SUM(GREATEST(d.residual, 0)) FILTER (WHERE d.residual_z > {z}), 0) AS excess_kwh,
   ROUND(SUM(d.expected_kwh) FILTER (WHERE d.residual_z > {z}), 0) AS expected_kwh
 FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
 WHERE d.date BETWEEN DATE '{s}' AND DATE '{e}' {mfilt} {bfilt}
 GROUP BY b.name, d.building_id, d.meter HAVING COUNT(*) FILTER (WHERE d.residual_z > {z}) > 0
-ORDER BY excess_kwh DESC LIMIT {top}"""
+ORDER BY excess_kwh DESC LIMIT {limit}"""
     df = db.q(sql)
     rows = [{"building": r["name"], "building_id": r.building_id, "meter": METER_KO[r.meter], "anomaly_days": int(r.anomaly_days),
              "max_z": _r(r.max_z), "excess_kwh": _r(r.excess_kwh, 0),
-             "excess_pct": _pct((r.excess_kwh or 0) + (r.expected_kwh or 0), r.expected_kwh)} for _, r in df.iterrows()]
+             "excess_pct": _pct_vs_expected((r.excess_kwh or 0) + (r.expected_kwh or 0), r.expected_kwh),
+             "note": None if _pct_vs_expected((r.excess_kwh or 0) + (r.expected_kwh or 0), r.expected_kwh) is not None
+             else "예상값이 거의 0 — 계량 시작·고장 의심"} for _, r in df.iterrows()]
+    if reliable_only:  # 예상≈0(계량 시작·고장 의심) 행은 브리핑 후보에서 뺀다
+        rows = [r for r in rows if r["excess_pct"] is not None]
+    rows = rows[:top]
     w = []
     if rows:
         w.append({"type": "kpi", "title": "이상 요약", "size": "sm", "data": [
@@ -310,7 +358,7 @@ ORDER BY excess_kwh DESC LIMIT {top}"""
                   "data": [{"label": f"{r['building']}·{r['meter']}", "excess_kwh": r["excess_kwh"]} for r in rows]})
         w.append({"type": "table", "title": "이상 목록", "size": "lg", "x": "building",
                   "y": ["building", "meter", "anomaly_days", "max_z", "excess_kwh", "excess_pct"], "data": rows})
-    facts = {"period": _fmt_period(s, e), "threshold_z": z, "count": len(rows), "rows": rows,
+    facts = {"site": site, "period": _fmt_period(s, e), "threshold_z": z, "count": len(rows), "rows": rows,
              "method": "기온(난방도·냉방도)·주말·휴일·방학으로 보정한 예상 사용량 대비 잔차 z>3"}
     return ToolResult(facts, w, [sql])
 
@@ -361,11 +409,14 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
         total_diff = h["diff"].clip(lower=0).sum() or 1
         night_share = h.loc[list(range(0, 6)) + list(range(22, 24)), "diff"].clip(lower=0).sum() / total_diff
         hot = h[h["diff"] > 0.15 * h.base.mean()].index.tolist()
-        hot_range = f"{min(hot)}~{max(hot) + 1}시" if hot else None
+        hot_range = ("하루 종일" if len(hot) >= 18 else f"{min(hot)}~{max(hot) + 1}시") if hot else None
         if night_chg is not None and night_chg > 10 and night_share > 0.35:
             causes.append({"type": "기본 부하 상승", "evidence": f"새벽(0~5시) 평균이 직전 4주보다 {night_chg}% 높음 — 야간에도 설비가 켜져 있을 가능성"})
         if day_chg is not None and day_chg > 10 and hot:
-            causes.append({"type": "특정 시간대 집중", "evidence": f"{hot_range} 사용이 직전 4주 평일보다 크게 증가 (주간 평균 +{day_chg}%)"})
+            if hot_range == "하루 종일":
+                causes.append({"type": "하루 종일 증가", "evidence": f"특정 시간대가 아니라 하루 종일 직전 4주 평일보다 많음 (새벽 {"—" if night_chg is None else f"{night_chg:+}%"}, 주간 {day_chg:+}%) — 상시 가동 설비·운영 일정 변화 점검"})
+            else:
+                causes.append({"type": "특정 시간대 집중", "evidence": f"{hot_range} 사용이 직전 4주 평일보다 크게 증가 (주간 평균 +{day_chg}%)"})
         hourly = [{"hour": f"{int(i)}시", "이번 기간": _r(r.now), "직전 4주": _r(r.base)} for i, r in h.iterrows()]
     else:
         night_chg = day_chg = None
@@ -373,7 +424,7 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
     temp_now, temp_base = cur.avg_temp.mean(), base.avg_temp.mean()
     base_actual = base.kwh.mean() * len(cur) if len(base) else None
     exp_change = _pct(expected, base.expected_kwh.mean() * len(cur)) if len(base) else None
-    excess_pct = _pct(actual, expected)
+    excess_pct = _pct_vs_expected(actual, expected)
     dtemp = (temp_now - temp_base) if len(base) else 0
     if meter == "chilledwater" and excess_pct and excess_pct > 10 and dtemp < -2:
         causes.insert(0, {"type": "기온과 반대로 냉방 증가", "evidence": f"평균 기온이 {_r(temp_base)}℃→{_r(temp_now)}℃로 내려갔는데 냉수(냉방) 사용은 예상보다 {excess_pct}% 많음 — 냉동기 운전 스케줄·밸브 점검 필요"})
@@ -419,9 +470,11 @@ def similar(building_ids=None, meter=None, start=None, end=None, period_name=Non
     s, e = period(period_name, start, end)
     b = buildings()
     me = b[b.building_id == bid].iloc[0]
+    same_site = int(((b.cluster == me.cluster) & (b.site == me.site)).sum()) >= 5
+    sfilt = f"AND b.site_id = '{me.site}'" if same_site else ""
     sql = f"""SELECT b.name, b.building_id, b.use, b.sqm, ROUND(SUM(d.kwh) / MAX(b.sqm), 3) AS kwh_per_sqm
 FROM energy_daily d JOIN buildings b ON b.building_id = d.building_id
-WHERE b.cluster = '{me.cluster}' AND d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}'
+WHERE b.cluster = '{me.cluster}' {sfilt} AND d.meter = '{meter}' AND d.date BETWEEN DATE '{s}' AND DATE '{e}'
 GROUP BY b.name, b.building_id, b.use, b.sqm HAVING SUM(d.kwh) > 0 ORDER BY kwh_per_sqm DESC"""
     df = db.q(sql)
     if bid not in set(df.building_id):
@@ -436,7 +489,8 @@ GROUP BY b.name, b.building_id, b.use, b.sqm HAVING SUM(d.kwh) > 0 ORDER BY kwh_
             {"label": "묶음 내 순위", "value": int(mine["rank"]), "unit": f"/ {len(df)}위", "sub": "1위 = 가장 많이 씀"}]},
          {"type": "bar", "title": f"같은 묶음({me.cluster}) 건물 면적당 {METER_KO[meter]} ({_fmt_period(s, e)})", "size": "md",
           "x": "building", "y": "kwh_per_sqm", "unit": "kWh/m²", "data": rows}]
-    facts = {"building": me["name"], "cluster": me.cluster, "cluster_size": len(df), "meter": METER_KO[meter],
+    facts = {"building": me["name"], "site": me.site, "peer_scope": f"{me.site} 캠퍼스" if same_site else "전체 15개 캠퍼스",
+             "cluster": me.cluster, "cluster_size": len(df), "meter": METER_KO[meter],
              "period": _fmt_period(s, e), "kwh_per_sqm": _r(mine.kwh_per_sqm, 3), "cluster_median": _r(median, 3),
              "vs_median_pct": _pct(mine.kwh_per_sqm, median), "rank": int(mine["rank"]), "percentile_high": pct_rank,
              "cluster_desc": CLUSTER_DESC.get(me.cluster, ""),
@@ -449,13 +503,15 @@ CLUSTER_DESC = {
     "주간 강의형": "평일 낮에 집중되고 밤·주말엔 크게 줄어드는 건물",
     "냉방 민감형": "더운 날 사용량이 크게 느는 건물",
     "주말 사용형": "주말에도 평일의 80% 이상 쓰는 건물",
+    "평일 중심형": "평일에 주로 쓰고 밤·주말에는 평일의 절반 안팎으로 줄어드는 건물",
 }
 
 
-def clusters() -> ToolResult:
-    sql = """SELECT cluster, COUNT(*) AS n, ROUND(AVG(night_ratio), 2) AS night_ratio, ROUND(AVG(weekend_ratio), 2) AS weekend_ratio,
+def clusters(site=None) -> ToolResult:
+    sf = f"WHERE site_id = '{site_of(site)}'" if site else ""
+    sql = f"""SELECT cluster, COUNT(*) AS n, ROUND(AVG(night_ratio), 2) AS night_ratio, ROUND(AVG(weekend_ratio), 2) AS weekend_ratio,
   ROUND(AVG(kwh_per_sqm_2017), 1) AS kwh_per_sqm_2017
-FROM buildings GROUP BY cluster ORDER BY n DESC"""
+FROM buildings {sf} GROUP BY cluster ORDER BY n DESC"""
     df = db.q(sql)
     hcols = ", ".join(f"s.h{h:02d}" for h in range(24))
     shape_sql = f"SELECT b.cluster, {hcols} FROM load_shape s JOIN buildings b ON b.building_id = s.building_id"
@@ -473,12 +529,13 @@ FROM buildings GROUP BY cluster ORDER BY n DESC"""
 NIGHT_HOURS = 8  # 22~6시
 
 
-def saving(building_ids=None) -> ToolResult:
+def saving(building_ids=None, site=None) -> ToolResult:
     ids = [i for i in (building_ids or []) if i in set(buildings().building_id)]
     b = buildings()
+    site = site_of(site)
     if not ids:  # 캠퍼스 전체 상위 기회
         cand = []
-        for _, r in b.iterrows():
+        for _, r in b[b.site == site].iterrows():
             res = _saving_one(r)
             if res["saving_kwh_month"] > 0:
                 cand.append(res)
@@ -490,13 +547,13 @@ def saving(building_ids=None) -> ToolResult:
                 {"label": "대상 건물", "value": len(cand), "unit": "개"}]},
              {"type": "bar", "title": "건물별 월 절감 가능량 (같은 묶음 중앙값까지 낮출 때)", "size": "md", "x": "building",
               "y": "saving_kwh_month", "unit": "kWh", "data": top}]
-        return ToolResult({"scope": "캠퍼스 전체", "total_saving_kwh_month": round(total), "total_saving_krw_month": _krw(total),
+        return ToolResult({"scope": f"{site} 캠퍼스 전체", "total_saving_kwh_month": round(total), "total_saving_krw_month": _krw(total),
                            "top": top, "assumption": f"야간({NIGHT_HOURS}시간) 기본 부하를 같은 묶음 면적당 중앙값까지 낮춘다고 가정, 단가 {config.PRICE_KRW_PER_KWH:.0f}원/kWh(가정)"},
                           w, ["(buildings.base_load_kw, sqm, cluster 기반 계산)"])
     r = b[b.building_id == ids[0]].iloc[0]
     res = _saving_one(r)
     if res["saving_kwh_month"] == 0:  # 이 건물은 이미 묶음 수준 이하 → 캠퍼스 상위 기회를 함께 보여 준다
-        camp = saving(None)
+        camp = saving(None, site=r.site)
         res["note"] = f"{r['name']}의 야간 기본 부하는 같은 묶음 기준 이하라 절감 여지가 작음. 대신 캠퍼스 상위 절감 후보를 함께 제시"
         camp.facts = {"this_building": res, **camp.facts}
         return camp
@@ -511,7 +568,9 @@ def saving(building_ids=None) -> ToolResult:
 
 def _saving_one(r) -> dict:
     b = buildings()
-    peers = b[b.cluster == r.cluster]
+    peers = b[(b.cluster == r.cluster) & (b.site == r.site)]
+    if len(peers) < 5:
+        peers = b[b.cluster == r.cluster]
     target_per_sqm = (peers.base_load_kw / peers.sqm).median()
     target = target_per_sqm * r.sqm
     gap = max(float(r.base_load_kw) - float(target), 0)
@@ -521,8 +580,9 @@ def _saving_one(r) -> dict:
 
 
 # ---------------- 8. 캠퍼스 맵 ----------------
-def campus(start=None, end=None, period_name=None, meter=None) -> ToolResult:
+def campus(start=None, end=None, period_name=None, meter=None, site=None) -> ToolResult:
     s, e = period(period_name, start, end)
+    site = site_of(site)
     mfilt = f"AND d.meter = '{meter}'" if meter in METERS else ""
     label = METER_KO[meter] if meter in METERS else "전체 미터"
     sql = f"""WITH m AS (
@@ -532,6 +592,7 @@ def campus(start=None, end=None, period_name=None, meter=None) -> ToolResult:
 SELECT b.building_id, b.name, b.x_pct, b.y_pct, b.cluster, ROUND(MAX(m.max_z), 1) AS max_z,
   ROUND(MAX_BY(m.excess_pct, m.max_z), 1) AS excess_pct, MAX_BY(m.meter, m.max_z) AS worst_meter
 FROM buildings b LEFT JOIN m ON m.building_id = b.building_id
+WHERE b.site_id = '{site}'
 GROUP BY b.building_id, b.name, b.x_pct, b.y_pct, b.cluster"""
     df = db.q(sql)
     data = []
@@ -543,47 +604,57 @@ GROUP BY b.building_id, b.name, b.x_pct, b.y_pct, b.cluster"""
                      "value": _r(r.excess_pct), "level": lvl, "cluster": r.cluster,
                      "meter": METER_KO.get(r.worst_meter, "") if isinstance(r.worst_meter, str) else ""})
     cnt = {k: sum(1 for d in data if d["level"] == k) for k in ("alert", "warn", "normal")}
-    w = [{"type": "campus_map", "title": f"캠퍼스 {label} 상태 ({_fmt_period(s, e)}) · 핀 위치는 가상 배치", "size": "lg",
+    w = [{"type": "campus_map", "title": f"{site} 캠퍼스 {label} 상태 ({_fmt_period(s, e)}) · 핀 위치는 가상 배치", "size": "lg",
           "data": data, "note": "빨강 = 이상(z>3, 예상 대비 +15% 이상), 주황 = 주의(z>2, +5% 이상). 건물마다 가장 이상한 미터 기준"}]
     alerts = sorted([d for d in data if d["level"] == "alert"], key=lambda d: -(d["value"] or 0))
-    return ToolResult({"period": _fmt_period(s, e), "meter": label, "counts": cnt,
+    return ToolResult({"site": site, "period": _fmt_period(s, e), "meter": label, "counts": cnt,
                        "alerts": [{"name": d["name"], "meter": d["meter"], "excess_pct": d["value"]} for d in alerts[:8]]}, w, [sql])
 
 
 # ---------------- 9. 데이터 개요 ----------------
-def overview() -> ToolResult:
+def overview(site=None) -> ToolResult:
     meta = config.META
     dq = meta["data_quality"]
     b = buildings()
     sql = "SELECT meter, COUNT(DISTINCT building_id) AS buildings, COUNT(*) AS rows FROM energy_hourly GROUP BY meter"
     m = db.q(sql)
+    per_site = b.groupby("site").agg(buildings=("building_id", "size"), sqm=("sqm", "sum")).reset_index()
     w = [{"type": "kpi", "title": "통합 데이터", "size": "lg", "data": [
-            {"label": "건물", "value": len(b), "unit": "개", "sub": f"BDG2 {meta['site']} site 교육 건물"},
+            {"label": "건물", "value": len(b), "unit": "개", "sub": f"BDG2 교육 건물 · {b.site.nunique()}개 캠퍼스"},
             {"label": "기간", "value": 2, "unit": "년", "sub": f"{meta['period'][0]} ~ {meta['period'][1]} 시간 단위"},
-            {"label": "측정 행", "value": dq["rows"], "unit": "행", "sub": "전기·증기·냉수 + 기상"},
-            {"label": "결측 보간", "value": dq["missing_filled"], "unit": "건", "sub": f"원결측 {dq['missing_raw']}건 중 3시간 이하"},
+            {"label": "측정 행", "value": dq["rows"], "unit": "행", "sub": f"미터 {m.meter.nunique()}종 + 기상"},
+            {"label": "결측 보간", "value": dq["missing_filled"], "unit": "건", "sub": f"원결측 {dq['missing_raw']:,}건 중 3시간 이하 구간만"},
             {"label": "이상값 표시", "value": dq["outliers_spike"] + dq["outliers_zero_run"], "unit": "건",
-             "sub": f"급등 {dq['outliers_spike']} · 계량 0 연속 {dq['outliers_zero_run']}"}]},
+             "sub": f"급등 {dq['outliers_spike']:,} · 계량 0 연속 {dq['outliers_zero_run']:,}"}]},
          {"type": "table", "title": "미터별 범위", "size": "md", "x": "meter", "y": ["meter", "buildings", "rows"],
-          "data": [{"meter": METER_KO[r.meter], "buildings": int(r.buildings), "rows": int(r.rows)} for _, r in m.iterrows()]},
-         {"type": "bar", "title": "용도별 건물 수", "size": "md", "x": "use", "y": "n", "unit": "개",
-          "data": [{"use": u, "n": int(n)} for u, n in b.use.value_counts().items()]}]
-    return ToolResult({"site": meta["site"], "buildings": len(b), "period": meta["period"], "today": config.TODAY,
+          "data": [{"meter": METER_KO.get(r.meter, r.meter), "buildings": int(r.buildings), "rows": int(r.rows)} for _, r in m.iterrows()]},
+         {"type": "bar", "title": "캠퍼스(site)별 건물 수", "size": "md", "x": "site", "y": "buildings", "unit": "개",
+          "data": [{"site": r.site, "buildings": int(r.buildings)} for _, r in per_site.sort_values("buildings", ascending=False).iterrows()]}]
+    return ToolResult({"buildings": len(b), "sites": int(b.site.nunique()), "default_site": default_site(),
+                       "period": meta["period"], "today": config.TODAY,
+                       "data_quality_note": "missing_filled = 보간으로 채운 건수(남은 결측이 아님)",
                        "data_quality": dq, "unit_note": meta.get("unit_note")}, w, [sql])
 
 
 # ---------------- 10. 브리핑 ----------------
-def briefing() -> ToolResult:
-    a = anomalies(period_name="last_week", top=3)
-    c = campus(period_name="last_week")
-    rows = a.facts["rows"]
-    details = []
-    for r in rows:
-        ex = explain([r["building_id"]], meter={v: k for k, v in METER_KO.items()}[r["meter"]], period_name="last_week")
-        details.append({"building": r["building"], "meter": r["meter"], "excess_pct": ex.facts.get("excess_pct"),
-                        "cause": [c_["type"] for c_ in ex.facts.get("cause_candidates", [])]})
+def briefing(site=None) -> ToolResult:
+    site = site_of(site)
+    from concurrent.futures import ThreadPoolExecutor
+
+    # Athena는 쿼리마다 1~2초 고정 대기 → 서로 독립인 조회는 동시에 실행한다
+    with ThreadPoolExecutor(max_workers=4) as ex_:
+        fa = ex_.submit(anomalies, period_name="last_week", top=3, site=site, reliable_only=True)
+        fc = ex_.submit(campus, period_name="last_week", site=site)
+        a = fa.result()
+        rows = a.facts["rows"]
+        kmeter = {v: k for k, v in METER_KO.items()}
+        fx = [ex_.submit(explain, [r["building_id"]], meter=kmeter[r["meter"]], period_name="last_week") for r in rows]
+        c = fc.result()
+        exs = [f.result() for f in fx]
+    details = [{"building": r["building"], "meter": r["meter"], "excess_pct": ex.facts.get("excess_pct"),
+                "cause": [c_["type"] for c_ in ex.facts.get("cause_candidates", [])]} for r, ex in zip(rows, exs)]
     w = [dict(x) for x in a.widgets[:1]] + c.widgets + [dict(x) for x in a.widgets[1:2]]
-    return ToolResult({"period": a.facts["period"], "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
+    return ToolResult({"site": site, "period": a.facts["period"], "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
 
 
 TOOLS = {
