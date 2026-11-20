@@ -7,6 +7,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import * as THREE from 'three';
 import Campus, { campusFrame, campusToWorld, type CampusBuilding, type CampusFile, type CampusStatus } from '@/itgwan/Campus';
 import { useScene } from '@/itgwan/sceneTheme';
+import Exterior from '@/itgwan/Exterior';
+import { loadFloors, loadRoomUsage, mockUsage, type Floor, type Usage } from '@/itgwan/data';
+import { maxRoomKw } from '@/itgwan/analysis';
+import { skyAt } from '@/itgwan/sky';
 import { HEAT_GRADIENT, PCT_RANGE, pctColor } from '@/lib/campus-status';
 
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
@@ -47,6 +51,16 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
   const visible = useRef(1);
   const ctl = useRef<CameraControls | null>(null);
 
+  // IT관(102) 자리에는 실제 IT관 3D 모델(창마다 그 시각 사용량 색). 데이터 = /twin 대표 주(배포 설정)의 월요일 14시
+  const [itg, setItg] = useState<{ floors: Floor[]; usage: Usage; norm: number } | null>(null);
+  useEffect(() => {
+    (async () => {
+      const f = await loadFloors();
+      const u = await loadRoomUsage(f.floors).catch(() => mockUsage(f.floors));
+      setItg({ floors: f.floors, usage: u, norm: maxRoomKw(u) });
+    })().catch(() => setItg(null));
+  }, []);
+  const itgFade = useRef(1);
   useEffect(() => {
     fetch(`${BASE_PATH}/itgwan/campus.json`).then((r) => { if (!r.ok) throw new Error('campus'); return r.json(); })
       .then(setCampus).catch(() => setFailed(true));
@@ -79,7 +93,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
     const cx = b.poly.reduce((a, p) => a + p[0], 0) / b.poly.length;
     const cy = b.poly.reduce((a, p) => a + p[1], 0) / b.poly.length;
     const t = campusToWorld(cx, cy, 0);
-    const near = b.code === '102' ? 1.3 : 1.6;
+    const near = b.code === '102' ? 1.7 : 1.6; // IT관은 모델 전체(타워 포함)가 보이게
     void c.setLookAt(t.x + 10 * near, 16 * near, t.z + 14 * near, t.x, 0, t.z, true);
   };
   const pick = (b: CampusBuilding) => {
@@ -113,7 +127,17 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick }: {
       {campus ? (
         <Canvas className="campus-canvas" camera={{ fov: 40, near: 0.5, far: 4000, position: [0, 200, 80] }} dpr={[1, 2]}>
           <color attach="background" args={[pal.stage]} />
-          <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf colorOf={colorOf} />
+          <ambientLight intensity={pal.ambient} />
+          <directionalLight position={[6, 14, 8]} intensity={pal.dir} />
+          <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf={!itg} colorOf={colorOf} />
+          {itg && (
+            // IT관 모델 클릭 = IT관(102) 건물 클릭(확대 + 오른쪽 분석). 창(호실) 선택은 하지 않는다
+            <group onClick={(e) => { e.stopPropagation(); const me = campus.buildings.find((b) => b.code === '102'); if (me) pick(me); }}
+              onPointerOver={(e) => { e.stopPropagation(); document.body.style.cursor = 'pointer'; }} onPointerOut={() => { document.body.style.cursor = ''; }}>
+              <Exterior floors={itg.floors} usage={itg.usage} hour={14} norm={itg.norm} alertRooms={new Set()} sky={skyAt(14)}
+                fade={itgFade} onPickRoom={() => {}} canPick={() => false} mode={pal.mode} />
+            </group>
+          )}
           <Rig campus={campus} api={ctl} />
         </Canvas>
       ) : (

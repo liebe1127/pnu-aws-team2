@@ -171,7 +171,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     const head = document.createElement('b');
     head.textContent = `${b.code ? b.code + ' ' : ''}${b.name || '이름 없는 건물'}`;
     const sub = document.createElement('span');
-    sub.textContent = (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 원인 분석' : '사용량 데이터 없음');
+    sub.textContent = (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 확대 + 원인 분석' : '사용량 데이터 없음');
     el.append(head, sub);
     const r = badge.getBoundingClientRect(), o = root.getBoundingClientRect();
     el.style.display = 'block';
@@ -226,8 +226,9 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     head.textContent = `${b.code ? b.code + ' ' : ''}${b.name || '이름 없는 건물'}`;
     el.appendChild(head);
     const sub = document.createElement('span');
-    sub.textContent = b.code === '102' && !withSelf ? '클릭하면 IT관으로 줌인'
-      : (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 대시보드에서 원인 조사' : '사용량 데이터 없음');
+    // colorOf가 있으면 첫 화면 지도 창(클릭 = 확대 + 오른쪽 분석)
+    sub.textContent = b.code === '102' && !colorOf ? '클릭하면 IT관으로 줌인'
+      : (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? (colorOf ? '클릭하면 확대 + 원인 분석' : '클릭하면 대시보드에서 원인 조사') : '사용량 데이터 없음');
     el.appendChild(sub);
     el.style.display = 'block';
     el.style.transform = `translate(${e.nativeEvent.offsetX + 14}px, ${e.nativeEvent.offsetY + 14}px)`;
@@ -255,7 +256,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
       ))}
       {groups.map((g, i) => <lineSegments key={`e${i}`} geometry={g.edges} material={mats.e[i]} raycast={() => null} />)}
       {/* IT관(102) 강조 펄스 */}
-      <mesh ref={ring} visible={!withSelf} rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} material={mats.ring}>
+      <mesh ref={ring} visible={!withSelf && !colorOf} rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} material={mats.ring}>
         <ringGeometry args={[6.2, 6.6, 64]} />
       </mesh>
     </group>
