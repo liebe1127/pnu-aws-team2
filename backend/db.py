@@ -26,7 +26,7 @@ TABLES = {
 }
 
 SCHEMA_DOC = """\
-테이블 (SQL 방언: {dialect}. 날짜 리터럴은 DATE '2017-12-01', 요일은 EXTRACT(DOW FROM x), JOIN은 ON 사용)
+테이블 (SQL 방언: {dialect}. 날짜 리터럴은 DATE '{date_example}', 요일은 EXTRACT(DOW FROM x), JOIN은 ON 사용)
 - energy_daily: 건물×미터×일. building_id, meter({meters}), date(TIMESTAMP, 자정),
   kwh(일 사용량, 이상값 제외), expected_kwh(보정 예상: {adj}), residual(kwh-expected_kwh), residual_z(표준화 잔차, 3 이상이면 이상),
   avg_temp(℃), hdd, cdd(난방도·냉방도, 기준 18℃){weather_note}, is_weekend, is_holiday, is_break(방학)
@@ -57,7 +57,7 @@ def schema_doc() -> str:
             _uses = ""
     meters = "|".join(f"'{m}'" for m in config.META.get("meters", ["electricity"]))
     note = "" if config.HAS_WEATHER else " — 이 데이터셋엔 기온 데이터가 없다(값이 고정). 기온 열로 분석하지 말 것"
-    doc = SCHEMA_DOC.replace("{meters}", meters).replace("{weather_note}", note).replace("{adj}", config.ADJ).replace("{dialect}", "Amazon Athena(Trino)" if config.QUERY_ENGINE == "athena" else "DuckDB")
+    doc = SCHEMA_DOC.replace("{meters}", meters).replace("{weather_note}", note).replace("{adj}", config.ADJ).replace("{date_example}", f"{config.TODAY[:7]}-01").replace("{dialect}", "Amazon Athena(Trino)" if config.QUERY_ENGINE == "athena" else "DuckDB")
     return doc + (f"buildings.use 실제 값(단과대 구분. 이 값 그대로 use = '공대' 처럼 정확히 비교하고 LIKE를 쓰지 않는다): {_uses}\n" if _uses else "")
 
 
