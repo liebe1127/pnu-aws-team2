@@ -1,5 +1,5 @@
 """추천 조치(advise): 원인 분석(explain·room) 결과에서 규칙으로 만든 조치·효과. LLM 없이 돈다.
-규칙 단위 시험은 데이터와 관계없고, 질문 시험은 부산대 데이터(A1·A2)일 때만 돈다."""
+규칙 단위 시험은 데이터와 관계없고, 질문 시험은 부산대 데이터(A1·A3)일 때만 돈다."""
 import os
 
 os.environ.setdefault("LLM_PROVIDER", "rule")
@@ -72,11 +72,11 @@ def test_layout_keeps_action_table_over_limit():
 
 # ---------- 질문 (부산대 데이터) ----------
 @pnu
-def test_a2_explain_has_action_table():
-    r = agent.ask("제2공학관(재료관) 5월 왜 많이 썼어?")
+def test_a3_explain_has_action_table():
+    r = agent.ask("IT관 지난주 왜 많이 썼어?")
     t = _table(r)
     assert r["intent"] == "explain" and t and t["type"] == "table"
-    assert t["data"][0]["월 절감 kWh"] > 0 and "5/11~5/22" in t["data"][0]["조치"]
+    assert t["data"][0]["월 절감 kWh"] > 0 and "새벽" in t["data"][0]["조치"]
     lines = r["answer"].split("\n")
     assert "많았어요" in lines[0] and lines[-1].startswith("- 권장:")
     assert len([ln for ln in lines if ln.startswith("- ")]) <= agent.MAX_POINTS

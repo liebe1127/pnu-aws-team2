@@ -43,17 +43,12 @@ def main():
     q.append(("p04", "IT관 10월 사용량 9월 대비", "compare",
               {"values": [round(it["2026-09"], 1), round(it[LAST], 1)], "delta_pct": round((it[LAST] / it["2026-09"] - 1) * 100, 1)}, False))
     q.append(("p05", "IT관에서 지난달 전기 제일 많이 쓴 방 Top 5", "ranking", top(RM[RM.month == LAST], "kwh", name="room_id"), True))  # 방 이름은 겹쳐서 room_id
-    # 심은 이상: 방학인데 수업 0시간 + 연중 최대인 방 / 평소 대비 급증한 건물
-    a1, a2 = ANOM["A1"], ANOM["A2"]
+    # 심은 이상: 방학인데 수업 0시간 + 연중 최대인 방 / IT관 수업 없는 시간 냉난방 (A3)
+    a1, a3 = ANOM["A1"], ANOM["A3"]
     s = RM[RM.room_id == a1["room_id"]].set_index("month")
     q.append(("p06", "IT관 방학(8월)에 이상하게 전기 많이 쓴 방", "anomaly",
               {"room_id": a1["room_id"], "month": a1["month"], "kwh": round(s.kwh[a1["month"]], 1),
                "class_hours": float(s.class_hours[a1["month"]]), "is_room_max_month": s.kwh.idxmax() == a1["month"]}, True))
-    s = M[M.building_code == a2["building_code"]].set_index("month").kwh
-    q.append(("p07", f"{a2['month'][5:].lstrip('0')}월에 평소보다 급증한 건물", "anomaly",
-              {"building_code": a2["building_code"], "name": M.loc[M.building_code == a2["building_code"], "name"].iloc[0],
-               "month": a2["month"], "kwh": round(s[a2["month"]], 1),
-               "ratio_vs_other_months_median": round(s[a2["month"]] / s.drop(a2["month"]).median(), 2)}, True))
     # 일·시간 단위 (기준일 = meta_pnu.json today)
     today = pd.Timestamp(json.loads((P / "meta_pnu.json").read_text())["today"])
     mon = today - pd.Timedelta(days=today.day_of_week)
@@ -68,12 +63,19 @@ def main():
     night = {m: round(float(r[m][r[m].index.hour.isin(range(1, 5))].mean()), 2) for m in ["2026-07", a1["month"]]}
     q.append(("p10", f"IT관 {a1['room_id']}호 8월 새벽 사용량 7월과 비교", "compare",
               {"night_kw": night, "ratio": round(night[a1["month"]] / night["2026-07"], 2)}, True))
-    s2 = D[D.building_code == a2["building_code"]].set_index("date").kwh
-    sm = s2[a2["month"]]
-    hi = sm[sm > 2 * sm.median()]
-    q.append(("p11", f"{M.loc[M.building_code == a2['building_code'], 'name'].iloc[0]} 5월 언제 많이 썼어?", "anomaly",
-              {"from": str(hi.index.min().date()), "to": str(hi.index.max().date()), "days": len(hi)}, True))
     BH = pd.read_parquet(P / "pnu_hourly.parquet", filters=[("meter", "==", "electricity")])
+    # A3: 지난주 IT관 새벽(0~5시) 평균 vs 직전 4주, 새벽 사용이 9월 새벽 중앙값의 1.3배를 넘은 첫날
+    it_h = BH[BH.building_code == a3["building_code"]].set_index("ts").kwh
+    nt = it_h[it_h.index.hour < 6]
+    nd = nt.groupby(nt.index.normalize()).mean()
+    q.append(("p07", "IT관 지난주 새벽 전기 직전 4주와 비교", "compare",
+              {"night_kw": {"prev4w": round(float(nd[ws - pd.Timedelta(days=28):ws - pd.Timedelta(days=1)].mean()), 1),
+                            "last_week": round(float(nd[ws:we].mean()), 1)},
+               "rooms": len(a3["rooms"]), "floors": a3["floors"]}, True))
+    q[-1][3]["ratio"] = round(q[-1][3]["night_kw"]["last_week"] / q[-1][3]["night_kw"]["prev4w"], 2)
+    hi = nd[nd > 1.3 * nd["2026-09"].median()]
+    q.append(("p11", "IT관 10월 언제부터 밤에 전기 많이 썼어?", "anomaly",
+              {"from": str(hi.index.min().date()), "to": str(hi.index.max().date()), "start_planted": a3["start"]}, True))
     y = BH[(BH.building_code == "102") & (BH.ts.dt.normalize() == today - pd.Timedelta(days=1))].set_index("ts").kwh
     q.append(("p12", "어제 IT관 시간대별 전기 사용량", "trend",
               {"date": str((today - pd.Timedelta(days=1)).date()), "peak_hour": int(y.idxmax().hour),
