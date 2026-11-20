@@ -150,11 +150,17 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   const itgFadeTo = useRef(1);
   // 3D 자세히 보기(IT관): 다른 건물은 사라지고 층·방이 나타난다
   const [detail, setDetail] = useState(false);
-  const detailData = useDetailData(detail, itg?.floors ?? null);
+  const { data: detailData, goTo: detailGoTo, busy: detailBusy } = useDetailData(detail, itg?.floors ?? null);
+  const detailNorm = useMemo(() => (detailData ? maxRoomKw(detailData.usage) : itg?.norm ?? 1), [detailData, itg]);
   const [hour, setHour] = useState(14);
   const [exploded, setExploded] = useState(false);
   const [dFloor, setDFloor] = useState<number | null>(null);
   const [dRoom, setDRoom] = useState<string | null>(null);
+  // 자세히 보기 화면: 외관(창 색 = 방 사용량, 구 3D 첫 화면) ↔ 층별 내부. 층·방을 고르면 내부로
+  const [dView, setDView] = useState<'exterior' | 'interior'>('exterior');
+  const [rear, setRear] = useState(false); // 보기 설정: 외관 뒤(필로티)에서
+  useEffect(() => { if (dFloor !== null || dRoom) setDView('interior'); }, [dFloor, dRoom]);
+  useEffect(() => { if (detail) itgFadeTo.current = dView === 'exterior' ? 1 : 0; }, [detail, dView]);
   useEffect(() => { if (detailData) setHour(detailData.hour0); }, [detailData]);
   // 건물 높이 = 부산대 데이터의 지상 층수(public/itgwan/campus-floors.json). 지도 파일(OSM)에는 층수가 거의 없다
   const [floors, setFloors] = useState<Record<string, number> | null>(null);
@@ -223,7 +229,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   };
 
   const openDetail = () => {
-    setDetail(true); setDFloor(null); setDRoom(null); setExploded(false);
+    setDetail(true); setDFloor(null); setDRoom(null); setExploded(false); setDView('exterior'); setRear(false);
     visibleTo.current = 0; itgFadeTo.current = 0; // 카메라는 Interior가 건물 전체 구도로 옮긴다
     onDetail?.(true);
   };
@@ -296,13 +302,13 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
           <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf colorOf={colorOf} floorsOf={floorsOf} />
           {detail && itg && (
             <Suspense fallback={null}>
-              <Interior floors={itg.floors} usage={detailData?.usage ?? itg.usage} hour={detailData ? hour : 14} norm={detailData ? maxRoomKw(detailData.usage) : itg.norm}
+              <Interior floors={itg.floors} usage={detailData?.usage ?? itg.usage} hour={detailData ? hour : 14} norm={detailNorm}
                 exploded={exploded} shadows={false} bloom={false} selectedFloor={dFloor} selectedRoom={dRoom}
                 alertRooms={detailData?.anomaly ? new Set([detailData.anomaly.room_id]) : NO_SET}
                 activeAlerts={detailData && alertAt(detailData.anomaly, detailData.usage, hour) ? new Set([detailData.anomaly!.room_id]) : NO_SET}
                 labels={[...(detailData?.anomaly ? [{ room: detailData.anomaly.room_id, text: `${detailData.anomaly.room_id} ${detailData.anomaly.name}` }] : []),
                   ...(dRoom && dRoom !== detailData?.anomaly?.room_id ? [{ room: dRoom, text: dRoom }] : [])]}
-                focus={{ kind: 'building' }} mode="interior" pal={pal} fade={itgFade}
+                focus={{ kind: 'building' }} mode="interior" pal={pal} fade={itgFade} shell rear={rear && dView === 'exterior'}
                 onPickRoom={(id) => { setDRoom(id); const f = itg.floors.find((fl) => fl.rooms.some((r) => r.id === id)); if (f) setDFloor(f.level); }} />
             </Suspense>
           )}
@@ -333,7 +339,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
         <button className="cmp-detail-open" onClick={openDetail}>IT관 3D 자세히 보기<small>층·방별 사용량</small></button>
       )}
       {detail && itg && (
-        <DetailHud floors={itg.floors} data={detailData} hour={hour} setHour={setHour} exploded={exploded} setExploded={setExploded}
+        <DetailHud floors={itg.floors} data={detailData} goTo={detailGoTo} busy={detailBusy} norm={detailNorm} mode={pal.mode}
+          view={dView} setView={setDView} rear={rear} setRear={setRear} hour={hour} setHour={setHour} exploded={exploded} setExploded={setExploded}
           floor={dFloor} setFloor={setDFloor} room={dRoom} setRoom={setDRoom} onExit={() => exitDetail()} />
       )}
       {!bare && <div className="campus-legend" aria-label="색 기준: 예상 대비 사용량">

@@ -532,12 +532,8 @@ export default function V2Page() {
 
       <div className="v2-rightcol" ref={colRef}>
       <aside className={`v2-chat full${aiMin ? ' min' : ''}`} aria-label="AI 분석" ref={chatRef}>
-        {/* 탭(크롬 탭처럼): AI 분석 = 이 대화창, 분석 = 지금은 분석 대시보드(/dashboard/)로 이동. 나중에 이 창 안의 분석 화면으로 바꿀 자리 */}
         <header>
-          <nav className="v2-ctabs" role="tablist" aria-label="오른쪽 창">
-            <button role="tab" aria-selected="true" className="v2-ctab on">AI 분석</button>
-            <a role="tab" aria-selected="false" className="v2-ctab" href={withDatasetHref(`${BASE_PATH}/dashboard/`, dsId)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석</a>
-          </nav>
+          <b>AI 분석</b>
           <button className="v2-minbtn" onClick={() => toggleMin('ai')} aria-expanded={!aiMin} aria-label={aiMin ? '펼치기' : '최소화'} title={aiMin ? '펼치기' : '최소화'}>{aiMin ? '+' : '−'}</button>
         </header>
         {!aiMin && <>

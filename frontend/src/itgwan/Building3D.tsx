@@ -492,8 +492,9 @@ function GroundRing({ color }: { color: string }) {
   );
 }
 
-/** 캠퍼스 지도 안 IT관 내부(층·방·라벨)만. 조명·배경·카메라는 지도 장면 것을 쓴다(/v2 자세히 보기). fade = 외관 불투명도(0이면 내부가 보임) */
-export function Interior(props: SceneProps & { fade: React.MutableRefObject<number> }) {
+/** 캠퍼스 지도 안 IT관 내부(층·방·라벨)만. 조명·배경·카메라는 지도 장면 것을 쓴다(/v2 자세히 보기). fade = 외관 불투명도(0이면 내부가 보임)
+ *  shell = 외관(창 색 = 방 사용량)도 함께 올린다. 외관/내부 전환은 fade만 바꾼다(외관은 fade가 0이면 사라진다) */
+export function Interior(props: SceneProps & { fade: React.MutableRefObject<number>; shell?: boolean; rear?: boolean }) {
   const explode = useExplode(props.exploded);
   const pal = props.pal ?? { ...SCENE.dark, mode: 'dark' as Mode };
   // 바닥 판 = 층 외곽들을 감싸는 사각형 + 여백 1.5
@@ -518,16 +519,27 @@ export function Interior(props: SceneProps & { fade: React.MutableRefObject<numb
     } else if (props.selectedFloor !== null) {
       const y = floorY(props.selectedFloor, ex);
       void c.setLookAt(11, y + 10, -13, 0, y, 0, true); // 지도 화면은 넓어서 /itgwan 층 구도보다 조금 멀리
+    } else if (props.rear) {
+      void c.setLookAt(5.4 * 1.6, 0.7 + 2, 11.2 * 1.6, -0.6, 2.7, 0.6, true); // 뒤(필로티) — 구 3D 'rear' 구도를 지도 화면에 맞게 조금 멀리
     } else {
       const top = floorY(10, ex), mid = top * 0.45, far = props.exploded ? 1.45 : 1;
       void c.setLookAt(12.5 * far, mid + (6.2 + top * 0.2) * far, -13.5 * far, 0, mid, 0, true);
     }
-  }, [controls, props.selectedRoom, props.selectedFloor, props.exploded, props.floors]);
+  }, [controls, props.selectedRoom, props.selectedFloor, props.exploded, props.floors, props.rear]);
+  const sky = useMemo(() => skyAt(props.hour % 24), [props.hour]);
+  const pickWin = () => props.fade.current > 0.5; // 외관이 보일 때만 창을 눌러 방 고르기
   return (
     <>
       <group>
         {props.floors.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={props.fade} />)}
       </group>
+      {props.shell && (currentDataset() === DEFAULT_DATASET ? (
+        <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
+          sky={sky} fade={props.fade} onPickRoom={props.onPickRoom} canPick={pickWin} mode={pal.mode} />
+      ) : (
+        <GenericExterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
+          sky={sky} fade={props.fade} onPickRoom={props.onPickRoom} canPick={pickWin} mode={pal.mode} />
+      ))}
       {/* 바닥: 건물 둘레만 작은 사각 판 + 테두리. 캠퍼스 지면은 다른 건물과 함께 사라진다 */}
       <mesh rotation-x={-Math.PI / 2} position={[pad.x, -0.02, pad.z]} geometry={pad.geo}>
         <meshBasicMaterial color={pal.mode === 'dark' ? '#0c1116' : '#e8ecef'} />
