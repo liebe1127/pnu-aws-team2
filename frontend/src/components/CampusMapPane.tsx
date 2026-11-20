@@ -176,7 +176,8 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
     onDetail?.(false);
     if (back) void ctl.current?.setLookAt(17, 9, 13, 1.4, 3.2, -0.6, true);
   };
-  const dolly = (k: number) => { const c = ctl.current; if (c) void c.dolly(c.distance * k, true); };
+  // k < 1 = 확대, k > 1 = 축소. dolly(d)는 "앞으로 d만큼"이라 양수면 둘 다 확대가 됐다 → 목표 거리로 dollyTo
+  const dolly = (k: number) => { const c = ctl.current; if (c) void c.dollyTo(c.distance * k, true); };
   const rotate = (deg: number) => { void ctl.current?.rotate((deg * Math.PI) / 180, 0, true); };
   const reset = () => {
     const c = ctl.current as (CameraControls & { _home?: { pos: THREE.Vector3; tgt: THREE.Vector3 } }) | null;
