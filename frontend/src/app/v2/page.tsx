@@ -182,9 +182,20 @@ export default function V2Page() {
   const normal = rows.filter((r) => r.level === 'normal').length;
   const monthly = meta?.campus_monthly ?? [];
   const leadMonth = candidates[0]?.month;
-  // 화살표 = 남은 알림 건물을 차례로
-  const ci = live.findIndex((c) => c.name === picked);
-  const step = (k: number) => { if (live.length) { const a = live[(Math.max(0, ci) + k + live.length) % live.length]; goTo(a.name, a.code, a.meter); } };
+  // 지도 조작 막대의 ‹ › = 건물 번호 순서(101 → 102 → … → 410 → 410-1 → …)로 이동. 처음·끝에서는 반대쪽 끝으로 돈다
+  const byNo = useMemo(() => {
+    const key = (c: string) => c.split('-').map(Number);
+    return buildings.filter((b) => codeOf(b)).sort((a, b) => {
+      const [x, y] = [key(codeOf(a)), key(codeOf(b))];
+      return x[0] - y[0] || (x[1] ?? 0) - (y[1] ?? 0);
+    });
+  }, [buildings]);
+  const step = (k: number) => {
+    if (!byNo.length) return;
+    const ci = byNo.findIndex((b) => codeOf(b) === selCode);
+    const b = byNo[ci < 0 ? (k > 0 ? 0 : byNo.length - 1) : (ci + k + byNo.length) % byNo.length];
+    goTo(String(b.name), codeOf(b));
+  };
   const whyQ = (name: string) => meter !== 'electricity'
     ? `${name}${mMonth ? ` ${Number(mMonth)}월` : ''} ${meterLabel(meter)} 왜 많이 썼어?`
     : candidates.find((c) => c.name === name)?.q || `${name}${leadMonth ? ` ${Number(leadMonth.slice(5))}월` : ''} 왜 많이 썼어?`;
@@ -216,7 +227,7 @@ export default function V2Page() {
     <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent={accent}>
       <div className="v2-map">
         <CampusMapPane rows={(mRows.length ? mRows : rows) as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }}
-          bare onDetail={setDetail} focus={focusReq} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
+          bare onStep={step} onDetail={setDetail} focus={focusReq} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
       </div>
       <div className="v2-shade" aria-hidden="true" />
 
@@ -264,10 +275,6 @@ export default function V2Page() {
       <section className="v2-title" aria-live="polite">
         <h1>{picked ?? '부산대 장전캠퍼스'}<small>{selMeta ? `${selCode}동 · ${selMeta.use ?? ''}${selMeta.sqm ? ` · ${fmt(selMeta.sqm)} m²` : ''}` : `건물 ${total}개 · 전기`}</small></h1>
       </section>
-      <div className="v2-arrows">
-        <button onClick={() => step(-1)} aria-label="이전 건물">‹</button>
-        <button onClick={() => step(1)} aria-label="다음 건물">›</button>
-      </div>
 
       {/* 왼쪽: 건물 분석 · 캠퍼스 (LLM 없이 브리핑·meta 값으로) */}
       <aside className="v2-left">

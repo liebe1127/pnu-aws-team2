@@ -16,7 +16,7 @@
 .v2-shade { position: absolute; inset: 0; pointer-events: none; z-index: 1;
   background: linear-gradient(180deg, rgba(5, 6, 7, 0.7) 0, rgba(5, 6, 7, 0) 22%, rgba(5, 6, 7, 0) 70%, rgba(5, 6, 7, 0.55) 100%); }
 /* 지도 조작 버튼(전체 화면·확대·회전): 오른쪽 AI 분석 창 바로 아래(창 폭 가운데) */
-.v2 .campus-pane.bare .campus-tools { top: auto; bottom: var(--gap); right: calc(var(--gap) + (var(--chat) - 252px) / 2); z-index: 6; background: rgba(18, 20, 22, 0.78); border-color: rgba(255, 255, 255, 0.08); border-radius: 999px; }
+.v2 .campus-pane.bare .campus-tools { top: auto; bottom: var(--gap); right: calc(var(--gap) + (var(--chat) - var(--tools-w, 326px)) / 2); z-index: 6; background: rgba(18, 20, 22, 0.78); border-color: rgba(255, 255, 255, 0.08); border-radius: 999px; }
 .v2 .campus-pane.bare .campus-tools button { color: #f4f5f2; border-radius: 50%; }
 .v2 .campus-pane.bare .campus-tools button:hover { background: rgba(255, 255, 255, 0.08); }
 
@@ -48,8 +48,6 @@
 .v2-title { position: absolute; top: 56px; left: var(--gap); z-index: 4; pointer-events: none; }
 .v2-title h1 { margin: 0 0 10px; display: flex; align-items: baseline; gap: 12px; font-size: 26px; font-weight: 700; letter-spacing: -0.03em; white-space: nowrap; }
 .v2-title h1 small { font-size: 12px; font-weight: 500; color: rgba(244, 245, 242, 0.75); }
-.v2-arrows { position: absolute; top: 96px; left: 50%; transform: translateX(-50%); z-index: 4; display: flex; gap: 6px; }
-.v2-arrows button { width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--line); background: rgba(18, 20, 22, 0.6); font-size: 15px; cursor: pointer; }
 
 /* 왼쪽 */
 .v2-left { position: absolute; z-index: 4; width: var(--side); display: flex; flex-direction: column; gap: 10px; overflow-y: auto; scrollbar-width: none; }
@@ -95,7 +93,6 @@
   .v2-nav { position: static; flex-wrap: wrap; padding: 12px; }
 
   .v2-title { position: static; padding: 4px 12px 0; } .v2-title h1 { white-space: normal; flex-wrap: wrap; }
-  .v2-arrows { display: none; }
   .v2-left { position: static; width: auto; max-height: none; margin: 12px; overflow: visible; }
 }
 
@@ -131,7 +128,6 @@
 .v2.light .v2-card { box-shadow: 0 6px 20px color-mix(in srgb, #241a3d 10%, transparent), 0 1px 3px color-mix(in srgb, #241a3d 6%, transparent); }
 .v2.light .v2-bars span { color: rgba(36, 26, 61, 0.78); }
 
-.v2.light .v2-arrows button { background: rgba(255, 255, 255, 0.86); }
 
 .v2.light .v2-histo i { background: color-mix(in srgb, var(--lime) 25%, transparent); }
 .v2.light .v2-histo i.on { background: var(--lime); }
@@ -162,7 +158,7 @@
 .v2[data-accent='sky'] { --lime: #0ea5e9; --lime-ink: #fff; }
 
 /* 지도 안 IT관 3D 자세히 보기: 왼쪽 패널·제목을 숨기고 3D 패널을 왼쪽에(AI 분석 창은 그대로, IT관 기준으로 답한다) */
-.v2.detail .v2-left, .v2.detail .v2-title, .v2.detail .v2-arrows { display: none; }
+.v2.detail .v2-left, .v2.detail .v2-title { display: none; }
 .v2.detail .campus-pane.bare .cmp-detail { left: var(--gap); }
 
 /* ---------- 왼쪽: 월별 막대 ---------- */
