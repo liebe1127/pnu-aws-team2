@@ -1,5 +1,7 @@
-import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from './types';
+import type { AskResponse, Dashboard, DatasetInfo, HistoryItem, MetaResponse } from './types';
 import * as mock from '@/mock/data';
+import { currentDataset, withDatasetQuery } from './dataset';
+import { setProfile } from './terms';
 
 const BASE = (process.env.NEXT_PUBLIC_API_URL || 'http://127.0.0.1:8000').replace(/\/$/, '');
 export const MOCK = process.env.NEXT_PUBLIC_MOCK === '1';
@@ -15,7 +17,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const timer = setTimeout(() => ctrl.abort(), limitMs);
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, { ...init, signal: ctrl.signal, headers: { ...headers, ...(init?.headers || {}) } });
+    // 모든 호출에 현재 데이터셋(현장)을 붙인다 — 같은 화면이 ?dataset=<id> 로 다른 현장을 보여 준다
+    res = await fetch(`${BASE}${withDatasetQuery(path)}`, { ...init, signal: ctrl.signal, headers: { ...headers, ...(init?.headers || {}) } });
   } catch (e) {
     clearTimeout(timer);
     if ((e as Error)?.name === 'AbortError') {
@@ -40,8 +43,20 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
 export async function getMeta(): Promise<MetaResponse> {
-  if (MOCK) return mock.meta;
-  return call<MetaResponse>('/meta');
+  const m = MOCK ? mock.metaFor(currentDataset()) : await call<MetaResponse>('/meta');
+  setProfile(m.profile); // 백엔드가 profile을 아직 안 주면 기본(부산대) 용어 그대로
+  return m;
+}
+
+/** 현장 목록(2개 이상이면 상단에 선택). 백엔드가 아직 지원하지 않으면 현재 것 하나 */
+export async function listDatasets(): Promise<DatasetInfo[]> {
+  if (MOCK) return mock.datasets;
+  try {
+    const r = await call<DatasetInfo[]>('/datasets');
+    return Array.isArray(r) && r.length ? r : [{ id: currentDataset(), name: '', domain: '' }];
+  } catch {
+    return [{ id: currentDataset(), name: '', domain: '' }];
+  }
 }
 
 /** 캠퍼스 브리핑 */
@@ -60,7 +75,7 @@ export async function ask(question: string, userId: string, history: HistoryItem
   }
   return call<AskResponse>('/ask', {
     method: 'POST',
-    body: JSON.stringify({ question, userId, history: history.slice(-6) }),
+    body: JSON.stringify({ question, userId, history: history.slice(-6), dataset: currentDataset() }),
   });
 }
 
@@ -77,7 +92,7 @@ export async function saveDashboard(userId: string, name: string, questions: str
     mock.dashboards.set(userId, list);
     return { dashboardId: id };
   }
-  return call('/dashboard', { method: 'POST', body: JSON.stringify({ userId, name, questions }) });
+  return call('/dashboard', { method: 'POST', body: JSON.stringify({ userId, name, questions, dataset: currentDataset() }) });
 }
 
 export async function deleteDashboard(userId: string, dashboardId: string): Promise<{ ok: boolean }> {

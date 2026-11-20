@@ -45,22 +45,30 @@ SCHEMA_DOC = """\
 _FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|create|alter|copy|attach|detach|install|load|pragma|set|call|export|import)\b", re.I)
 
 
-_uses: str | None = None
+_uses: dict[str, str] = {}  # 현장별 buildings.use 값 목록
 
 
 def schema_doc() -> str:
     """LLM용 표 설명. buildings.use 실제 값 목록을 붙인다('공학'처럼 없는 값을 지어내 0건이 나오지 않게)."""
-    global _uses
-    if _uses is None:
+    from . import profile
+
+    ds = profile.cur_id()
+    if ds not in _uses:
         try:
             u = static_q("SELECT use, COUNT(*) AS n FROM buildings GROUP BY use ORDER BY n DESC", ANALYTICS_TABLES)
-            _uses = ", ".join(f"'{x}'" for x in u["use"].astype(str))
+            _uses[ds] = ", ".join(f"'{x}'" for x in u["use"].astype(str))
         except Exception:  # noqa: BLE001
-            _uses = ""
+            _uses[ds] = ""
+    uses = _uses[ds]
     meters = "|".join(f"'{m}'" for m in config.META.get("meters", ["electricity"]))
     note = "" if config.HAS_WEATHER else " — 이 데이터셋엔 기온 데이터가 없다(값이 고정). 기온 열로 분석하지 말 것"
     doc = SCHEMA_DOC.replace("{meters}", meters).replace("{weather_note}", note).replace("{adj}", config.ADJ).replace("{date_example}", f"{config.TODAY[:7]}-01").replace("{dialect}", "Amazon Athena(Trino)" if config.QUERY_ENGINE == "athena" else "DuckDB")
-    return doc + (f"buildings.use 실제 값(단과대 구분. 이 값 그대로 use = '공대' 처럼 정확히 비교하고 LIKE를 쓰지 않는다): {_uses}\n" if _uses else "")
+    doc = profile.localize(doc)
+    if not uses:
+        return doc
+    if ds == profile.DEFAULT:
+        return doc + f"buildings.use 실제 값(단과대 구분. 이 값 그대로 use = '공대' 처럼 정확히 비교하고 LIKE를 쓰지 않는다): {uses}\n"
+    return doc + f"buildings.use 실제 값(이 값 그대로 = 로 정확히 비교하고 LIKE를 쓰지 않는다): {uses}\n"
 
 
 class QueryError(Exception):
@@ -209,19 +217,23 @@ class AthenaEngine:
         return df
 
 
-_engine = None
+_engines: dict[str, object] = {}  # 현장 데이터 폴더 → 엔진
 _engine_lock = threading.Lock()
 _static_engines = {}
 _static_lock = threading.Lock()
 
 
 def engine():
-    global _engine
-    if _engine is None:
+    """현재 현장의 조회 엔진. Athena 표는 기본 현장(pnu)만 있으므로 다른 현장은 항상 패키지 Parquet(DuckDB)."""
+    from . import profile
+
+    athena = config.QUERY_ENGINE == "athena" and profile.cur_id() == profile.DEFAULT
+    key = "athena" if athena else str(config.DATA_DIR)
+    if key not in _engines:
         with _engine_lock:
-            if _engine is None:
-                _engine = AthenaEngine() if config.QUERY_ENGINE == "athena" else DuckDBEngine()
-    return _engine
+            if key not in _engines:
+                _engines[key] = AthenaEngine() if athena else DuckDBEngine()
+    return _engines[key]
 
 
 def q(sql: str) -> pd.DataFrame:
@@ -242,8 +254,10 @@ TWIN_TABLES = ("it_rooms", "it_room_hourly", "it_room_daily", "it_room_monthly")
 
 def static_q(sql: str, tables: tuple[str, ...]) -> pd.DataFrame:
     """Trusted SQL over packaged immutable tables; older packages retain the configured engine."""
-    if config.QUERY_ENGINE == "duckdb":
-        return q(sql)
+    from . import profile
+
+    if config.QUERY_ENGINE == "duckdb" or profile.cur_id() != profile.DEFAULT:
+        return q(sql)  # 다른 현장의 engine()은 이미 그 현장 Parquet(DuckDB)
     if not all((config.DATA_DIR / TABLES[t]).is_file() for t in tables):
         return q(sql)
     key = (str(config.DATA_DIR), tables)

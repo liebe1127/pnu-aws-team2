@@ -9,6 +9,9 @@ import ThemeToggle from '@/components/ThemeToggle';
 import { fmt } from '@/components/Widget';
 import { HEAT_GRADIENT, pctColor, PCT_RANGE } from '@/lib/campus-status';
 import * as api from '@/lib/api';
+import { DEFAULT_DATASET, useDatasetId, withDatasetHref } from '@/lib/dataset';
+import { dataKind, dataLabel, T, useProfile } from '@/lib/terms';
+import type { DatasetInfo } from '@/lib/types';
 import { CAMPUS_NAME } from '@/lib/campus';
 import type { AskResponse, Dashboard, HistoryItem, MetaResponse } from '@/lib/types';
 
@@ -42,6 +45,12 @@ const targetOf = (q: string) => q.match(/^(.+?)(?:\s+\d{1,2}월|\s+최근 30일)
 export default function DashboardPage() {
   const [userId, setUserId] = useState('u1');
   const [meta, setMeta] = useState<MetaResponse | null>(null);
+  // 현장 프로필(용어)과 현장 목록 — 프로필은 getMeta()가 채운다. 현장이 하나면 선택 칸을 숨긴다
+  const prof = useProfile();
+  const TM = prof.terms;
+  const [datasets, setDatasets] = useState<DatasetInfo[]>([]);
+  const datasetId = useDatasetId();
+  useEffect(() => { api.listDatasets().then(setDatasets).catch(() => setDatasets([])); }, []);
   const metaRef = useRef<MetaResponse | null>(null);
   metaRef.current = meta;
   const [brief, setBrief] = useState<AskResponse | null>(null);
@@ -308,12 +317,22 @@ export default function DashboardPage() {
   const today = meta?.today?.replace(/-/g, '.') ?? '';
   const pending = !focus && (busy || (!brief && !briefError));
 
+  const isPnu = datasetId === DEFAULT_DATASET;
   return (
     <div className="app hud-app with-map">
       <header className="topbar">
-        <div className="brand">캠퍼스 에너지</div>
+        <div className="brand">{TM.site} 에너지</div>
+        {datasets.length > 1 && (
+          <label className="user-pick">
+            <span className="sr">현장</span>
+            <select value={datasetId} aria-label="현장(데이터셋) 선택"
+              onChange={(e) => { const u = new URL(window.location.href); if (e.target.value === DEFAULT_DATASET) u.searchParams.delete('dataset'); else u.searchParams.set('dataset', e.target.value); window.location.assign(u.toString()); }}>
+              {datasets.map((d) => <option key={d.id} value={d.id}>{d.name || d.id}</option>)}
+            </select>
+          </label>
+        )}
         {today && <span className="hud-badge">기준일 {today} · 사후 분석</span>}
-        <span className="hud-badge mark" title={campus}>{api.MOCK ? '시연 데이터' : '가상 데이터 · 팀 생성'}</span>
+        <span className="hud-badge mark" title={isPnu ? campus : dataLabel()}>{api.MOCK ? '시연 데이터' : dataKind()}</span>
         <span className="spacer" />
         <label className="user-pick">
           <span className="sr">사용자</span>
@@ -349,7 +368,7 @@ export default function DashboardPage() {
         </div>
         <hr />
         <button className="nav-title row" onClick={() => setDqOpen((v) => !v)} aria-expanded={dqOpen}>데이터 {dqOpen ? '−' : '+'}</button>
-        <p className="dq-line num">{fmt(dq.rows)}행 · {fmt(dq.buildings)}개 건물</p>
+        <p className="dq-line num">{fmt(dq.rows)}행 · {fmt(dq.buildings)}개 {TM.unit}</p>
         {dqOpen && (
           <dl className="small dq">
             <dt>기간</dt><dd>{meta?.period?.join(' ~ ')}</dd>
@@ -441,7 +460,7 @@ export default function DashboardPage() {
             <input
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder={picked ? `${picked} 비슷한 건물이랑 비교해 줘` : '지난주 전기 사용량 Top 5'}
+              placeholder={picked ? `${picked} 비슷한 ${TM.unit}이랑 비교해 줘` : '지난주 전기 사용량 Top 5'}
               onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }}
               aria-label="질문 입력"
             />
@@ -473,7 +492,7 @@ function WatchList({ candidates, rows, picked, busy, loading, period, basis, onP
     ...warn.sort((a, b) => (b.pct ?? -1e9) - (a.pct ?? -1e9)).map((w) => ({ ...w, pri: false, excess: null as number | null })),
   ];
   return (
-    <aside className="watch" aria-label="우선 조사·주의 건물">
+    <aside className="watch" aria-label={`우선 조사·주의 ${T().unit}`}>
       <h2>우선 조사 <b className="num">{candidates.length}</b> · 주의 <b className="num">{warn.length}</b></h2>
       <p className="rule">{period ? `${period} · ` : ''}예상({basis} 보정) 대비. ◆ = 직전 4주 대비로도 급증</p>
       {loading ? (

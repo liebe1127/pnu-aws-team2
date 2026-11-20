@@ -5,7 +5,7 @@
 여기서 로컬 data/(Athena에 올린 것과 같은 Parquet)로 한 번 계산하고, handler.py 가 같은 요청이 오면 이 파일을 바로 돌려준다.
 그 밖의 질문(/ask)·방 상세(/twin/room)는 그대로 실시간.
 
-사용: python infra/precompute.py <출력 폴더>   (deploy_backend.sh 가 부름)
+사용: python infra/precompute.py <출력 폴더> [--dataset <현장 id>]   (deploy_backend.sh 가 현장마다 부름. 기본 pnu)
   - 브리핑 문장은 Lambda와 같은 Bedrock 모델(infra/.model_id)로 쓴다. 실패하면 agent가 템플릿 문장으로 대신한다.
 """
 from __future__ import annotations
@@ -69,9 +69,16 @@ def briefing_questions(briefing: dict) -> list[str]:
 
 def main() -> None:
     out = Path(sys.argv[1])
+    ds = sys.argv[sys.argv.index("--dataset") + 1] if "--dataset" in sys.argv else "pnu"
     out.mkdir(parents=True, exist_ok=True)
-    from backend import handler  # noqa: E402  (환경변수 설정 뒤 import)
+    from backend import handler, profile  # noqa: E402  (환경변수 설정 뒤 import)
     from backend.tools import twin
+
+    with profile.use(ds):
+        _main(out, ds, handler, twin)
+
+
+def _main(out: Path, ds: str, handler, twin) -> None:
 
     keys = ["/meta", "/briefing", "/twin/anomalies?top=8"]
     if (Path(handler.config.DATA_DIR) / "it_room_hourly.parquet").exists():
@@ -88,7 +95,10 @@ def main() -> None:
         path, _, qs = key.partition("?")
         query = dict(kv.split("=", 1) for kv in qs.split("&") if kv)
         t0 = time.time()
-        status, body = handler.route("GET", path, query, None, {}, use_precomputed=False)
+        try:
+            status, body = handler.route("GET", path, {**query, "dataset": ds}, None, {}, use_precomputed=False)
+        except handler.HTTPError as e:  # 예: 호실(트윈) 데이터가 없는 현장의 /twin/* → 404
+            status, body = e.status, None
         if status != 200:
             print(f"건너뜀 {key}: {status}")
             continue
@@ -100,7 +110,8 @@ def main() -> None:
     for q in briefing_questions(briefing or {}):
         t0 = time.time()
         for _ in range(3):  # 질문 이해(LLM)가 가끔 잘못된 인자를 내 도구가 실패한다 → 실패 답은 저장하지 않고 다시 시도
-            status, body = handler.route("POST", "/ask", {}, {"question": q, "userId": "precompute"}, {}, use_precomputed=False)
+            status, body = handler.route("POST", "/ask", {}, {"question": q, "userId": "precompute", "dataset": ds}, {},
+                                         use_precomputed=False)
             if status == 200 and body.get("answer") and not tool_failed(body):
                 break
         else:

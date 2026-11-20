@@ -1,5 +1,6 @@
 // IT관 트윈 API(LLM 없음) — 이상 목록·방 상세. 숫자는 전부 백엔드가 계산한 값을 그대로 쓴다.
 import { apiGet } from './data';
+import { setProfile, type Profile } from '@/lib/terms';
 
 /** 데이터 기간. 값은 /meta의 period로 바꾼다(loadRange). 아래 기본값은 /meta를 못 읽을 때만 쓴다 */
 export const RANGE = { min: '2026-01-01', max: '2026-10-31' };
@@ -9,7 +10,8 @@ let rangeLoad: Promise<void> | null = null;
 export const rangeMonths = () => `${Number(RANGE.min.slice(5, 7))}~${Number(RANGE.max.slice(5, 7))}월`;
 /** /meta period → RANGE (한 번만 부른다). 실패하면 기본값 유지 */
 export function loadRange(): Promise<void> {
-  rangeLoad ??= apiGet<{ period?: [string, string] }>('/meta').then((m) => {
+  rangeLoad ??= apiGet<{ period?: [string, string]; profile?: Partial<Profile> }>('/meta').then((m) => {
+    setProfile(m.profile); // 현장 프로필(용어) — 없으면 부산대 기본값
     const [a, b] = m.period ?? [];
     if (a && b && YMD.test(a) && YMD.test(b) && a <= b) { RANGE.min = a; RANGE.max = b; }
   }).catch(() => undefined);
