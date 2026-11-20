@@ -15,17 +15,26 @@ from datetime import date, timedelta
 import numpy as np
 import pandas as pd
 
-from .. import config, db
+from .. import config, db, profile
 
 _q = partial(db.static_q, tables=db.ANALYTICS_TABLES)
 
 METER_KO = {"electricity": "전기", "steam": "증기(난방)", "chilledwater": "냉수(냉방)", "hotwater": "온수(난방)", "gas": "가스"}
-METERS = list(dict.fromkeys(list(METER_KO) + list(config.META.get("meters", []))))  # 데이터에 있는 미터도 지원
+
+
+def _meters() -> list[str]:
+    """알아듣는 미터 이름: 표준 이름 + 현재 현장 데이터·프로필에 있는 미터."""
+    return list(dict.fromkeys(list(METER_KO) + list(config.META.get("meters", [])) + list(profile.prof()["meters"])))
 
 
 def _mk(m) -> str:
-    """미터 표시 이름(모르는 이름은 그대로)."""
-    return METER_KO.get(m, str(m))
+    """미터 표시 이름: 현장 프로필 → 표준 한국어 이름 → 그대로."""
+    return (profile.prof()["meters"].get(m) or {}).get("label") or METER_KO.get(m, str(m))
+
+
+def _mu(m) -> str:
+    """미터 단위(프로필, 기본 kWh)."""
+    return (profile.prof()["meters"].get(m) or {}).get("unit") or "kWh"
 
 
 @dataclass
@@ -36,19 +45,19 @@ class ToolResult:
 
 
 # ---------------- 공통 ----------------
-_buildings: pd.DataFrame | None = None
+_buildings: dict[str, pd.DataFrame] = {}  # 현장별
 
 
 def buildings() -> pd.DataFrame:
-    global _buildings
-    if _buildings is None:
+    ds = profile.cur_id()
+    if ds not in _buildings:
         b = _q("SELECT * FROM buildings ORDER BY name")
         if "site" not in b.columns and "site_id" in b.columns:  # C 데이터 열 이름(site_id) → 코드 안에서는 site
             b = b.rename(columns={"site_id": "site"})
         # 옛 열 이름(2017 고정) 호환
         b = b.rename(columns={"elec_kwh_2017": "elec_kwh_year", "kwh_per_sqm_2017": "kwh_per_sqm_year"})
-        _buildings = b
-    return _buildings
+        _buildings[ds] = b
+    return _buildings[ds]
 
 
 def default_site() -> str:
@@ -154,7 +163,10 @@ def period(name: str | None, start: str | None = None, end: str | None = None) -
     return mon - timedelta(days=7), mon - timedelta(days=1)
 
 
-PRIMARY_METER = (config.META.get("meters") or ["electricity"])[0]  # 브리핑·기본 이상 목록의 기준 미터
+def _primary() -> str:
+    """브리핑·기본 이상 목록·지도의 기준 미터: 프로필 anomaly.primary_meter → 데이터 첫 미터."""
+    pm = profile.prof()["anomaly"].get("primary_meter")
+    return pm or (config.META.get("meters") or ["electricity"])[0]
 
 
 def _meter(m: str | None) -> str:
@@ -369,7 +381,7 @@ def anomalies(start=None, end=None, period_name=None, meter=None, building_ids=N
     s, e = period(period_name, start, end)
     site = site_of(site)
     # 미터를 말하지 않으면 주 미터(전기)만 본다. 가스 예상 모델은 난방 시작·종료 같은 계절 변화를 잘 못 맞춰 오탐이 많다(docs/evaluation.md)
-    meter = meter if meter in METERS else PRIMARY_METER
+    meter = meter if meter in _meters() else _primary()
     mfilt = f"AND d.meter = '{meter}'"
     bfilt = f"AND d.building_id IN ({_ids_sql(building_ids)})" if building_ids else f"AND b.site_id = '{site}'"
     top = max(1, min(int(top or 5), 20))
@@ -405,14 +417,15 @@ ORDER BY excess_kwh DESC LIMIT 200"""
     facts = {"site": site, "period": _fmt_period(s, e), "threshold_z": z, "count": total, "shown": len(rows), "rows": rows,
              "meter_scope": _mk(meter),
              **({} if config.HAS_WEATHER else {"caveat": "기온 데이터가 없어 여름·겨울 계절 변화도 이상으로 잡힐 수 있음(특히 7월). 급증 여부는 원인 조사로 확인"}),
-             **({"caveat_meter": "가스 예상 모델은 난방 시작·종료 같은 계절 변화를 잘 못 맞춰 오탐이 많음 — 참고용"} if meter != PRIMARY_METER else {}),
+             **({"caveat_meter": ("가스 예상 모델은 난방 시작·종료 같은 계절 변화를 잘 못 맞춰 오탐이 많음 — 참고용" if meter == "gas"
+                                  else f"{_mk(meter)}는 기준 미터가 아니라 예상 모델 검증이 덜 됨 — 참고용")} if meter != _primary() else {}),
              "method": f"{config.ADJ}{'(난방도·냉방도 포함)' if config.HAS_WEATHER else ''}으로 보정한 예상 사용량 대비 잔차 z>3"}
     return ToolResult(facts, w, [sql])
 
 
 def _bar_rows(rows: list, period: str) -> list:
     """막대 행(api-contract v3): label=건물 이름(전기 외 미터만 덧붙임), code=건물 번호, month=기간 시작 달."""
-    return [{"label": r["building"] if r.get("meter") in (None, "전기") else f"{r['building']}·{r['meter']}",
+    return [{"label": r["building"] if r.get("meter") in (None, "전기", _mk(_primary())) else f"{r['building']}·{r['meter']}",
              "code": r.get("building_id"), "month": str(period)[:7], "excess_kwh": r["excess_kwh"]} for r in rows]
 
 
@@ -443,7 +456,7 @@ def explain(building_ids=None, meter=None, start=None, end=None, period_name=Non
 FROM energy_daily WHERE building_id = '{bid}' AND date BETWEEN DATE '{s}' AND DATE '{e}' GROUP BY meter"""
     m = _q(sql_m)
     sqls.append(sql_m)
-    if meter not in METERS:  # 미터 지정 없으면 가장 많이 초과한 미터
+    if meter not in _meters():  # 미터 지정 없으면 가장 많이 초과한 미터
         m["excess_pct"] = (m.actual - m.expected) / m.expected.replace(0, np.nan) * 100
         meter = m.sort_values("excess_pct", ascending=False).meter.iloc[0] if len(m) else "electricity"
     by_meter = [{"meter": _mk(r.meter), "actual": _r(r.actual, 0), "expected": _r(r.expected, 0),
@@ -531,7 +544,7 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
     # 급증인가? 예상 대비로는 많아도 직전 4주와 비슷하면 '갑자기 늘어난 것'이 아니라 기준선(예상) 치우침일 수 있다
     ch = max((v for v in (day_chg, night_chg) if v is not None), default=None)
     facts["vs_prev4w_pct"] = ch
-    facts["sudden"] = bool(ch is not None and ch >= SUDDEN_PCT)
+    facts["sudden"] = bool(ch is not None and ch >= _sudden_pct())
     if (excess_pct or 0) > 5 and not facts["sudden"]:
         facts["caveat"] = (f"직전 4주 대비 변화는 {ch}%로 작아 급증은 아님 — 예상(기준선)이 이 시기를 낮게 잡은 치우침일 수 있음"
                            if ch is not None else "직전 4주 비교가 없어 급증 여부를 판단할 수 없음")
@@ -695,7 +708,7 @@ def _saving_one(r) -> dict:
 def campus(start=None, end=None, period_name=None, meter=None, site=None) -> ToolResult:
     s, e = period(period_name, start, end)
     site = site_of(site)
-    meter = meter if meter in METERS else PRIMARY_METER  # 이상 목록·브리핑과 같은 기준(가스 모델 오탐을 지도에 섞지 않는다)
+    meter = meter if meter in _meters() else _primary()  # 이상 목록·브리핑과 같은 기준(가스 모델 오탐을 지도에 섞지 않는다)
     mfilt = f"AND d.meter = '{meter}'"
     label = _mk(meter)
     sql = f"""WITH m AS (
@@ -716,7 +729,7 @@ WHERE b.site_id = '{site}'"""
         lvl = "alert" if z > 3 and ex >= 15 else "warn" if z > 2 and ex >= 5 else "normal"
         data.append({"building_id": r.building_id, "building_code": r.building_id, "name": r["name"], "x_pct": r.x_pct, "y_pct": r.y_pct,
                      "value": _r(pct), "level": lvl if not pd.isna(r.max_z) else "normal", "cluster": r.cluster,
-                     "meter": METER_KO.get(r.worst_meter, "") if isinstance(r.worst_meter, str) else ""})
+                     "meter": _mk(r.worst_meter) if isinstance(r.worst_meter, str) else ""})
     cnt = {k: sum(1 for d in data if d["level"] == k) for k in ("alert", "warn", "normal")}
     w = [{"type": "campus_map", "title": f"{site} 캠퍼스 {label} 상태 ({_fmt_period(s, e)}) · 핀 위치는 가상 배치", "size": "lg",
           "data": data, "note": "빨강 = 이상(z>3, 예상 대비 +15% 이상), 주황 = 주의(z>2, +5% 이상). 건물마다 가장 이상한 미터 기준"}]
@@ -742,7 +755,7 @@ def overview(site=None) -> ToolResult:
             {"label": "이상값 표시", "value": dq["outliers_spike"] + dq["outliers_zero_run"], "unit": "건",
              "sub": f"급등 {dq['outliers_spike']:,} · 계량 0 연속 {dq['outliers_zero_run']:,}"}]},
          {"type": "table", "title": "미터별 범위", "size": "md", "x": "meter", "y": ["meter", "buildings", "rows"],
-          "data": [{"meter": METER_KO.get(r.meter, r.meter), "buildings": int(r.buildings), "rows": int(r.rows)} for _, r in m.iterrows()]},
+          "data": [{"meter": _mk(r.meter), "buildings": int(r.buildings), "rows": int(r.rows)} for _, r in m.iterrows()]},
          {"type": "bar", "title": "캠퍼스(site)별 건물 수", "size": "md", "x": "site", "y": "buildings", "unit": "개",
           "data": [{"site": r.site, "buildings": int(r.buildings)} for _, r in per_site.sort_values("buildings", ascending=False).iterrows()]}]
     return ToolResult({"buildings": len(b), "sites": int(b.site.nunique()), "default_site": default_site(),
@@ -755,10 +768,15 @@ def overview(site=None) -> ToolResult:
 SUDDEN_PCT = 20  # 브리핑 후보: 직전 4주(평일 새벽·주간) 대비로도 이만큼 늘어야 '급증'. 서서히 흐르는 모델 오차를 거른다
 
 
+def _sudden_pct() -> float:
+    """급증 기준(%) — 현장 프로필 anomaly.sudden_pct (기본 20)."""
+    return float(profile.prof()["anomaly"].get("sudden_pct") or SUDDEN_PCT)
+
+
 def _sudden(ex: "ToolResult") -> bool:
     f = ex.facts
     ch = max((v for v in (f.get("day_change_pct"), f.get("night_change_pct")) if v is not None), default=None)
-    return (f.get("excess_pct") or 0) >= 5 and ch is not None and ch >= SUDDEN_PCT
+    return (f.get("excess_pct") or 0) >= 5 and ch is not None and ch >= _sudden_pct()
 
 
 def _month_win(d) -> dict:
@@ -774,7 +792,7 @@ def briefing(site=None) -> ToolResult:
     def evaluate(win):
         rows = anomalies(top=6, site=site, reliable_only=True, **win).facts["rows"]
         with ThreadPoolExecutor(max_workers=4) as ex_:
-            exs = list(ex_.map(lambda r: explain([r["building_id"]], meter=r["meter_key"], **win), rows))
+            exs = [f.result() for f in [profile.submit(ex_, explain, [r["building_id"]], meter=r["meter_key"], **win) for r in rows]]
         return [(r, ex) for r, ex in zip(rows, exs) if _sudden(ex)][:3]
 
     wins = [{"period_name": "last_week"}, {"period_name": "last_30d"}]
@@ -811,7 +829,7 @@ ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
             x["data"] = [{**d, "q": f"{d['name']}{' ' + hint if hint else ''} 왜 많이 썼어?"} if d.get("level") in ("warn", "alert") else d
                          for d in x["data"]]
     return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "count": len(details), "top3": details,
-                       "rule": f"예상 대비 5% 이상 + 직전 4주 대비 {SUDDEN_PCT}% 이상 급증", "campus_counts": c.facts["counts"]},
+                       "rule": f"예상 대비 5% 이상 + 직전 4주 대비 {_sudden_pct():g}% 이상 급증", "campus_counts": c.facts["counts"]},
                       w, a.sql + c.sql)
 
 

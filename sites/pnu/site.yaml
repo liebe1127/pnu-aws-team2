@@ -1,0 +1,16 @@
+# 기본 현장 — 부산대 장전캠퍼스 (가상 데이터). 앱의 data/ 를 그대로 쓰므로 onboard 대상이 아니다.
+# 이 파일은 '지금 화면·답변 용어'의 기준(backend/profile.py PNU_PROFILE 과 같은 값)이다.
+id: pnu
+name: 부산대 장전캠퍼스 (가상)
+domain: campus
+terms: {site: 캠퍼스, unit: 건물, subunit: 호실, schedule: 학사일정, occupied: 수업, break: 방학}
+meters:
+  electricity: {label: 전기, unit: kWh}
+  gas: {label: 가스, unit: kWh}
+calendar: []          # 방학 구간은 팀 데이터 term 열에서 계산 (data_prep/import_pnu.py)
+anomaly: {z: 3, sudden_pct: 20, primary_meter: electricity}
+checks:
+  - 설비·운영 기록
+  - 방학 중 사용 승인
+  - 장비 가동 기록
+data_label: 부산대 장전캠 실측 월 총량·모양 + 전남대 건물 비율 + BDG2 하루 기록 기반 (가상)

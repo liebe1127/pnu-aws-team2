@@ -7,14 +7,14 @@ from __future__ import annotations
 
 from copy import deepcopy
 from datetime import date, datetime, timedelta
-from functools import lru_cache, partial
+from functools import partial
 
 import json
 
 import numpy as np
 import pandas as pd
 
-from .. import config, db
+from .. import config, db, profile
 from .analytics import ToolResult, _pct, _r
 
 _q = partial(db.static_q, tables=db.TWIN_TABLES)
@@ -22,7 +22,7 @@ _q = partial(db.static_q, tables=db.TWIN_TABLES)
 MAX_DAYS = 7
 
 
-@lru_cache(maxsize=1)  # 데이터는 배포 사이에 바뀌지 않는다
+@profile.ds_cache(maxsize=1)  # 데이터는 배포 사이에 바뀌지 않는다
 def period() -> tuple[date, date]:
     """트윈 데이터 기간 = it_room_hourly에 실제로 있는 첫날~마지막 날. 표를 못 읽으면 data/meta.json period."""
     try:
@@ -61,7 +61,7 @@ def week(start: str | None, days: int | str | None = 7) -> dict:
     return deepcopy(_week(d0, n))
 
 
-@lru_cache(maxsize=32)  # 데이터가 바뀌지 않으므로 Lambda가 살아 있는 동안 같은 주는 다시 조회하지 않음
+@profile.ds_cache(maxsize=32)  # 데이터가 바뀌지 않으므로 Lambda가 살아 있는 동안 같은 주는 다시 조회하지 않음
 def _week(d0: date, n: int) -> dict:
     d1 = min(d0 + timedelta(days=n), period()[1] + timedelta(days=1))
     hours = int((d1 - d0).days * 24)
@@ -117,7 +117,7 @@ def _day_in(s) -> date:
     return d
 
 
-@lru_cache(maxsize=1)
+@profile.ds_cache(maxsize=1)
 def _term_of() -> dict:
     """월 → 그 달 '날짜 수'가 가장 많은 학기 구분 (DISTINCT로 빈도를 지우지 않는다)."""
     t = _q("""SELECT SUBSTR(CAST(date AS VARCHAR), 1, 7) AS month, term, COUNT(DISTINCT date) AS n
@@ -125,18 +125,19 @@ FROM it_room_daily GROUP BY SUBSTR(CAST(date AS VARCHAR), 1, 7), term""")
     return t.sort_values("n").groupby("month").term.last().to_dict()
 
 
-_rooms: pd.DataFrame | None = None
+_rooms: dict[str, pd.DataFrame] = {}  # 현장별
 
 
 def rooms() -> pd.DataFrame:
-    global _rooms
-    if _rooms is None:
-        _rooms = _q("SELECT room_id, floor, name, use, x, y, w, h, area_sqm FROM it_rooms ORDER BY floor, room_id")
-        _rooms["room_id"] = _rooms.room_id.astype(str)
-    return _rooms
+    ds = profile.cur_id()
+    if ds not in _rooms:
+        r = _q("SELECT room_id, floor, name, use, x, y, w, h, area_sqm FROM it_rooms ORDER BY floor, room_id")
+        r["room_id"] = r.room_id.astype(str)
+        _rooms[ds] = r
+    return _rooms[ds]
 
 
-@lru_cache(maxsize=1)
+@profile.ds_cache(maxsize=1)
 def meta() -> dict:
     p = config.DATA_DIR / "twin_anomalies.json"
     return json.loads(p.read_text()) if p.exists() else {}
@@ -184,7 +185,7 @@ def room_detail(room_id, day=None) -> dict:
     return deepcopy(_room_detail(rid, d))
 
 
-@lru_cache(maxsize=256)
+@profile.ds_cache(maxsize=256)
 def _room_detail(rid: str, d: date) -> dict:
     r = rooms().set_index("room_id").loc[rid]
     h = _hourly(d - timedelta(days=28), d + timedelta(days=1), rid)
@@ -232,7 +233,7 @@ def anomalies(top: int = 8) -> list[dict]:
     return [dict(a) for a in _all_anomalies()[:top]]
 
 
-@lru_cache(maxsize=1)  # 데이터가 바뀌지 않으므로 한 번만 계산
+@profile.ds_cache(maxsize=1)  # 데이터가 바뀌지 않으므로 한 번만 계산
 def _all_anomalies() -> tuple:
     m = _q("SELECT m.room_id, m.month, m.kwh, m.class_hours, r.use, r.name, r.floor, r.area_sqm FROM it_room_monthly m JOIN it_rooms r ON r.room_id = m.room_id")
     m["room_id"] = m.room_id.astype(str)

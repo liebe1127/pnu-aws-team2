@@ -1,0 +1,5 @@
+# 개발·온보딩용 (Lambda 패키지에는 넣지 않는다 — backend/requirements.txt 와 별개)
+pyyaml>=6        # sites/<id>/site.yaml (python -m onboard)
+Pillow>=10       # 도면 사진 추출 겹침 그림 (data_prep/floorplan_extract.py) — 없으면 onboard가 도면만 건너뜀
+scikit-learn     # data_prep/build.py 묶음·회귀
+holidays         # data_prep/build.py 공휴일

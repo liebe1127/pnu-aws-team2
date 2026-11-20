@@ -34,6 +34,19 @@ for table in buildings energy_daily energy_hourly load_shape model_coefs it_room
   fi
   cp "$ROOT_DIR/data/$table.parquet" "$BUILD/backend/meta/"
 done
+# 다른 현장(onboard 결과 data/sites/<id>/)도 같은 패키지에. 앱이 쓰는 표·메타·프로필·도면만(보고서·겹침 그림 제외)
+SITE_IDS=()
+if [ -d "$ROOT_DIR/data/sites" ]; then
+  for d in "$ROOT_DIR"/data/sites/*/; do
+    id=$(basename "$d")
+    [ -f "$d/meta.json" ] || continue
+    mkdir -p "$BUILD/backend/meta/sites/$id"
+    cp "$d"/*.parquet "$d"/meta.json "$BUILD/backend/meta/sites/$id/"
+    for f in profile.json floorplan.json twin_anomalies.json; do [ -f "$d/$f" ] && cp "$d/$f" "$BUILD/backend/meta/sites/$id/"; done
+    SITE_IDS+=("$id")
+  done
+  echo "현장 ${#SITE_IDS[@]}개 포함: ${SITE_IDS[*]:-없음}"
+fi
 # 첫 화면 응답(/meta, /briefing, /twin/anomalies, /twin 주별)을 미리 계산 → 새 Lambda 인스턴스(콜드 스타트)도 계산·LLM 없이 바로 응답
 # 위에서 넣은 것과 같은 data/*.parquet 로 계산한다 (06_data_tables.sh 로 같은 data/athena 를 올린 뒤 배포)
 if [ "${SKIP_PRECOMPUTE:-}" != "1" ]; then
@@ -41,6 +54,9 @@ if [ "${SKIP_PRECOMPUTE:-}" != "1" ]; then
   # 미리 계산은 pandas·numpy가 있는 프로젝트 가상환경으로 (시스템 python3엔 없음)
   PYTHON="${PYTHON:-$( [ -x "$ROOT_DIR/.venv/bin/python" ] && echo "$ROOT_DIR/.venv/bin/python" || echo python3)}"
   "$PYTHON" "$ROOT_DIR/infra/precompute.py" "$BUILD/backend/meta/precomputed"
+  for id in "${SITE_IDS[@]}"; do  # 현장마다 그 현장 폴더의 precomputed (handler가 dataset별로 찾는다)
+    "$PYTHON" "$ROOT_DIR/infra/precompute.py" "$BUILD/backend/meta/sites/$id/precomputed" --dataset "$id"
+  done
 fi
 
 if [ -d "$ROOT_DIR/prompts" ]; then
