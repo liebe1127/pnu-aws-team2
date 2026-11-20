@@ -139,7 +139,9 @@ def normalize_plan(plan: dict, q: str, history: list | None, site: str | None = 
         else:
             a.pop("building_ids", None)
         a["site"] = cur_site  # 질문에 다른 캠퍼스 이름이 있으면 그것, 아니면 화면에서 고른 캠퍼스
-    return {"intent": intent, "calls": calls, "assumption": plan.get("assumption")}
+    # 기간을 쓰지 않는 도구(호실·패턴 등)만 부르면 '지난주 기준' 같은 기간 가정은 틀린 말이 된다
+    asm = plan.get("assumption") if any(c["tool"] in PERIOD_TOOLS for c in calls) else None
+    return {"intent": intent, "calls": calls, "assumption": asm}
 
 
 def _more_less(pct) -> str:
@@ -370,7 +372,7 @@ COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분
 - 원인은 도구 결과의 cause_candidates 등에 있는 것만 '후보'로 쓴다. 결과에 없는 원인(설비 고장, 운전 스케줄, 밸브 등)을 추측해 쓰지 않는다.
 - 원인 조사(intent=explain)는 화면에 실제·예상·증감 %·이상 구간·미터별 %가 이미 크게 나온다. 그 숫자를 다시 나열하지 말고 "- " 줄에는 원인 후보와 그 근거만 쓴다.
 - 화면에 차트가 함께 나오므로 표를 글로 다시 나열하지 않는다. 같은 말을 반복하지 않는다. "확정은 어렵다" 같은 면책 문장은 쓰지 않는다(화면에 따로 표시됨).
-- 브리핑(intent=briefing)은 "이번 주 먼저 볼 이상은 N건" 식으로 실제 건수만 말하고, 요청 개수·부족한 개수는 언급하지 않는다.
+- 브리핑(intent=briefing)은 "<facts.period> 먼저 볼 이상은 N건" 식으로 쓴다. N = facts.count(= top3 길이) 그대로. 캠퍼스 경고·주의 건물 수를 N에 더하지 않는다. 요청 개수·부족한 개수는 언급하지 않는다.
 JSON만 출력: {"answer": "...", "suggestions": ["후속 질문1", "후속 질문2", "후속 질문3"]}
 suggestions는 이 결과를 본 관리자가 다음에 물을 만한 짧은 질문(건물 이름 포함)."""
 

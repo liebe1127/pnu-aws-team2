@@ -730,7 +730,7 @@ ORDER BY residual_z DESC LIMIT 1""").date.iloc[0]
     # 후속 질문에 붙일 기간 말(지난주가 아니면 그 기간을 그대로 조사하게)
     hint = "" if win.get("period_name") == "last_week" else ("최근 30일" if win.get("period_name") == "last_30d"
                                                              else f"{int(win['start'][5:7])}월")
-    return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
+    return ToolResult({"site": site, "period": a.facts["period"], "period_hint": hint, "count": len(details), "top3": details, "campus_counts": c.facts["counts"]}, w, a.sql + c.sql)
 
 
 TOOLS = {
