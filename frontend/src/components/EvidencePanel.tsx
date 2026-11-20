@@ -12,8 +12,8 @@ const STEP_KO: Record<string, string> = {
 
 const INTENT_KO: Record<string, string> = {
   briefing: '자동 브리핑', ranking: '순위', trend: '추이', compare_period: '기간 비교', anomalies: '이상 징후', explain: '원인 분석',
-  similar: '유사 건물', clusters: '패턴 분류', saving: '절감', campus: '캠퍼스 지도', overview: '데이터 현황',
-  sql: '자유 조회', chat: '안내',
+  similar: '유사 건물', clusters: '패턴 분류', saving: '절감', campus: '캠퍼스 상태', overview: '데이터 현황',
+  room: 'IT관 호실', twin_overview: 'IT관 이상', room_ranking: 'IT관 호실 순위', sql: '자유 조회', chat: '안내',
 };
 
 /** 질문 이해 결과(JSON 문자열)는 '의도 · 도구 · 대상'으로 줄여 보여 준다. 원문은 title에. */
@@ -36,7 +36,8 @@ export function TraceTimeline({ res, label }: { res: AskResponse | null; label?:
     <div className="trace">
       <p className="muted small">
         {label ? `${label} · ` : ''}
-        {trace.length}단계 · {total ? `${(total / 1000).toFixed(1)}초` : '—'}
+        {res.precomputed ? '미리 계산된 답 · ' : ''}
+        {trace.length}단계 · {total ? `${res.precomputed ? '배포 때 ' : ''}${(total / 1000).toFixed(1)}초` : '—'}
       </p>
       <ol className="timeline">
         {trace.map((t, i) => {
@@ -107,7 +108,7 @@ function judgment(res: AskResponse) {
   return { parse, basis: Array.from(new Set(basis)), observed, checks };
 }
 
-function Judgment({ res }: { res: AskResponse }) {
+export function Judgment({ res }: { res: AskResponse }) {
   const j = judgment(res);
   const rows: [string, string[]][] = [
     ['질문 해석', j.parse ? [j.parse] : []],

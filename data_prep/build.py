@@ -238,12 +238,20 @@ def name_clusters(feat: pd.DataFrame) -> pd.Series:
     left = list(c.index)
     for label, pick in (("24시간 가동형", lambda x: x.night_ratio.idxmax()),
                         ("주간 강의형", lambda x: (x.weekend_ratio + x.night_ratio).idxmin()),
-                        ("냉방 민감형", lambda x: x.cool_sens.idxmax())):
+                        *((("냉방 민감형", lambda x: x.cool_sens.idxmax()),) if HAS_WEATHER else ())):  # 기온이 없으면 기온 이름을 붙이지 않는다
         if not left:
             break
         k = pick(c.loc[left]); names[k] = label; left.remove(k)
-    for k in left:  # 남은 묶음은 수치에 맞는 이름
-        names[k] = "주말 사용형" if c.loc[k, "weekend_ratio"] >= 0.8 else "평일 중심형"
+    # 남은 묶음은 서로 '상대' 비교로 이름을 붙인다(절대 기준이면 모든 건물이 한 이름이 될 수 있다)
+    rest = c.loc[left].sort_values("weekend_ratio", ascending=False)
+    for i, k in enumerate(rest.index):
+        names[k] = "주말 사용형" if i == 0 else ("야간 대기형" if rest.loc[k, "night_ratio"] >= c.night_ratio.median() else "평일 중심형")
+    if len(set(names.values())) < len(names):  # 이름이 겹치면 번호로 구분
+        seen: dict[str, int] = {}
+        for k in sorted(names):
+            n = names[k]; seen[n] = seen.get(n, 0) + 1
+            if list(names.values()).count(n) > 1:
+                names[k] = f"{n} {seen[n]}"
     return feat.cluster_id.map(names)
 
 
@@ -331,7 +339,7 @@ def main() -> None:
     meta = {
         "name": cfg.get("name"), "source": ds.source,
         "today": today, "site": default_site, "default_site": default_site, "sites": sorted(sites.index),
-        "period": [start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")], "meters": meters,
+        "period": [start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")], "meters": meters, "has_weather": HAS_WEATHER,
         "unit_note": cfg.get("unit_note", "kWh(증기·냉수·온수·가스는 열량 환산값으로 가정). 단위가 다른 건물×미터는 제외"),
         "data_quality": {"rows": int(len(long)), "buildings": int(len(keep)), **quality},
         "clusters": prof.cluster.dropna().value_counts().to_dict(),

@@ -10,7 +10,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef } from 'react';
 import * as THREE from 'three';
 import type { Floor, Room, Usage } from './data';
 import { NON_METERED, TOWER_FROM } from './data';
-import { C, WORLD, heatColor, hudShell } from './tokens';
+import { C, SCENE, WORLD, heatColor, hudShell, type Mode } from './tokens';
 import type { SkyState } from './sky';
 
 const S = WORLD.scale;
@@ -105,6 +105,7 @@ export interface ExteriorProps {
   floors: Floor[]; usage: Usage; hour: number; norm: number; alertRooms: Set<string>; sky: SkyState;
   fade: React.MutableRefObject<number>; // 1 = 보임, 0 = 사라짐(내부 보기)
   onPickRoom: (id: string) => void;
+  mode?: Mode; // 다크/라이트
 }
 
 const ALERT = new THREE.Color(C.alert);
@@ -119,20 +120,24 @@ export default function Exterior(p: ExteriorProps) {
   const towTop = yOf(11);
 
   // ---------- 재질(외관 전체 페이드용으로 공유) ----------
+  const mode: Mode = p.mode ?? 'dark';
+  const pal = SCENE[mode];
   const mats = useMemo(() => {
-    // HUD: 덩어리는 거의 투명한 가산 혼합 외피, 형태는 시안 외곽선이 읽히게 한다
-    const stone = hudShell(THREE, 0.15);
-    const stoneDark = hudShell(THREE, 0.3);
-    const backing = hudShell(THREE, 0.1);
-    const glass = hudShell(THREE, 0.12);
-    const frame = hudShell(THREE, 0.25);
-    const metal = hudShell(THREE, 0.25);
-    const edge = new THREE.LineBasicMaterial({ color: C.glass, transparent: true, opacity: 0.4, depthWrite: false });
-    const win = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false });
-    const sign = new THREE.MeshBasicMaterial({ map: textTexture([{ text: 'IT관 (Information Technology Building)', size: 34 }], 820, 70, '#ff7300'), transparent: true, toneMapped: false });
-    const name = new THREE.MeshBasicMaterial({ map: textTexture([{ text: '102  IT관', size: 56, weight: 500 }], 360, 90, '#00f5ff'), transparent: true });
-    return { stone, stoneDark, backing, glass, frame, metal, edge, win, sign, name };
-  }, []);
+    // HUD: 덩어리는 거의 투명한 외피(다크 = 가산 혼합, 라이트 = 옅은 청회색), 형태는 외곽선이 읽히게 한다
+    const stone = hudShell(THREE, 0.15, mode);
+    const stoneDark = hudShell(THREE, 0.3, mode);
+    const backing = hudShell(THREE, 0.1, mode);
+    const glass = hudShell(THREE, 0.12, mode);
+    const frame = hudShell(THREE, 0.25, mode);
+    const metal = hudShell(THREE, 0.25, mode);
+    const edge = new THREE.LineBasicMaterial({ color: pal.edge, transparent: true, opacity: pal.edgeOpacity, depthWrite: false });
+    const win = new THREE.MeshBasicMaterial({ toneMapped: false, transparent: true, blending: pal.winAdditive ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false });
+    const sign = new THREE.MeshBasicMaterial({ map: textTexture([{ text: 'IT관 (Information Technology Building)', size: 34 }], 820, 70, mode === 'light' ? '#c2410c' : '#ff7300'), transparent: true, toneMapped: false });
+    const name = new THREE.MeshBasicMaterial({ map: textTexture([{ text: '102  IT관', size: 56, weight: 500 }], 360, 90, pal.edge), transparent: true });
+    const all = { stone, stoneDark, backing, glass, frame, metal, edge, win, sign, name };
+    Object.values(all).forEach((m) => { m.userData.op = m.opacity; }); // 페이드 기준 불투명도
+    return all;
+  }, [mode, pal.edge, pal.edgeOpacity, pal.winAdditive]);
   useEffect(() => () => Object.values(mats).forEach((m) => m.dispose()), [mats]);
 
   // ---------- 창(인스턴스) ----------
@@ -185,7 +190,12 @@ export default function Exterior(p: ExteriorProps) {
     if (!m) return;
     // 창: 어두운 바탕 + 그 시각 방 사용량 색(초록→노랑→빨강, 가산 혼합이라 많이 쓸수록 밝게)
     base.current = wins.map((w) => {
-      const c = new THREE.Color('#020a16');
+      const c = new THREE.Color(pal.winBase);
+      if (mode === 'light') {
+        // 라이트: 일반 혼합 → 사용량 색을 그대로 칠한다(저사용은 heatColor가 옅게)
+        if (w.room && !w.dark) return new THREE.Color(heatColor(Math.min(1, (p.usage.rooms[w.room]?.[p.hour] ?? 0) / p.norm), 'light'));
+        return w.room ? new THREE.Color('#cbd5e1') : c;
+      }
       if (w.room && !w.dark) {
         const kw = p.usage.rooms[w.room]?.[p.hour] ?? 0;
         const t = Math.min(1, kw / p.norm);
@@ -199,7 +209,7 @@ export default function Exterior(p: ExteriorProps) {
     });
     base.current.forEach((c, i) => m.setColorAt(i, c));
     if (m.instanceColor) m.instanceColor.needsUpdate = true;
-  }, [wins, p.usage, p.hour, p.norm, p.sky]);
+  }, [wins, p.usage, p.hour, p.norm, p.sky, mode, pal.winBase]);
 
   const alertIdx = useMemo(() => wins.map((w, i) => (w.room && p.alertRooms.has(w.room) ? i : -1)).filter((i) => i >= 0), [wins, p.alertRooms]);
   const grp = useRef<THREE.Group>(null);
@@ -207,8 +217,7 @@ export default function Exterior(p: ExteriorProps) {
     const f = p.fade.current;
     if (grp.current) grp.current.visible = f > 0.01;
     for (const m of Object.values(mats)) {
-      const baseOp = m === mats.win || m === mats.sign || m === mats.name ? 1 : m === mats.edge ? 0.4 : m === mats.stoneDark || m === mats.frame || m === mats.metal ? 0.3 : m === mats.backing ? 0.1 : m === mats.glass ? 0.12 : 0.15;
-      m.opacity = baseOp * f;
+      m.opacity = ((m.userData.op as number | undefined) ?? 1) * f;
     }
     const m = inst.current;
     if (!m || !alertIdx.length || !base.current.length) return;

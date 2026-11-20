@@ -45,7 +45,7 @@ export const RADIUS = 6;
 // 3D 비율: 평면 x 0~100 → 0~10, y 0~40 → 0~4. 건물 길이 70 m 가정(1 평면 단위 = 0.7 m, floorplan.json에 실측 축척 없음)
 export const WORLD = { scale: 0.1, floorH: 0.62, slab: 0.04, explode: 2.3 } as const;
 
-export function heatColor(t: number): string {
+export function heatColor(t: number, mode: Mode = 'dark'): string {
   const tt = Math.max(0, Math.min(1, t));
   // 색 곡선(감마 1.7): 빨강을 상위 구간에만 남긴다. 강의실이 붐비는 오후에 화면 전체가 '경보색'이 되지 않게.
   // 범례 막대도 같은 함수로 그리므로 값↔색 대응은 그대로다.
@@ -55,12 +55,16 @@ export function heatColor(t: number): string {
   const a = hex(HEAT[i]);
   const b = hex(HEAT[i + 1]);
   const dim = tt < LOW_T ? LOW_DIM + (1 - LOW_DIM) * (tt / LOW_T) : 1;
-  const m = a.map((v, k) => Math.round((v + (b[k] - v) * f) * dim));
+  // 라이트: 저사용은 어둡게가 아니라 흰색 쪽으로 옅게(밝은 바탕에서 '안 씀'이 검은 덩어리로 보이지 않게)
+  const m = a.map((v, k) => {
+    const c = v + (b[k] - v) * f;
+    return Math.round(mode === 'light' ? c * dim + 255 * (1 - dim) * 0.85 : c * dim);
+  });
   return `rgb(${m[0]},${m[1]},${m[2]})`;
 }
 /** 범례 막대용 CSS 그라데이션(어두운 저사용 구간 포함) */
-export const heatGradient = () =>
-  `linear-gradient(90deg, ${[0, 0.05, 0.1, 0.25, 0.5, 0.75, 1].map((t) => `${heatColor(t)} ${t * 100}%`).join(', ')})`;
+export const heatGradient = (mode: Mode = 'dark') =>
+  `linear-gradient(90deg, ${[0, 0.05, 0.1, 0.25, 0.5, 0.75, 1].map((t) => `${heatColor(t, mode)} ${t * 100}%`).join(', ')})`;
 function hex(h: string): number[] {
   const n = parseInt(h.slice(1), 16);
   return [(n >> 16) & 255, (n >> 8) & 255, n & 255];
@@ -79,6 +83,28 @@ export const MAP = {
   zone: { 1: '#d6181f', 2: '#eb572a', 3: '#ffc900', 4: '#07834d', 5: '#4dbcbd', 6: '#0091db', 7: '#8048a0' } as Record<number, string>,
 } as const;
 
-/** HUD 외피 재질(건물·슬래브 공통): 거의 투명한 짙은 남색 + 가산 혼합 */
-export const hudShell = (THREE: typeof import('three'), opacity = 0.15) =>
-  new THREE.MeshPhysicalMaterial({ color: 0x0b1a30, transparent: true, opacity, roughness: 0.1, metalness: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+/** HUD 외피 재질(건물·슬래브 공통). 다크 = 거의 투명한 짙은 남색 + 가산 혼합, 라이트 = 옅은 청회색 + 일반 혼합(가산은 밝은 바탕에서 사라진다) */
+export const hudShell = (THREE: typeof import('three'), opacity = 0.15, mode: Mode = 'dark') =>
+  mode === 'light'
+    ? new THREE.MeshStandardMaterial({ color: 0xc7d6e6, transparent: true, opacity: Math.min(0.6, opacity * 1.6), roughness: 0.7, metalness: 0, depthWrite: false })
+    : new THREE.MeshPhysicalMaterial({ color: 0x0b1a30, transparent: true, opacity, roughness: 0.1, metalness: 0.9, depthWrite: false, blending: THREE.AdditiveBlending });
+
+// ---------- 다크/라이트 3D 장면 색 (HTML 쪽 색은 app/theme.css 변수) ----------
+export type Mode = 'dark' | 'light';
+export interface ScenePalette {
+  stage: string; grid: string; edge: string; edgeOpacity: number; slab: string; core: string; garden: string; select: string;
+  ambient: number; dir: number; point: number; fog: number; winBase: string; winAdditive: boolean;
+  map: { ground: string; building: string; buildingData: string; edge: string; road: string; roadEdge: string; ink: string; me: string };
+}
+export const SCENE: Record<Mode, ScenePalette> = {
+  dark: {
+    stage: '#000000', grid: '#0a192f', edge: '#00f3ff', edgeOpacity: 0.4, slab: '#0b1a30', core: '#0d2a40', garden: '#06281f', select: '#ffffff',
+    ambient: 0.08, dir: 0.1, point: 6, fog: 0.015, winBase: '#020a16', winAdditive: true,
+    map: { ground: '#000000', building: '#0b1a30', buildingData: '#123456', edge: '#00f3ff', road: '#0a3a44', roadEdge: '#062026', ink: '#00f5ff', me: '#ff7300' },
+  },
+  light: {
+    stage: '#eef3f8', grid: '#c3d0de', edge: '#0e7490', edgeOpacity: 0.75, slab: '#d6e1ec', core: '#b8c6d6', garden: '#cfe8d8', select: '#0f172a',
+    ambient: 0.9, dir: 1.1, point: 0, fog: 0.008, winBase: '#e2e8f0', winAdditive: false,
+    map: { ground: '#eef3f8', building: '#dde6f0', buildingData: '#c7d6e6', edge: '#0e7490', road: '#c5d2e0', roadEdge: '#aab9ca', ink: '#0e7490', me: '#c2410c' },
+  },
+};

@@ -76,7 +76,7 @@ def test_prompts_match_current_data():
     from backend import db
     doc = db.schema_doc()
     assert "2017" not in doc and "chilledwater" not in doc and "'electricity'" in doc
-    assert agent.meters_text() == "electricity(전기)"
+    assert "chilledwater" not in agent.UNDERSTAND_SYS and "steam(" not in agent.UNDERSTAND_SYS
 
 
 def test_similar_scope_text():

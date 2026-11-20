@@ -16,7 +16,7 @@ from functools import lru_cache
 from threading import Lock
 
 from . import config, db
-from .llm import LLMError, complete_json
+from .llm import GuardrailBlocked, LLMError, complete_json
 from .tools import analytics as A
 from .tools import twin as T
 
@@ -31,6 +31,7 @@ INTENTS = {
     "saving": "절감 여지 추정(얼마 아낄 수 있나). args: building_ids(없으면 캠퍼스 전체)",
     "campus": "캠퍼스 지도/전체 상태. args: period_name|start,end, meter",
     "overview": "데이터 통합 현황(건물 수, 기간, 결측·이상값 처리). args 없음",
+    "briefing": "오늘(기준일) 무엇부터 봐야 하나·우선 조사 대상(첫 화면 브리핑과 같은 결과). args 없음",
     "room": "[IT관 디지털 트윈] IT관 호실 하나의 원인 설명(왜 많이 썼나·왜 켜져 있나). args: room_id('310'), date(YYYY-MM-DD, 선택), month('2026-08', 선택)",
     "twin_overview": "[IT관 디지털 트윈] IT관 어느 방이 이상한가(호실 단위 이상 목록). args 없음",
     "room_ranking": "[IT관 디지털 트윈] IT관 호실 사용량 순위('가장 많이 쓰는 방', '9층에서 많이 쓰는 방'). args: floor(정수, 선택), month('2026-08', 선택, 없으면 마지막 달), top(기본 5)",
@@ -53,6 +54,7 @@ class State(TypedDict, total=False):
     trace: list
     intent: str
     compose_ok: bool
+    blocked: str  # Bedrock Guardrail 차단 문구 (있으면 도구를 부르지 않고 이 문구로 답한다)
 
 
 def _t(state: State, step: str, tool: str, inp: Any, out: str, t0: float) -> None:
@@ -71,11 +73,6 @@ def _building_list(site: str, q: str = "", history: list | None = None) -> str:
     return names + (f"\n질문에 나온 건물 상세: {detail}" if detail else "")
 
 
-def meters_text() -> str:
-    """프롬프트용 미터 목록. data/meta.json meters 기준(없는 미터를 LLM이 고르지 않게)."""
-    return ", ".join(f"{m}({A._mk(m)})" for m in config.META.get("meters") or ["electricity"])
-
-
 def _history_text(history: list) -> str:
     h = (history or [])[-6:]
     return "\n".join(f"{m.get('role')}: {str(m.get('content'))[:300]}" for m in h) or "(없음)"
@@ -85,7 +82,7 @@ def _history_text(history: list) -> str:
 UNDERSTAND_SYS = """너는 캠퍼스 에너지 데이터 에이전트의 '질문 이해' 단계다. 사용자의 질문을 실행 계획 JSON으로 바꾼다.
 데이터: {dataset}(시간 단위, 기간 {period}, 기준일(오늘) = {today}). 캠퍼스(site)는 {sites}이고 지금 보고 있는 캠퍼스는 {site}다. 다른 캠퍼스를 말하면 args.site에 그 이름을 넣는다.
 IT관 호실(예: 310호, 903호)이나 'IT관 어느 방'을 물으면 room / twin_overview / room_ranking(사용량 순위) 도구를 쓴다(호실 데이터도 가상).
-캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 미터(데이터에 있는 것만): {meters}.
+캠퍼스 건물 에너지와 관계없는 질문은 chat으로 답한다. 이 데이터의 미터: {meters}. 목록에 없는 미터(냉방·난방 등)를 물으면 meter를 쓰지 말고 assumption에 '이 데이터는 {meters}만 있음'이라고 적는다.
 지금 캠퍼스({site}) 건물 이름: {buildings}
 
 사용 가능한 도구:
@@ -113,13 +110,18 @@ def understand(state: State) -> State:
         plan = fast_plan(q, state.get("history"), state.get("site"))
     if plan is None and config.LLM_PROVIDER in ("bedrock", "claude_cli"):
         site = state.get("site") or A.default_site()
-        sys = UNDERSTAND_SYS.format(today=config.TODAY, dataset=config.DATASET_NAME, period="~".join(config.PERIOD), buildings=_building_list(site, q, state.get("history")), site=site,
+        sys = UNDERSTAND_SYS.format(meters=", ".join(config.META.get("meters", ["electricity"])), today=config.TODAY, dataset=config.DATASET_NAME, period="~".join(config.PERIOD), buildings=_building_list(site, q, state.get("history")), site=site,
                                     sites=", ".join(sorted(A.buildings().site.unique())),
-                                    tools="\n".join(f"- {k}: {v}" for k, v in INTENTS.items()), periods=PERIODS,
-                                    meters=meters_text())
+                                    tools="\n".join(f"- {k}: {v}" for k, v in INTENTS.items()), periods=PERIODS)
         try:
             plan = complete_json(sys, f"이전 대화:\n{_history_text(state.get('history'))}\n\n질문: {q}", name="understand")
             src = "llm"
+        except GuardrailBlocked as e:  # 프롬프트 공격·유해 질문: 규칙 기반으로 우회하지 않고 차단 문구로 끝낸다
+            state["blocked"] = str(e)
+            state["plan"] = {"intent": "chat", "calls": [], "assumption": None}
+            state["intent"] = "chat"
+            _t(state, "understand", "guardrail", q, "Bedrock Guardrail 차단", t0)
+            return state
         except LLMError as e:
             _t(state, "understand", "llm", q, f"LLM 실패 → 규칙 기반으로 대체: {e}"[:200], t0)
             t0 = time.time()
@@ -186,8 +188,16 @@ def normalize_plan(plan: dict, q: str, history: list | None, site: str | None = 
         else:
             a.pop("building_ids", None)
         a["site"] = cur_site  # 질문에 다른 캠퍼스 이름이 있으면 그것, 아니면 화면에서 고른 캠퍼스
+    # 데이터에 없는 미터(냉수 등)로 조회하면 0 kWh·'이상 없음'이 된다 → 있는 미터로 바꾸고 그 사실을 밝힌다
+    have = config.META.get("meters", ["electricity"])
+    missing = sorted({c["args"]["meter"] for c in calls if c["args"].get("meter") and c["args"]["meter"] not in have})
+    for c in calls:
+        if c["args"].get("meter") in missing:
+            c["args"].pop("meter")
     # 기간을 쓰지 않는 도구(호실·패턴 등)만 부르면 '지난주 기준' 같은 기간 가정은 틀린 말이 된다
     asm = plan.get("assumption") if any(c["tool"] in PERIOD_TOOLS for c in calls) else None
+    if missing:
+        asm = "; ".join(x for x in (asm, f"이 데이터에는 {', '.join(have)} 미터만 있어 그것으로 봤어요(냉방·난방을 따로 볼 수 없음)") if x)
     return {"intent": intent, "calls": calls, "assumption": asm}
 
 
@@ -256,6 +266,8 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
         calls.append({"tool": "room_ranking", "args": {**({"floor": int(fl.group(1))} if fl else {}), **({"month": start[:7]} if start else {})}})
     elif re.search(r"it관", s) and re.search(r"이상|어느 방|어디", s):
         calls.append({"tool": "twin_overview", "args": {}})
+    elif re.search(r"(오늘|지금|먼저).*(뭐|무엇|어디|어느).*(봐|확인|볼)|브리핑|우선 조사", s):
+        calls.append({"tool": "briefing", "args": {}})
     elif re.search(r"데이터.*(통합|현황|품질|몇)|결측", s):
         calls.append({"tool": "overview", "args": {}})
     elif re.search(r"패턴|분류|묶음|유형|클러스터", s) and not ids:
@@ -271,8 +283,9 @@ def rule_understand(q: str, history: list | None = None, site: str | None = None
         calls.append({"tool": "explain" if ids else "anomalies", "args": {**base, "building_ids": ids}})
         if re.search(r"비슷|유사|비교", s) and ids:
             calls.append({"tool": "similar", "args": {**base, "building_ids": ids}})
-    elif re.search(r"비슷|유사|같은 유형|비교해", s) and (ids or _prev_buildings(history)):
-        calls.append({"tool": "similar", "args": {**base, "building_ids": ids or _prev_buildings(history)}})
+    elif re.search(r"비슷|유사|같은 유형|비교해", s):  # 대상이 없으면 similar가 첫 화면 우선 조사 건물로 정한다
+        prev = ids or _prev_buildings(history)
+        calls.append({"tool": "similar", "args": {**base, **({"building_ids": prev} if prev else {})}})
     elif re.search(r"이상|특이|급증|튀", s):
         if ids:
             calls.append({"tool": "explain", "args": {**base, "building_ids": ids}})
@@ -437,7 +450,7 @@ COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분
 관리자는 화면을 훑어본다. 문단으로 쓰지 말고 아래 모양으로만 쓴다.
 
 모양 (줄바꿈 \\n으로 구분):
-  1줄: 결론 한 줄 (40자 안팎). 예: "Stewart 냉수 사용이 예상보다 148% 많았어요"
+  1줄: 결론 한 줄 (40자 안팎). 예: "제2공학관 5월 전기 사용이 예상보다 77% 많았어요"
   2~4줄: "- "로 시작하는 근거·원인 후보, 최대 3줄, 줄마다 45자 안팎. 예: "- 기온은 내려갔는데 냉방이 늘어남 (15.9℃→10.7℃)"
   가정(assumption)이 있으면 마지막 줄에 "(기준: ...)"
 
@@ -454,7 +467,7 @@ COMPOSE_SYS = """너는 캠퍼스 시설 관리자에게 답하는 에너지 분
 - 결과에 error가 있으면 그 내용(데이터 없음·비교 불가)을 결론으로 쓰고 0이나 추정값을 만들지 않는다.
 - 브리핑(intent=briefing)은 "<facts.period> 먼저 볼 이상은 N건" 식으로 쓴다. N = facts.count(= top3 길이) 그대로. 캠퍼스 경고·주의 건물 수를 N에 더하지 않는다. 요청 개수·부족한 개수는 언급하지 않는다.
 JSON만 출력: {"answer": "...", "suggestions": ["후속 질문1", "후속 질문2", "후속 질문3"]}
-suggestions는 이 결과를 본 관리자가 다음에 물을 만한 짧은 질문(건물 이름 포함)."""
+suggestions는 이 결과를 본 관리자가 다음에 물을 만한 짧은 질문(건물 이름·기간 포함). 이 데이터로 답할 수 없는 것(설비별·층별 계량, 기온, 다른 미터)은 제안하지 않는다."""
 
 
 def _llm_cache_key() -> tuple:
@@ -475,6 +488,11 @@ def compose(state: State) -> State:
     plan = state["plan"]
     state["compose_ok"] = True
     results = state.get("results", [])
+    if state.get("blocked"):
+        state["answer"] = state["blocked"]
+        state["suggestions"] = ["지난주 이상한 건물 있어?", "지난주 전기 사용량 Top 5"]
+        _t(state, "compose", "guardrail", "", "차단 문구", t0)
+        return state
     if plan["intent"] == "chat" and not results:
         state["answer"] = ("캠퍼스 건물 에너지 데이터를 물어보세요. 예: \"지난주 전기 가장 많이 쓴 건물 5개\", "
                            f"\"지난주 이상한 건물 있어?\", \"{A.buildings().name.iloc[0]} 왜 많이 썼어?\", \"비슷한 건물이랑 비교해 줘\", \"어디서 아낄 수 있어?\"")
@@ -597,8 +615,9 @@ def template_answer(plan: dict, results: list) -> tuple[str, list]:
     if not parts:
         return "결과가 없어요.", sug[:3]
     lines = [parts[0]] + [f"- {p}" for p in parts[1:]]
-    if plan.get("assumption"):
-        lines.append(f"(기준: {plan['assumption']})")
+    tool_asm = next((r["facts"].get("assumption") for r in results if isinstance(r.get("facts"), dict) and r["facts"].get("assumption")), None)
+    if tool_asm or plan.get("assumption"):  # 도구가 직접 정한 가정(예: 우선 조사 건물·기간)이 계획의 기본 가정보다 정확하다
+        lines.append(f"(기준: {tool_asm or plan['assumption']})")
     return tidy_answer("\n".join(lines)), sug[:3]
 
 
