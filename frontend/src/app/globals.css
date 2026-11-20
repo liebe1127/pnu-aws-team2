@@ -1,3 +1,43 @@
+/* shadcn/ui용 Tailwind v4. preflight(전역 리셋)는 빼고 theme·utilities만 불러와 아래 A안 CSS를 건드리지 않는다. */
+@layer theme, base, components, utilities;
+@import "tailwindcss/theme.css" layer(theme);
+@import "tailwindcss/utilities.css" layer(utilities);
+/* preflight를 안 쓰므로 Tailwind의 기본 테두리 색(currentColor)만 shadcn 값으로 맞춘다. A안 규칙은 색을 직접 지정하고 레이어 밖이라 우선한다 */
+@layer base {
+  *, ::before, ::after { border-color: var(--sh-border); }
+}
+/* shadcn 색 이름 → 아래 A안 토큰. A안의 --muted(글자색)와 shadcn의 muted(배경색) 이름이 겹쳐서 --sh-* 로 분리 */
+@theme inline {
+  --color-background: var(--sh-background);
+  --color-foreground: var(--sh-foreground);
+  --color-card: var(--sh-card);
+  --color-card-foreground: var(--sh-foreground);
+  --color-popover: var(--sh-card);
+  --color-popover-foreground: var(--sh-foreground);
+  --color-primary: var(--sh-primary);
+  --color-primary-foreground: #ffffff;
+  --color-secondary: var(--sh-muted);
+  --color-secondary-foreground: var(--sh-foreground);
+  --color-muted: var(--sh-muted);
+  --color-muted-foreground: var(--sh-muted-foreground);
+  --color-accent: var(--sh-muted);
+  --color-accent-foreground: var(--sh-foreground);
+  --color-destructive: var(--bad);
+  --color-border: var(--sh-border);
+  --color-input: var(--sh-border);
+  --color-ring: var(--sh-primary);
+  --radius-lg: var(--r-panel);
+  --radius-md: var(--r-in);
+}
+:root {
+  --sh-background: #ffffff;
+  --sh-foreground: #172b4d;
+  --sh-card: #ffffff;
+  --sh-primary: #007f7b;
+  --sh-muted: #eef2f7;
+  --sh-muted-foreground: #526174;
+  --sh-border: #d8e0ea;
+}
 /* 디자인 토큰: docs/design/brief.md 추천안 A (밝은 브리핑형) */
 :root {
   --bg: #f5f7fa;

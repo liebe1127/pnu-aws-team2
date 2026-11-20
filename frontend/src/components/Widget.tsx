@@ -1,30 +1,18 @@
 'use client';
+import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ReferenceArea, Tooltip, XAxis, YAxis } from 'recharts';
+import { Badge } from '@/components/ui/badge';
+import { Card } from '@/components/ui/card';
+import { ChartContainer, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
+import { cn } from '@/lib/utils';
+import type { WidgetSpec } from '@/lib/types';
 
-import {
-  BarElement,
-  CategoryScale,
-  Chart as ChartJS,
-  Filler,
-  Legend,
-  LinearScale,
-  LineElement,
-  PointElement,
-  Tooltip,
-  type Plugin,
-} from 'chart.js';
-import { Bar, Line } from 'react-chartjs-2';
-import type { Highlight, WidgetSpec } from '@/lib/types';
-
-ChartJS.register(CategoryScale, LinearScale, BarElement, LineElement, PointElement, Tooltip, Legend, Filler);
-ChartJS.defaults.color = '#526174';
-ChartJS.defaults.borderColor = '#E5EAF0';
-ChartJS.defaults.font.family = "'Noto Sans KR', system-ui, sans-serif";
-ChartJS.defaults.font.size = 13;
-
-// 디자인 토큰 (docs/design/brief.md 추천안 A)
+// 디자인 토큰 (A안). 색은 CSS 변수가 아니라 값으로 둔다: 지도·차트·범례가 같은 값을 공유한다.
 export const SERIES = ['#007F7B', '#2563EB', '#7C3AED', '#A65A00', '#B83280', '#455A74'];
 export const EXPECTED = '#69788C';
 export const STATUS = { normal: '#237A50', warn: '#8A5700', alert: '#B42318' } as const;
+const GRID = '#E5EAF0';
+const INK = '#172B4D';
 
 export function fmt(v: unknown, digits = 1): string {
   if (typeof v === 'number') {
@@ -39,87 +27,60 @@ export function fmt(v: unknown, digits = 1): string {
 
 export const yList = (y: WidgetSpec['y']): string[] => (Array.isArray(y) ? y : y ? [y] : []);
 
-/** 기준선(예상·직전 기간)은 회색 점선 — 선의 '의미'로 스타일을 정한다 */
-const isBaseline = (name: string) => /예상|직전/.test(name);
-
-// line 차트 highlight 구간: 옅은 빨강 + 텍스트 라벨
-const highlightPlugin: Plugin<'line'> = {
-  id: 'team2Highlight',
-  beforeDatasetsDraw(chart, _args, opts) {
-    const h = (opts as { range?: Highlight | null }).range;
-    if (!h) return;
-    const labels = chart.data.labels as string[];
-    const i0 = labels.findIndex((l) => String(l) >= h.from);
-    let i1 = -1;
-    labels.forEach((l, i) => {
-      if (String(l) <= h.to) i1 = i;
-    });
-    if (i0 < 0 || i1 < i0) return;
-    const x = chart.scales.x;
-    const area = chart.chartArea;
-    const step = labels.length > 1 ? (x.getPixelForValue(1) - x.getPixelForValue(0)) / 2 : 10;
-    const left = Math.max(area.left, x.getPixelForValue(i0) - step);
-    const right = Math.min(area.right, x.getPixelForValue(i1) + step);
-    const ctx = chart.ctx;
-    ctx.save();
-    ctx.fillStyle = 'rgba(253, 236, 234, 0.9)';
-    ctx.fillRect(left, area.top, right - left, area.bottom - area.top);
-    if (h.label) {
-      ctx.font = "600 12px 'Noto Sans KR', sans-serif";
-      const tw = ctx.measureText(h.label).width;
-      const bx = Math.min(left + 6, area.right - tw - 14);
-      ctx.fillStyle = '#FFFFFF';
-      ctx.strokeStyle = STATUS.alert;
-      ctx.lineWidth = 1;
-      ctx.beginPath();
-      ctx.roundRect(bx, area.top + 6, tw + 12, 20, 4);
-      ctx.fill();
-      ctx.stroke();
-      ctx.fillStyle = STATUS.alert;
-      ctx.fillText(h.label, bx + 6, area.top + 20);
-    }
-    ctx.restore();
-  },
-};
-
-// 막대 끝 값 표시
-const endValuePlugin: Plugin<'bar'> = {
-  id: 'team2EndValue',
-  afterDatasetsDraw(chart, _args, opts) {
-    const o = opts as { unit?: string; enabled?: boolean };
-    if (!o.enabled) return;
-    const ctx = chart.ctx;
-    const horizontal = chart.options.indexAxis === 'y';
-    chart.data.datasets.forEach((ds, di) => {
-      const meta = chart.getDatasetMeta(di);
-      meta.data.forEach((el, i) => {
-        const v = ds.data[i] as number;
-        if (v === null || v === undefined) return;
-        const p = el.getProps(['x', 'y', 'base'], true) as { x: number; y: number; base: number };
-        ctx.save();
-        ctx.font = "500 12px 'Noto Sans KR', sans-serif";
-        ctx.fillStyle = '#172B4D';
-        ctx.textBaseline = 'middle';
-        const label = `${fmt(v)}${o.unit && o.unit !== '명' ? '' : ''}`;
-        if (horizontal) {
-          ctx.textAlign = v >= 0 ? 'left' : 'right';
-          ctx.fillText(label, p.x + (v >= 0 ? 6 : -6), p.y);
-        } else {
-          ctx.textAlign = 'center';
-          ctx.fillText(label, p.x, p.y - 10);
-        }
-        ctx.restore();
-      });
-    });
-  },
-};
-
 /** 의미에 따른 증감 색: 사용량 증가 = 나쁨(빨강), 감소 = 좋음(초록), 유동인구 등은 중립 */
 export function deltaTone(delta: number, context: string): 'bad' | 'good' | 'neutral' {
   if (/승하차|유동|학기 대비|방학\(|명/.test(context)) return 'neutral';
   if (Math.abs(delta) < 0.05) return 'neutral';
   return delta > 0 ? 'bad' : 'good';
 }
+
+/** 기준선(예상·직전 기간)은 회색 점선 — 선의 '의미'로 스타일을 정한다 */
+const isBaseline = (name: string) => /예상|직전/.test(name);
+
+/** 데이터 키에 공백·점이 있어도 CSS 변수와 Recharts가 안전하게 다루도록 s0, s1… 로 바꾼다 */
+function toRows(w: WidgetSpec, xKey: string, ys: string[]) {
+  return w.data.map((d) => {
+    const row: Record<string, unknown> = { x: String(d[xKey] ?? '') };
+    ys.forEach((y, i) => {
+      row[`s${i}`] = d[y] === null || d[y] === undefined ? null : Number(d[y]);
+    });
+    return row;
+  });
+}
+const toConfig = (ys: string[], colors: string[]): ChartConfig =>
+  Object.fromEntries(ys.map((y, i) => [`s${i}`, { label: y, color: colors[i] }]));
+
+/** 범례(선 모양 포함)와 단위 표시. Recharts 범례 대신 직접 그려 점선·색을 의미대로 맞춘다 */
+function ChartHead({ w, ys, colors, dashed }: { w: WidgetSpec; ys: string[]; colors: string[]; dashed?: boolean[] }) {
+  const showLegend = ys.length > 1;
+  if (!showLegend && !w.unit) return null;
+  return (
+    <div className="mb-1 flex items-center justify-between gap-3 text-xs text-muted-foreground">
+      <span>{w.unit ? `단위: ${w.unit}` : ''}</span>
+      {showLegend && (
+        <span className="flex flex-wrap justify-end gap-x-4 gap-y-1">
+          {ys.map((y, i) => (
+            <span key={y} className="inline-flex items-center gap-1.5">
+              <svg width="22" height="8" aria-hidden>
+                <line x1="0" y1="4" x2="22" y2="4" stroke={colors[i]} strokeWidth="2.5" strokeDasharray={dashed?.[i] ? '5 3' : undefined} />
+              </svg>
+              {y}
+            </span>
+          ))}
+        </span>
+      )}
+    </div>
+  );
+}
+
+/** 툴팁 한 줄: 색 표시 · 이름 · 값 단위 */
+const tipFormatter = (unit?: string) => (value: unknown, name: unknown, item: { color?: string; payload?: { fill?: string } }) => (
+  <>
+    <span className="size-2.5 shrink-0 rounded-[2px]" style={{ background: item.payload?.fill ?? item.color }} />
+    <span className="flex-1 text-muted-foreground">{String(name)}</span>
+    <span className="font-medium text-foreground tabular-nums">{fmt(value)}{unit ? ` ${unit}` : ''}</span>
+  </>
+);
 
 function KpiWidget({ w }: { w: WidgetSpec }) {
   return (
@@ -130,21 +91,32 @@ function KpiWidget({ w }: { w: WidgetSpec }) {
         const tone = typeof delta === 'number' ? deltaTone(delta, ctx) : 'neutral';
         if (d.value === null || d.value === undefined) return null; // 값 없는 카드는 만들지 않는다
         return (
-          <div className="kpi" key={i}>
-            <div className="label">{String(d.label ?? '')}</div>
-            <div className="value">
+          <Card key={i} className="gap-1 rounded-lg border-0 bg-muted px-3.5 py-3 shadow-none">
+            <div className="text-sm text-muted-foreground">{String(d.label ?? '')}</div>
+            <div className="text-[28px] font-bold leading-snug">
               {fmt(d.value)}
-              <small>{String(d.unit ?? w.unit ?? '')}</small>
+              <small className="ml-1 text-sm font-medium text-muted-foreground">{String(d.unit ?? w.unit ?? '')}</small>
             </div>
             {typeof delta === 'number' ? (
-              <div className={`delta ${tone}`}>
-                {delta > 0 ? '+' : ''}
-                {delta.toFixed(1)}% <span>{String(d.sub ?? '')}</span>
+              <div className="flex flex-wrap items-center gap-1.5 text-sm">
+                <Badge
+                  variant="outline"
+                  className={cn(
+                    'h-5 bg-card font-semibold tabular-nums',
+                    tone === 'bad' && 'border-[#B42318]/40 text-[#B42318]',
+                    tone === 'good' && 'border-[#237A50]/40 text-[#237A50]',
+                    tone === 'neutral' && 'text-muted-foreground',
+                  )}
+                >
+                  {delta > 0 ? '+' : ''}
+                  {delta.toFixed(1)}%
+                </Badge>
+                <span className="text-muted-foreground">{String(d.sub ?? '')}</span>
               </div>
             ) : (
-              d.sub ? <div className="delta neutral"><span>{String(d.sub)}</span></div> : null
+              d.sub ? <div className="text-sm text-muted-foreground">{String(d.sub)}</div> : null
             )}
-          </div>
+          </Card>
         );
       })}
     </div>
@@ -152,6 +124,8 @@ function KpiWidget({ w }: { w: WidgetSpec }) {
 }
 
 const TIME_KEYS = new Set(['month', 'hour', 'date', 'time', 'period']);
+/** 한글(넓은 글자)을 감안한 대략의 문자열 폭(px) */
+const textWidth = (s: string) => [...s].reduce((n, ch) => n + (ch.charCodeAt(0) > 255 ? 13 : 7.5), 0);
 
 export function BarWidget({ w, height }: { w: WidgetSpec; height?: number }) {
   const xKey = w.x || Object.keys(w.data[0] || {})[0];
@@ -159,91 +133,116 @@ export function BarWidget({ w, height }: { w: WidgetSpec; height?: number }) {
   const labels = w.data.map((d) => String(d[xKey] ?? ''));
   // 순위·항목 비교 = 가로 막대 (시간 축은 세로 막대 유지)
   const horizontal = !TIME_KEYS.has(xKey) && w.data.length >= 3;
-  const data = {
-    labels,
-    datasets: ys.map((y, i) => ({
-      label: y,
-      data: w.data.map((d) => (d[y] === null || d[y] === undefined ? null : Number(d[y]))),
-      backgroundColor: w.data.map((d) => {
-        if (d.is_target) return SERIES[0];
-        if (ys.length === 1 && w.data.some((x) => x.is_target)) return '#B8C4D2';
-        if (/\(방학\)/.test(String(d[xKey] ?? ''))) return '#9AA7B8';
-        return SERIES[i % SERIES.length];
-      }),
-      borderRadius: 3,
-      maxBarThickness: horizontal ? 22 : 36,
-    })),
+  const hasTarget = w.data.some((x) => x.is_target);
+  const colors = ys.map((_, i) => SERIES[i % SERIES.length]);
+  const cellColor = (d: Record<string, unknown>, i: number) => {
+    if (d.is_target) return SERIES[0];
+    if (ys.length === 1 && hasTarget) return '#B8C4D2';
+    if (/\(방학\)/.test(String(d[xKey] ?? ''))) return '#9AA7B8';
+    return colors[i];
   };
   const h = height ?? (horizontal ? Math.max(180, labels.length * 30 + 40) : 240);
+  const yAxisWidth = Math.min(180, Math.max(48, Math.ceil(Math.max(...labels.map(textWidth), 0)) + 12));
+  const showEnd = labels.length <= 14;
   return (
-    <div className="chart-box" style={{ height: h }}>
-      <Bar
-        data={data}
-        plugins={[endValuePlugin]}
-        options={{
-          indexAxis: horizontal ? 'y' : 'x',
-          responsive: true,
-          maintainAspectRatio: false,
-          layout: { padding: { right: horizontal ? 56 : 0, top: horizontal ? 0 : 18 } },
-          plugins: {
-            legend: { display: ys.length > 1 },
-            tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${fmt(horizontal ? c.parsed.x : c.parsed.y)} ${w.unit ?? ''}` } },
-            // @ts-expect-error custom plugin options
-            team2EndValue: { enabled: labels.length <= 14, unit: w.unit },
-          },
-          scales: horizontal
-            ? { x: { beginAtZero: true, grid: { color: '#E5EAF0' }, title: { display: !!w.unit, text: w.unit } }, y: { grid: { display: false } } }
-            : { y: { beginAtZero: true, grid: { color: '#E5EAF0' }, title: { display: !!w.unit, text: w.unit } }, x: { grid: { display: false } } },
-        }}
-      />
+    <div>
+      <ChartHead w={w} ys={ys} colors={colors} />
+      <ChartContainer config={toConfig(ys, colors)} className="aspect-auto w-full" style={{ height: h }}>
+        <BarChart
+          data={toRows(w, xKey, ys)}
+          layout={horizontal ? 'vertical' : 'horizontal'}
+          margin={{ top: horizontal ? 0 : 18, right: horizontal ? 56 : 4, left: 0, bottom: 0 }}
+          barCategoryGap={horizontal ? '28%' : '20%'}
+        >
+          <CartesianGrid stroke={GRID} horizontal={!horizontal} vertical={horizontal} />
+          {horizontal ? (
+            <>
+              <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={(v) => fmt(v, 0)} />
+              <YAxis type="category" dataKey="x" tickLine={false} axisLine={false} width={yAxisWidth} interval={0} />
+            </>
+          ) : (
+            <>
+              <XAxis dataKey="x" tickLine={false} axisLine={{ stroke: GRID }} interval="preserveStartEnd" minTickGap={12} />
+              <YAxis tickLine={false} axisLine={false} width={52} tickFormatter={(v) => fmt(v, 0)} />
+            </>
+          )}
+          <Tooltip cursor={{ fill: '#EEF2F7' }} content={<ChartTooltipContent hideIndicator formatter={tipFormatter(w.unit)} />} />
+          {ys.map((y, si) => (
+            <Bar key={y} dataKey={`s${si}`} name={y} radius={3} maxBarSize={horizontal ? 22 : 36} isAnimationActive={false}>
+              {w.data.map((d, i) => <Cell key={i} fill={cellColor(d, si)} />)}
+              {showEnd && (
+                <LabelList dataKey={`s${si}`} position={horizontal ? 'right' : 'top'} offset={6} fill={INK} fontSize={12} fontWeight={500}
+                  formatter={(v: unknown) => fmt(v)} />
+              )}
+            </Bar>
+          ))}
+        </BarChart>
+      </ChartContainer>
     </div>
   );
+}
+
+/** highlight 구간 라벨: 흰 바탕 + 빨간 테두리 */
+function HighlightLabel({ viewBox, value }: { viewBox?: { x?: number; y?: number; width?: number }; value?: string }) {
+  if (!value || !viewBox || viewBox.x === undefined || viewBox.y === undefined) return null;
+  const tw = textWidth(value) + 12;
+  const bx = Math.min(viewBox.x + 6, viewBox.x + (viewBox.width ?? tw) - tw);
+  return (
+    <g>
+      <rect x={bx} y={viewBox.y + 6} width={tw} height={20} rx={4} fill="#FFFFFF" stroke={STATUS.alert} />
+      <text x={bx + 6} y={viewBox.y + 20} fill={STATUS.alert} fontSize={12} fontWeight={600}>{value}</text>
+    </g>
+  );
+}
+
+/** 값 범위를 1·2·5 단위의 깔끔한 눈금으로 맞춘다 (Recharts 기본 눈금은 데이터 끝값에서 균등 분할이라 2,750 같은 값이 나온다) */
+function niceTicks(values: number[], want = 5): number[] | undefined {
+  const v = values.filter((x) => Number.isFinite(x));
+  if (!v.length) return undefined;
+  const lo = Math.min(...v);
+  const hi = Math.max(...v);
+  const span = hi - lo || Math.abs(hi) || 1;
+  const raw = span / want;
+  const mag = 10 ** Math.floor(Math.log10(raw));
+  const step = ([1, 2, 5, 10].find((m) => m * mag >= raw) ?? 10) * mag;
+  const out: number[] = [];
+  for (let t = Math.floor(lo / step) * step; t <= Math.ceil(hi / step) * step + step / 1e6; t += step) out.push(Number(t.toFixed(10)));
+  return out;
 }
 
 export function LineWidget({ w, height = 260 }: { w: WidgetSpec; height?: number }) {
   const xKey = w.x || Object.keys(w.data[0] || {})[0];
   const ys = yList(w.y);
   let ci = 0;
-  const data = {
-    labels: w.data.map((d) => String(d[xKey] ?? '')),
-    datasets: ys.map((y) => {
-      const base = isBaseline(y);
-      const color = base ? EXPECTED : SERIES[ci++ % SERIES.length];
-      return {
-        label: y,
-        data: w.data.map((d) => (d[y] === null || d[y] === undefined ? null : Number(d[y]))),
-        borderColor: color,
-        backgroundColor: color,
-        borderDash: base ? [6, 4] : undefined,
-        borderWidth: base ? 2 : 2.5,
-        pointRadius: 0,
-        pointHoverRadius: 4,
-        tension: 0,
-        spanGaps: false,
-      };
-    }),
-  };
+  const base = ys.map(isBaseline);
+  const colors = ys.map((_, i) => (base[i] ? EXPECTED : SERIES[ci++ % SERIES.length]));
+  const rows = toRows(w, xKey, ys);
+  // highlight: from~to 안에 드는 첫·마지막 눈금(문자열 비교)
+  const hl = w.highlight;
+  const xs = rows.map((r) => String(r.x));
+  const hx1 = hl ? xs.find((x) => x >= hl.from) : undefined;
+  const hx2 = hl ? [...xs].reverse().find((x) => x <= hl.to) : undefined;
+  const ticks = niceTicks(rows.flatMap((r) => ys.map((_, i) => r[`s${i}`] as number)));
+  const showHl = !!hl && hx1 !== undefined && hx2 !== undefined && hx1 <= hx2;
   return (
-    <div className="chart-box" style={{ height }}>
-      <Line
-        data={data}
-        plugins={[highlightPlugin]}
-        options={{
-          responsive: true,
-          maintainAspectRatio: false,
-          interaction: { mode: 'index', intersect: false },
-          plugins: {
-            legend: { display: ys.length > 1, position: 'top', align: 'end', labels: { usePointStyle: true, pointStyle: 'line', boxWidth: 28 } },
-            tooltip: { callbacks: { label: (c) => `${c.dataset.label}: ${fmt(c.parsed.y)} ${w.unit ?? ''}` } },
-            // @ts-expect-error custom plugin options
-            team2Highlight: { range: w.highlight ?? null },
-          },
-          scales: {
-            x: { ticks: { maxTicksLimit: 8, maxRotation: 0 }, grid: { display: false } },
-            y: { grid: { color: '#E5EAF0' }, title: { display: !!w.unit, text: w.unit } },
-          },
-        }}
-      />
+    <div>
+      <ChartHead w={w} ys={ys} colors={colors} dashed={base} />
+      <ChartContainer config={toConfig(ys, colors)} className="aspect-auto w-full" style={{ height }}>
+        <LineChart data={rows} margin={{ top: 4, right: 12, left: 0, bottom: 0 }}>
+          <CartesianGrid stroke={GRID} vertical={false} />
+          <XAxis dataKey="x" tickLine={false} axisLine={{ stroke: GRID }} interval="preserveStartEnd" minTickGap={36} />
+          <YAxis tickLine={false} axisLine={false} width={52} domain={ticks ? [ticks[0], ticks[ticks.length - 1]] : ['auto', 'auto']} ticks={ticks} tickFormatter={(v) => fmt(v, 0)} />
+          <Tooltip content={<ChartTooltipContent hideIndicator formatter={tipFormatter(w.unit)} />} />
+          {showHl && (
+            <ReferenceArea x1={hx1} x2={hx2} fill="#FDECEA" fillOpacity={0.9} stroke="none" ifOverflow="visible"
+              label={<HighlightLabel value={hl?.label} />} />
+          )}
+          {ys.map((y, i) => (
+            <Line key={y} dataKey={`s${i}`} name={y} type="linear" stroke={colors[i]} strokeWidth={base[i] ? 2 : 2.5}
+              strokeDasharray={base[i] ? '6 4' : undefined} dot={false} activeDot={{ r: 4 }} connectNulls={false} isAnimationActive={false} />
+          ))}
+        </LineChart>
+      </ChartContainer>
     </div>
   );
 }
@@ -259,43 +258,48 @@ export const COL_KO: Record<string, string> = {
 };
 
 const signed = new Set(['break_change_pct', 'peer_median_pct', 'excess_vs_peers', 'excess_pct']);
-
 export function TableWidget({ w, onRow, selected }: { w: WidgetSpec; onRow?: (row: Record<string, unknown>) => void; selected?: string }) {
   const cols = yList(w.y).length ? yList(w.y) : Object.keys(w.data[0] || {});
   const xKey = w.x || cols[0];
   return (
     <div className="table-wrap">
-      <table className="t">
-        <thead>
-          <tr>{cols.map((c) => <th key={c} className={typeof w.data[0]?.[c] === 'number' ? 'num' : ''}>{COL_KO[c] ?? c}</th>)}</tr>
-        </thead>
-        <tbody>
+      <Table>
+        <TableHeader className="bg-muted [&_tr]:border-0">
+          <TableRow className="border-0 hover:bg-transparent">
+            {cols.map((c) => (
+              <TableHead key={c} className={cn('h-9 px-2.5 text-[13px] font-semibold text-muted-foreground', typeof w.data[0]?.[c] === 'number' && 'text-right')}>
+                {COL_KO[c] ?? c}
+              </TableHead>
+            ))}
+          </TableRow>
+        </TableHeader>
+        <TableBody>
           {w.data.map((row, i) => (
-            <tr
+            <TableRow
               key={i}
-              className={`${onRow ? 'clickable' : ''} ${selected && String(row[xKey]) === selected ? 'sel' : ''}`}
+              data-state={selected && String(row[xKey]) === selected ? 'selected' : undefined}
+              className={cn(onRow && 'cursor-pointer')}
               onClick={onRow ? () => onRow(row) : undefined}
             >
               {cols.map((c) => {
                 const v = row[c];
                 const n = typeof v === 'number';
-                const cls = n ? `num ${(c === 'break_change_pct' || c === 'excess_vs_peers' || c === 'excess_pct') && v > 0 ? 'pos' : ''}` : '';
+                const up = n && signed.has(c) && v > 0;
                 return (
-                  <td key={c} className={cls}>
-                    {n && signed.has(c) && v > 0 ? '+' : ''}
+                  <TableCell key={c} className={cn('px-2.5 py-2', n && 'text-right tabular-nums', up && 'text-[#B42318]')}>
+                    {up ? '+' : ''}
                     {fmt(v, 1)}
                     {n && c === 'excess_vs_peers' ? '%p' : n && signed.has(c) ? '%' : ''}
-                  </td>
+                  </TableCell>
                 );
               })}
-            </tr>
+            </TableRow>
           ))}
-        </tbody>
-      </table>
+        </TableBody>
+      </Table>
     </div>
   );
 }
-
 /** 점 지도. dense(점 많음) = 작은 점, compact = 근거 패널용 미니 지도 */
 /**
  * 가상 배치 좌표 정리. 좌표가 한 점(범위 < 2%p)이면 이름순 격자, 좁은 영역(< 60%p)에 몰려 있으면
