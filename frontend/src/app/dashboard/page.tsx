@@ -18,6 +18,8 @@ interface Candidate {
   code: string;
   month: string;
   excess: number;
+  /** 백엔드가 만든 질문(기간 포함). 화면이 직접 만들다 기간을 빠뜨리지 않게 그대로 쓴다 */
+  q: string;
 }
 
 /** 저장본 다시 열기 결과 */
@@ -140,6 +142,7 @@ export default function DashboardPage() {
     const bar = brief?.widgets.find((w) => w.type === 'bar' && w.y === 'excess_kwh');
     return (bar?.data || []).slice(0, 3).map((d) => ({
       name: String(d.label), code: String(d.code ?? ''), month: String(d.month ?? ''), excess: Number(d.excess_kwh),
+      q: String(d.q ?? ''),
     }));
   }, [brief]);
   const campusRows = useMemo(() => brief?.widgets.find((w) => w.type === 'campus_map')?.data ?? [], [brief]);
@@ -152,8 +155,15 @@ export default function DashboardPage() {
   const basisLabel = meta?.expected_basis || FALLBACK_BASIS;
 
   const questionFor = useCallback(
-    (name: string) => brief?.suggestions?.find((s) => s.startsWith(`${name} `) && s.endsWith('왜 많이 썼어?')) ?? `${name} 왜 많이 썼어?`,
-    [brief],
+    (name: string) => {
+      const c = candidates.find((x) => x.name === name);
+      if (c?.q) return c.q; // 브리핑 후보: 백엔드 질문 그대로(예: '제2공학관(재료관) 5월 왜 많이 썼어?')
+      // 주의 목록(같은 브리핑 기간): 1순위 질문의 기간 말을 붙인다
+      const span = candidates[0]?.q.match(/\s(\d{1,2}월|최근 30일) 왜 많이 썼어\?$/)?.[1];
+      return brief?.suggestions?.find((s) => s.startsWith(`${name} `) && s.endsWith('왜 많이 썼어?'))
+        ?? `${name}${span ? ` ${span}` : ''} 왜 많이 썼어?`;
+    },
+    [brief, candidates],
   );
   const pick = useCallback(
     (name: string) => {
@@ -212,10 +222,9 @@ export default function DashboardPage() {
       showError(e);
     }
   };
-  /** 결과 카드의 '이 조사 저장': 그 조사까지의 대화(대상·기간 맥락)를 함께 저장해 다시 열 때 같은 대상이 유지된다 */
+  /** 결과 카드의 '이 조사 저장': 그 질문 하나만 저장(질문에 대상·기간이 들어 있어 다시 열어도 같은 결과, 앞 질문까지 재실행하지 않는다) */
   const onSaveEntry = async (en: Entry, name: string) => {
-    const upto = sessionQs.indexOf(en.question);
-    const qs = upto >= 0 ? sessionQs.slice(Math.max(0, upto - 2), upto + 1) : [en.question];
+    const qs = [en.question];
     try {
       await api.saveDashboard(userId, name, qs);
       setSavedQs((s) => [...new Set([...s, en.question])]);
@@ -453,7 +462,7 @@ function WatchList({ candidates, rows, picked, busy, loading, period, basis, onP
                 <span className="code">{b.code}</span>
                 <span className="nm">{b.name}</span>
                 <span className="v">{b.pct !== null ? `${b.pct > 0 ? '+' : ''}${b.pct.toFixed(1)}%` : '—'}</span>
-                {b.pri && <span className="pri">◆ 우선 조사{b.excess ? ` · 초과 ${fmt(b.excess)} kWh` : ''}</span>}
+                {b.pri && <span className="pri">◆ 우선 조사{b.excess ? ` · 이상일 초과 ${fmt(b.excess)} kWh` : ''}</span>}
               </button>
             </li>
           ))}

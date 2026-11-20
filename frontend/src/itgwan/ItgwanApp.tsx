@@ -115,6 +115,9 @@ export default function ItgwanApp() {
   const [campus, setCampus] = useState<CampusFile | null>(null);
   const [campusRetry, setCampusRetry] = useState(0);
   const [campusMetaState, setCampusMetaState] = useState<'loading' | 'ready' | 'failed'>('loading');
+  // 캠퍼스 첫 화면 그래프: 캠퍼스 월별 전기(/meta campus_monthly) + 기준일 브리핑 1순위(/briefing, 배포 때 미리 계산됨)
+  const [campusMonthly, setCampusMonthly] = useState<{ month: string; kwh: number }[]>([]);
+  const [briefLead, setBriefLead] = useState<{ name: string; q: string; month: string; pct: number | null } | null>(null);
   const [campusMapFailed, setCampusMapFailed] = useState(false);
   const [campusData, setCampusData] = useState<Set<string>>(new Set());
   const campusNames = useRef<Map<string, string>>(new Map()); // 건물 번호 → 백엔드 건물 이름(질문용)
@@ -146,12 +149,20 @@ export default function ItgwanApp() {
     setCampusMetaState('loading'); setCampusMapFailed(false);
     fetch(`${BASE_PATH}/itgwan/campus.json`).then((r) => { if (!r.ok) throw new Error('campus'); return r.json(); })
       .then(setCampus).catch(() => setCampusMapFailed(true));
-    apiGet<{ buildings?: { building_code?: string; building_id?: string; name?: string }[] }>('/meta').then((m) => {
+    apiGet<{ buildings?: { building_code?: string; building_id?: string; name?: string }[]; campus_monthly?: { month: string; kwh: number }[] }>('/meta').then((m) => {
+      setCampusMonthly(m.campus_monthly ?? []);
       const bs = m.buildings || [];
       campusNames.current = new Map(bs.filter((b) => buildingCode(b)).map((b) => [buildingCode(b), String(b.name ?? '')]));
       setCampusData(new Set(bs.map(buildingCode).filter(Boolean)));
       setCampusMetaState('ready');
     }).catch(() => setCampusMetaState('failed'));
+    apiGet<AskResponse>('/briefing?userId=campus').then((b) => {
+      const row = b.widgets?.find((w) => w.type === 'bar' && w.y === 'excess_kwh')?.data?.[0];
+      if (!row?.q) return;
+      const name = String(row.label);
+      const map = b.widgets?.find((w) => w.type === 'campus_map')?.data?.find((r) => String(r.name) === name);
+      setBriefLead({ name, q: String(row.q), month: String(row.month ?? ''), pct: typeof map?.value === 'number' ? (map.value as number) : null });
+    }).catch(() => setBriefLead(null));
   }, [campusRetry]);
   useEffect(() => {
     let snap: ReturnType<typeof setTimeout> | undefined;
@@ -207,7 +218,9 @@ export default function ItgwanApp() {
     if (!(b.code && campusData.has(b.code))) return;
     const name = campusNames.current.get(b.code) || b.name;
     if (!name) return;
-    location.href = `${BASE_PATH}/dashboard/?q=${encodeURIComponent(`${name} 왜 많이 썼어?`)}`;
+    // 브리핑 1순위 건물이면 브리핑과 같은 기간으로 조사(달 없이 물으면 지난주로 조사돼 이상이 안 보인다)
+    const q = briefLead && briefLead.name === name ? briefLead.q : `${name} 왜 많이 썼어?`;
+    location.href = `${BASE_PATH}/dashboard/?q=${encodeURIComponent(q)}`;
   };
 
   // 첫 화면: 대표 이상(API 첫 항목)의 주. 단 NEXT_PUBLIC_ITGWAN_DATA_URL 이 있으면 그 주. API가 안 되면 오프라인 가상.
@@ -386,7 +399,7 @@ export default function ItgwanApp() {
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
   if (err) return <div className="itg-root"><div className="itg-loading" role="alert"><b>IT관 데이터를 불러오지 못했습니다.</b><p>연결을 확인한 뒤 다시 시도해 주세요.</p><button className="itg-why" onClick={() => location.reload()}>다시 불러오기</button><a href={`${BASE_PATH}/dashboard/`}>대시보드로 가기</a></div></div>;
-  if (!file || !usage) return <div className="itg-root"><div className="itg-loading" role="status" aria-busy="true"><div className="itg-loading-bars" aria-hidden="true"><i /><i /><i /></div><b>IT관을 준비하고 있습니다</b><p>도면과 호실별 사용량을 불러오는 중 · {waitingSeconds}초</p>{waitingSeconds >= 6 && <small>첫 연결에는 시간이 걸릴 수 있습니다. 연결이 지연되면 저장된 가상 데이터를 확인합니다.</small>}<a href={`${BASE_PATH}/dashboard/`}>오늘의 브리핑 보기 →</a></div></div>;
+  if (!file || !usage) return <div className="itg-root"><div className="itg-loading" role="status" aria-busy="true"><div className="itg-loading-bars" aria-hidden="true"><i /><i /><i /></div><b>IT관을 준비하고 있습니다</b><p>도면과 호실별 사용량을 불러오는 중 · {waitingSeconds}초</p>{waitingSeconds >= 6 && <small>첫 연결에는 시간이 걸릴 수 있습니다. 연결이 지연되면 저장된 가상 데이터를 확인합니다.</small>}<a href={`${BASE_PATH}/dashboard/`}>기준일 브리핑 보기 →</a></div></div>;
 
   const day = dayOf(usage, hour);
   const dowOf = (d: number) => (usage.start.getDay() + 6 + d) % 7; // 월=0
@@ -613,10 +626,11 @@ export default function ItgwanApp() {
         {/* 계측 텍스트 블록: 실제 값만(가짜 지표 없음) */}
         <section className="itg-card hud-sys">
           <p className="big"><span>{ymd(now).slice(5).replace('-', '.')}({DOW[dowOf(day)]}) {hourOf(hour)}–{hourOf(hour) + 1}시 평균</span><b>{fmt(nowKw)}</b><i>kW</i></p>
+          <DaySpark usage={usage} day={day} hour={hour} />
           <p>하루 <b>{fmt(todayKwh)} kWh</b> · 최대 <b>{hourOf(peak.k)}시 {fmt(peak.kw)} kW</b></p>
           <p className="hud-status" title={`이상 목록: ${apiAnoms ? (snapshot ? '저장본' : '서버 조회') : '화면 계산'} · AI 질문: ${{ idle: '질문 전', asking: '분석 중', ok: '응답 완료', fail: '연결 실패' }[ai]}`}>
             가상 데이터 · {online ? '1~10월 사후 분석' : <b className="warn">화면 내장 주</b>}
-            {' · '}<b className={apiAnoms && !snapshot ? 'ok' : 'warn'}>{apiAnoms ? (snapshot ? '저장본' : '실시간') : '화면 계산'}</b>
+            {' · '}<b className={apiAnoms && !snapshot ? 'ok' : 'warn'}>{apiAnoms ? (snapshot ? '저장본' : '서버 조회') : '화면 계산'}</b>
             {' · '}AI <b className={ai === 'ok' ? 'ok' : ai === 'fail' ? 'warn' : ''}>{{ idle: '대기', asking: '분석 중', ok: '응답', fail: '실패' }[ai]}</b></p>
           {!online && <p>내장된 {fmtDay(weekStart)}–{fmtDay(weekEnd)}만 조회할 수 있습니다.</p>}
           <form className="itg-room-find" onSubmit={(e) => {
@@ -774,9 +788,12 @@ export default function ItgwanApp() {
           <div className="cmp-head-r">
             <span className="itg-badge">가상 데이터 · 실시간 계량 아님</span>
             <ThemeToggle className="itg-link" />
-            <a className="itg-link" href={`${BASE_PATH}/dashboard/`}>오늘의 브리핑 →</a>
+            <a className="itg-link" href={`${BASE_PATH}/dashboard/`}>기준일 브리핑 →</a>
           </div>
         </header>
+      )}
+      {!free && campusMonthly.length > 1 && (
+        <CampusTrend data={campusMonthly} lead={briefLead} onLead={() => { if (briefLead) location.href = `${BASE_PATH}/dashboard/?q=${encodeURIComponent(briefLead.q)}`; }} />
       )}
       <div className="cmp-caption" aria-hidden={free}><span className="cmp-badge me">102</span><b>IT관</b></div>
       <p className="cmp-credit">{campus?.source ?? '© OpenStreetMap contributors · 건물 번호: 부산대학교 캠퍼스맵'}</p>
@@ -788,6 +805,48 @@ export default function ItgwanApp() {
       )}
     </div>
     </>
+  );
+}
+
+/** 계측 블록: 그날 IT관 24시간 합계 kW 미니 꺾은선(있는 usage 데이터만, 새 API 없음). 지금 시각 = 점 */
+function DaySpark({ usage, day, hour }: { usage: Usage; day: number; hour: number }) {
+  const kws = Array.from({ length: 24 }, (_, h) => buildingAt(usage, Math.min(usage.hours - 1, day * 24 + h)));
+  const hi = Math.max(1e-6, ...kws), lo = Math.min(...kws);
+  const X = (h: number) => 2 + (h * 236) / 23;
+  const Y = (v: number) => 34 - ((v - lo) / Math.max(1e-6, hi - lo)) * 30;
+  const cur = hour - day * 24;
+  return (
+    <svg className="itg-spark" viewBox="0 0 240 38" role="img" aria-label={`그날 24시간 IT관 전력: ${fmt(lo)}~${fmt(hi)} kW`}>
+      <path d={kws.map((v, h) => `${h ? 'L' : 'M'}${X(h).toFixed(1)},${Y(v).toFixed(1)}`).join('')} fill="none" style={{ stroke: 'var(--hud-accent)' }} strokeWidth={1.6} />
+      {cur >= 0 && cur < 24 && <circle cx={X(cur)} cy={Y(kws[cur])} r={3} style={{ fill: 'var(--hud-mark)' }} />}
+    </svg>
+  );
+}
+
+/** 캠퍼스 첫 화면 카드: 월별 캠퍼스 전기 꺾은선(가상) + 기준일 브리핑 1순위. 글 최소, 그래프 우선 */
+function CampusTrend({ data, lead, onLead }: { data: { month: string; kwh: number }[]; lead: { name: string; q: string; month: string; pct: number | null } | null; onLead: () => void }) {
+  const W = 300, H = 96, PX = 8, PY = 10;
+  const vs = data.map((d) => d.kwh);
+  const lo = Math.min(...vs), hi = Math.max(...vs);
+  const X = (i: number) => PX + (i * (W - 2 * PX)) / (data.length - 1);
+  const Y = (v: number) => H - PY - ((v - lo) / Math.max(1, hi - lo)) * (H - 2 * PY);
+  const path = data.map((d, i) => `${i ? 'L' : 'M'}${X(i).toFixed(1)},${Y(d.kwh).toFixed(1)}`).join(' ');
+  const li = lead ? data.findIndex((d) => d.month === lead.month) : -1;
+  const mo = (m: string) => `${Number(m.slice(5))}월`;
+  return (
+    <section className="cmp-trend hud" aria-label="캠퍼스 월별 전기 사용량">
+      <h3>캠퍼스 전기 · 월별 <small>가상 · {mo(data[0].month)}–{mo(data[data.length - 1].month)}</small></h3>
+      <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={`최고 ${mo(data[vs.indexOf(hi)].month)} ${Math.round(hi / 1000).toLocaleString('ko-KR')} MWh`}>
+        <path d={path} fill="none" stroke="var(--hud-accent)" strokeWidth="2" />
+        {li >= 0 && <circle cx={X(li)} cy={Y(data[li].kwh)} r="4.5" fill="var(--hud-alert)" />}
+      </svg>
+      <div className="cmp-trend-axis num"><span>{mo(data[0].month)}</span><span>{Math.round(lo / 1000).toLocaleString('ko-KR')}–{Math.round(hi / 1000).toLocaleString('ko-KR')} MWh</span><span>{mo(data[data.length - 1].month)}</span></div>
+      {lead && (
+        <button className="cmp-trend-lead" onClick={onLead}>
+          ◆ 먼저 확인: {lead.name} {lead.month ? mo(lead.month) : ''}{lead.pct !== null ? ` ${lead.pct > 0 ? '+' : ''}${lead.pct.toFixed(1)}%` : ''} →
+        </button>
+      )}
+    </section>
   );
 }
 
@@ -807,20 +866,20 @@ function RoomDetail({ d, hour, note }: { d: TwinRoomDetail; hour: number; note?:
   const m = d.month;
   const max = Math.max(1e-6, ...d.hourly.flatMap((x) => [x.kwh, x.usual_kwh]));
   const X = (h: number) => 30 + h * (206 / 23); // 왼쪽 26px = Y축 눈금
-  const Y = (v: number) => 64 - (v / max) * 56;
+  const Y = (v: number) => 112 - (v / max) * 102; // 높이 120 (발표 화면에서 읽히게)
   const line = (k: 'kwh' | 'usual_kwh') => d.hourly.map((x, i) => `${i ? 'L' : 'M'}${X(x.hour).toFixed(1)},${Y(x[k]).toFixed(1)}`).join('');
   const mMax = m ? Math.max(m.kwh, m.term_max_kwh, m.peers_median_kwh, 1e-6) : 1;
   const mon = (v: string | number) => `${Number(String(v).slice(-2))}월`;
   return (
     <>
-      <svg className="itg-line" viewBox="0 0 240 70" role="img" aria-label="24시간 실제와 평소">
+      <svg className="itg-line" viewBox="0 0 240 120" role="img" aria-label="24시간 실제와 평소">
         {[0, 0.5, 1].map((t) => (
           <g key={t}>
             <line x1={28} x2={238} y1={Y(max * t)} y2={Y(max * t)} style={{ stroke: 'var(--hud-sub)' }} strokeOpacity={0.25} />
             <text x={25} y={Y(max * t) + 3} textAnchor="end" fontSize={9} style={{ fill: 'var(--hud-sub)' }}>{fmt(max * t, max < 10 ? 1 : 0)}</text>
           </g>
         ))}
-        <line x1={X(hour)} x2={X(hour)} y1={4} y2={66} style={{ stroke: 'var(--hud-mark)' }} strokeOpacity={0.7} />
+        <line x1={X(hour)} x2={X(hour)} y1={4} y2={114} style={{ stroke: 'var(--hud-mark)' }} strokeOpacity={0.7} />
         <path d={line('usual_kwh')} fill="none" style={{ stroke: 'var(--hud-sub)' }} strokeWidth={1.2} strokeDasharray="3 3" />
         <path d={line('kwh')} fill="none" style={{ stroke: 'var(--hud-accent)' }} strokeWidth={1.8} />
       </svg>
