@@ -58,6 +58,7 @@ class State(TypedDict, total=False):
     intent: str
     compose_ok: bool
     blocked: str  # Bedrock Guardrail 차단 문구 (있으면 도구를 부르지 않고 이 문구로 답한다)
+    target: dict  # 화면이 보고 있는 건물(요청 context)을 이 질문의 대상으로 쓸 때 {"building_id", "name"} (screen_target)
 
 
 def _t(state: State, step: str, tool: str, inp: Any, out: str, t0: float) -> None:
@@ -97,6 +98,27 @@ def _clean_history(history: list | None) -> list:
     return clean_history(out)  # 그다음 limits 제한(user/assistant만, 최근 6개, 각 300자)
 
 
+# 캠퍼스 전체·여러 건물을 묻는 말: 화면에서 보고 있는 건물이 있어도 그 건물로 좁히지 않는다
+_WIDE = re.compile(r"캠퍼스|전체|모든\s*건물|어느\s*건물|어떤\s*건물|건물들|이상한\s*건물|건물\s*(?:top|순위|상위)|top\s*\d*\s*건물", re.I)
+
+
+def screen_target(context: dict | None, q: str) -> dict | None:
+    """요청 context.building_code(화면에서 보고 있는 건물)를 이 질문의 대상으로 쓸지 정한다.
+    질문이 건물을 직접 말하거나 캠퍼스 전체를 물으면 None(질문이 우선). 모르는 번호도 None.
+    호실 번호('310호')는 같은 번호의 건물(310)로 보지 않는다."""
+    code = str((context or {}).get("building_code") or "").strip()
+    if not code:
+        return None
+    b = A.buildings()
+    hit = b[b.building_id == code]
+    if hit.empty:
+        return None
+    text = re.sub(r"\d{3,4}(?:-\d)?\s*호", " ", q)
+    if A.resolve_buildings(text) or _WIDE.search(text):
+        return None
+    return {"building_id": code, "name": str(hit.iloc[0]["name"])}
+
+
 def _log_llm_error(step: str, e: Exception) -> None:
     print(f"[agent] {step} {type(e).__name__}: {str(e)[:500]}")
 
@@ -131,7 +153,9 @@ JSON만 출력:
 
 def understand(state: State) -> State:
     t0 = time.time()
-    q = state["question"]
+    tgt0 = state.get("target")
+    # 화면 대상 건물이 있으면 '<건물 이름> <질문>'으로 해석한다(규칙·LLM 공통). 화면·trace·답변에는 원래 질문을 쓴다
+    q = f"{tgt0['name']} {state['question']}" if tgt0 else state["question"]
     plan = None
     src = "rule"
     if config.LLM_PROVIDER in ("bedrock", "claude_cli"):
@@ -146,17 +170,18 @@ def understand(state: State) -> State:
                                     sites=", ".join(sorted(A.buildings().site.unique())),
                                     tools="\n".join(f"- {k}: {v}" for k, v in INTENTS.items()), periods=PERIODS)
         try:
-            plan = complete_json(sys, f"이전 대화:\n{_history_text(state.get('history'))}\n\n질문: {q}", name="understand")
+            screen = f"화면에서 보고 있는 건물: {tgt0['name']}({tgt0['building_id']}). 질문에 대상이 없으면 이 건물이다.\n" if tgt0 else ""
+            plan = complete_json(sys, f"{screen}이전 대화:\n{_history_text(state.get('history'))}\n\n질문: {q}", name="understand")
             src = "llm"
         except GuardrailBlocked as e:  # 프롬프트 공격·유해 질문: 규칙 기반으로 우회하지 않고 차단 문구로 끝낸다
             state["blocked"] = str(e)
             state["plan"] = {"intent": "chat", "calls": [], "assumption": None}
             state["intent"] = "chat"
-            _t(state, "understand", "guardrail", q, "Bedrock Guardrail 차단", t0)
+            _t(state, "understand", "guardrail", state["question"], "Bedrock Guardrail 차단", t0)
             return state
         except LLMError as e:
             _log_llm_error("understand", e)
-            _t(state, "understand", "llm", q, f"{LLM_FAIL} → 규칙 기반으로 대체", t0)
+            _t(state, "understand", "llm", state["question"], f"{LLM_FAIL} → 규칙 기반으로 대체", t0)
             t0 = time.time()
     if not plan:
         plan = rule_understand(q, state.get("history"), state.get("site"))
@@ -166,7 +191,9 @@ def understand(state: State) -> State:
     state["intent"] = plan["intent"]
     bids = sorted({b for c in plan["calls"] for b in (c.get("args") or {}).get("building_ids") or []})
     tgt = "".join(f" building={b}" for b in bids)  # 근거 패널이 '대상'으로 읽는다
-    _t(state, "understand", src, q, f"intent={plan['intent']}{tgt} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
+    if tgt0:
+        tgt += f" 화면 대상={tgt0['building_id']}"
+    _t(state, "understand", src, state["question"], f"intent={plan['intent']}{tgt} calls={json.dumps(plan['calls'], ensure_ascii=False)}"[:400], t0)
     return state
 
 
@@ -723,7 +750,8 @@ def build_graph():
 _graph = None
 
 
-def ask(question: str, history: list | None = None, site: str | None = None) -> dict:
+def ask(question: str, history: list | None = None, site: str | None = None, context: dict | None = None) -> dict:
+    """context = 화면이 보고 있는 것 (api-contract: {"building_code": "102"}). 질문에 대상이 없을 때만 대상 건물로 쓴다."""
     global _graph
     if _graph is None:
         _graph = build_graph()
@@ -731,8 +759,10 @@ def ask(question: str, history: list | None = None, site: str | None = None) -> 
 
     h = langfuse_handler()
     cfg = {"callbacks": [h], "run_name": "team2-ask"} if h else {}
-    out = _graph.invoke({"question": question.strip()[:QUESTION_CHARS], "history": _clean_history(history), "trace": [],
-                         "site": A.site_of(site)}, config=cfg)
+    q = question.strip()[:QUESTION_CHARS]
+    tgt = screen_target(context, q)
+    out = _graph.invoke({"question": q, "history": _clean_history(history), "trace": [],
+                         "site": A.site_of(site), **({"target": tgt} if tgt else {})}, config=cfg)
     flush()
     return {"answer": out.get("answer", ""), "widgets": out.get("widgets", []), "trace": out.get("trace", []),
             "intent": out.get("intent"), "suggestions": out.get("suggestions", []), "focus": out.get("focus"),

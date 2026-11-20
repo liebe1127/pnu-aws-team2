@@ -23,11 +23,17 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 요청
 ```json
 {"question": "최근 달 전기 사용량 Top 5 건물", "userId": "u1",
- "history": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
+ "history": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}],
+ "context": {"building_code": "102"}}
 ```
 - `history`: 최근 대화 최대 6개 (프론트가 보관·전송). 후속 질문("왜?", "그거 비교해 줘") 해석용.
   서버는 `role`이 `user`/`assistant`인 항목만 쓰고, 최근 6개, `content`는 각 300자로 자른다(넘어도 오류 없이 자름).
-- `question`: 500자까지 쓴다(넘는 부분은 자름).
+- `question`: 500자까지 쓴다(넘는 부분은 자름). 프론트는 질문 문장을 바꾸지 않고 그대로 보낸다(화면 맥락은 `context`로).
+- `context` (선택, 2026-11-21): 화면이 지금 보고 있는 것. `building_code` = 3D로 열어 둔 건물 번호(예: IT관 `"102"`).
+  - 질문에 대상 건물이 없을 때만 그 건물로 해석한다("9층에서 가장 많이 쓰는 방?" → IT관 호실 순위). 질문이 건물을 직접 말하거나 캠퍼스 전체("캠퍼스", "전체", "어느 건물", "이상한 건물" 등)를 물으면 무시한다. 호실 번호("310호")는 같은 번호의 건물로 보지 않는다.
+  - 모르는 번호·형식이 틀린 값은 오류 없이 무시한다.
+  - `context`가 있으면 미리 계산된 답을 쓰지 않고 실시간으로 답한다.
+  - 모든 화면이 같은 `POST /ask`·같은 에이전트 경로를 쓴다. 화면에 따라 다른 것은 이 `context`뿐이다.
 - Bedrock Guardrail이 질문·도구 결과·답변을 막으면 `answer` = 차단 문구, `widgets` = `[]`, `focus` = `null`, trace의 `tool` = `guardrail`.
 
 응답
@@ -73,7 +79,7 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 ## IT관 디지털 트윈 (초안, 2026-11-20 — 팀 확정 전. 상세: `.kiro/specs/digital-twin/design.md`)
 LLM을 부르지 않는 조회 API. 데이터는 모두 가상(`"virtual": true`)이다.
 - **구현됨 (2026-11-20, B):** `GET /twin?start=YYYY-MM-DD&days=1..7` → `{"start": "2026-08-03T00:00", "hours": 168, "rooms": {room_id: [kWh × hours]}, "virtual": true, "source": "..."}`
-  - 데이터: C의 `it_room_hourly` (2026-01-01 ~ 10-31, 방 176개). `/itgwan` 화면이 `NEXT_PUBLIC_ITGWAN_DATA_URL`로 읽는 형식 A와 같다
+  - 데이터: C의 `it_room_hourly` (2026-01-01 ~ 10-31, 방 176개). 대시보드 IT관 3D 보기가 `NEXT_PUBLIC_ITGWAN_DATA_URL`로 읽는 형식 A와 같다
   - 기간 밖·형식 오류는 `400`. 아래 `rooms[].level` 등 확장 형식은 아직 초안
 - `GET /twin?date=YYYY-MM-DD` → `{"building", "virtual", "date", "term", "floors": [{"floor", "height_m", "outline"}],
   "rooms": [{"room_id", "floor", "use", "area_m2", "shape", "kwh": [24], "level": [24], "scheduled": [24]}]}`
