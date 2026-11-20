@@ -34,6 +34,8 @@ NAME = {"703": "미술관", "706": "경암체육관", "701": "제2사범관", "6
 DROP = {"512": "테니스장 번호가 OSM '국제관'에 붙어 있었다", "204": "지하주차장 번호가 캠퍼스 밖 OSM 'NC백화점'에 붙어 있었다"}
 # 516 경제통상관은 맞는 윤곽을 찾지 못해 번호를 뗀다(608 윤곽에 잘못 붙어 있었음)
 UNSET = {"516"}
+# 부속 건물(공식 번호 "본관-1"): OSM 윤곽이 없어 본관 바로 옆에 연면적만큼의 1층 정사각형으로 놓는다(위치 추정, annex_of·guess 표시)
+ANNEX = {"703-1": ("703", "조형학과 실습실", 144.0), "410-1": ("410", "유체충격 시험연구동", 63.0)}
 
 
 def xy(lat: float, lng: float) -> tuple[float, float]:
@@ -88,9 +90,25 @@ def main() -> None:
         if code in GUESS:
             (same or bs[-1])["guess"] = True
         log.append(f"- {code} {name}: {'고침' if same else '추가'} ({why})")
+    bs[:] = [b for b in bs if b.get("code") not in ANNEX]  # 다시 실행해도 같은 결과
+    box = lambda P: (min(p[0] for p in P), min(p[1] for p in P), max(p[0] for p in P), max(p[1] for p in P))
+    for code, (parent, name, sqm) in ANNEX.items():
+        pb = next(b for b in bs if b.get("code") == parent)
+        x0, y0, x1, y1 = box(pb["poly"])
+        h = max(4.0, math.sqrt(sqm)) / 2  # 반 변(m)
+        gap = 3.0
+        cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
+        # 남·동·서·북 순(기본 카메라가 남동쪽에서 보므로 본관에 가리지 않게)으로 본관 옆 자리 중 다른 건물과 안 겹치는 첫 곳
+        for px, py in [(cx, y0 - gap - h), (x1 + gap + h, cy), (x0 - gap - h, cy), (cx, y1 + gap + h)]:
+            q = (px - h, py - h, px + h, py + h)
+            if not any(b is not pb and (lambda r: r[0] < q[2] and q[0] < r[2] and r[1] < q[3] and q[1] < r[3])(box(b["poly"])) for b in bs):
+                break
+        sq = [[round(px - h, 1), round(py - h, 1)], [round(px + h, 1), round(py - h, 1)], [round(px + h, 1), round(py + h, 1)], [round(px - h, 1), round(py + h, 1)], [round(px - h, 1), round(py - h, 1)]]
+        bs.append({"code": code, "name": name, "zone": int(code[0]), "levels": 1, "poly": sq, "annex_of": parent, "guess": True})
+        log.append(f"- {code} {name}: 추가 ({parent} 옆 {round(2 * h)}×{round(2 * h)} m, 위치 추정)")
     campus["numbered"] = sorted(c for c in {b.get("code") for b in bs} if c)
     campus["unmatched"] = sorted(set(campus.get("unmatched", [])) - set(campus["numbered"]) | (DROP.keys() | UNSET))
-    campus["patched"] = "data_prep/patch_campus_map.py: 703·706·701·609·608 OSM 이름으로 추가·고침, 705 위치 추정, 512·204·516 번호 뗌"
+    campus["patched"] = "data_prep/patch_campus_map.py: 703·706·701·609·608 OSM 이름으로 추가·고침, 705 위치 추정, 703-1·410-1 부속(본관 옆 위치 추정), 512·204·516 번호 뗌"
     OUT.write_text(json.dumps(campus, ensure_ascii=False, separators=(",", ":")))
     print("\n".join(log))
     print("지도에 윤곽 없는 공식 번호:", campus["unmatched"])

@@ -82,6 +82,7 @@
 
 /* 지도 배지: 둥근 어두운 꼬리표, 선택 건물 = 라임 */
 .v2 .campus-pane .cmp-badge { background: rgba(18, 20, 22, 0.85); color: var(--ink); border-color: transparent; border-radius: 999px; }
+.v2 .campus-pane .cmp-badge.annex { border: 1px dashed var(--dim); }
 .v2 .campus-pane .cmp-badge.sel { background: var(--lime); color: var(--lime-ink); font-weight: 700; opacity: 1; min-width: 28px; height: 20px; }
 .v2 .campus-pane .cmp-tip { background: rgba(18, 20, 22, 0.92); color: var(--ink); border-color: var(--line); }
 .v2 .campus-pane .cmp-tip span { color: var(--dim); }
