@@ -73,7 +73,7 @@ export const AREA_M2 = (r: Room) => r.w * r.h * 0.7 * 0.7; // 1 단위 = 0.7 m �
 export async function loadRoomUsage(floors: Floor[]): Promise<Usage> {
   const url = process.env.NEXT_PUBLIC_ITGWAN_DATA_URL;
   if (url) {
-    const r = await fetch(url);
+    const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
     if (!r.ok) throw new Error(`데이터 ${r.status}`);
     const j = await r.json();
     return Array.isArray(j) ? fromRows(j) : fromWeek(j);

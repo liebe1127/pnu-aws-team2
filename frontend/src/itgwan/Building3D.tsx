@@ -32,6 +32,7 @@ export interface SceneProps {
   focus: { kind: 'building' } | { kind: 'floor'; level: number } | { kind: 'room'; id: string } | { kind: 'ext'; view: 'front' | 'rear' | 'corner' | 'zoom'; room?: string };
   mode: 'exterior' | 'interior';
   onPickRoom: (id: string) => void;
+  onClearSelection?: () => void;
   // 첫 화면 스크롤 서사: 진행도 0(캠퍼스) → 1(IT관 자유 조작). 없으면 바로 IT관
   scroll?: React.MutableRefObject<number>;
   campus?: CampusFile | null;
@@ -384,7 +385,7 @@ function Scene(props: SceneProps) {
       <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
         sky={sky} fade={fade} onPickRoom={props.onPickRoom} />
       {/* 지면: 검정 원판 + 희미한 격자(계측 무대) + 바닥 조준 원 */}
-      <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]}>
+      <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} onClick={(e) => { if ((!props.scroll || props.scroll.current >= FREE_AT) && e.delta <= 4) { e.stopPropagation(); props.onClearSelection?.(); } }}>
         <circleGeometry args={[60, 64]} />
         <meshBasicMaterial color={C.stage} />
       </mesh>
@@ -429,7 +430,7 @@ function GroundRing() {
 export default function Building3D(props: SceneProps) {
   return (
     <Canvas shadows={props.shadows} dpr={[1, 1.75]} camera={{ position: [10.5, 0.45, -13.2], fov: 40, near: 0.4, far: 1600 }}
-      gl={{ antialias: true, preserveDrawingBuffer: true }}>
+      gl={{ antialias: true, preserveDrawingBuffer: true }} onPointerMissed={(e) => { if (e.type === 'click' && (!props.scroll || props.scroll.current >= FREE_AT)) props.onClearSelection?.(); }}>
       <Scene {...props} />
     </Canvas>
   );

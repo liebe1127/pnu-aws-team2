@@ -186,11 +186,12 @@ export default function Campus({ campus, status, visible, overlay, onPick }: {
     head.textContent = `${b.code ? b.code + ' ' : ''}${b.name || '이름 없는 건물'}`;
     el.appendChild(head);
     const sub = document.createElement('span');
-    sub.textContent = note || (b.code && status.data.has(b.code) ? '사용량 데이터 있음' : '사용량 데이터 없음');
+    sub.textContent = b.code === '102' ? '클릭하면 IT관으로 줌인'
+      : (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 대시보드에서 원인 조사' : '사용량 데이터 없음');
     el.appendChild(sub);
     el.style.display = 'block';
     el.style.transform = `translate(${e.nativeEvent.offsetX + 14}px, ${e.nativeEvent.offsetY + 14}px)`;
-    document.body.style.cursor = 'pointer';
+    document.body.style.cursor = b.code === '102' || (b.code && status.data.has(b.code)) ? 'pointer' : 'default';
     (el as HTMLElement & { _b?: CampusBuilding })._b = b;
   };
   const untip = () => {
