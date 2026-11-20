@@ -31,8 +31,8 @@ SCHEMA_DOC = """\
   kwh(일 사용량, 이상값 제외), expected_kwh(기온·주말·휴일·방학 보정 예상), residual(kwh-expected_kwh), residual_z(표준화 잔차, 3 이상이면 이상),
   avg_temp(℃), hdd, cdd(난방도·냉방도, 기준 18℃), is_weekend, is_holiday, is_break(방학)
 - energy_hourly: 건물×미터×시간. building_id, ts(TIMESTAMP), meter, value(kWh), is_outlier(BOOLEAN, 합계에서 제외), air_temp
-- buildings: 건물. building_id, name(짧은 이름, 예 'Delia'), site_id(캠퍼스 이름, 예 'Bull','Fox','Lamb' — 15개), use(용도),
-  sqm(연면적 m²), cluster(패턴 묶음: 24시간 가동형|주간 강의형|냉방 민감형|주말 사용형), weekend_ratio, night_ratio,
+- buildings: 건물. building_id, name(건물 이름), site_id(캠퍼스 이름), use(용도),
+  sqm(연면적 m²), cluster(패턴 묶음: 24시간 가동형|주간 강의형|냉방 민감형|주말 사용형), weekend_ratio(주말 시간당 평균 ÷ 평일 시간당 평균), night_ratio(0~4시 평균 ÷ 하루 평균, 24시간 모양 기준),
   elec_kwh_year, kwh_per_sqm_year(최근 1년 전기), base_load_kw(평일 새벽 중앙값)
 - it_rooms: IT관 호실. room_id('310' 등), floor, name, use, area_sqm / it_room_hourly: room_id, ts, kwh
 - it_room_daily: room_id, date, kwh, class_hours(수업 시간), day_type(평일|주말|공휴일), term(1학기|2학기|여름계절수업|방학)

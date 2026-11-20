@@ -336,6 +336,12 @@ FROM energy_daily WHERE meter = '{meter}' {filt}
   AND (date BETWEEN DATE '{s}' AND DATE '{e}' OR date BETWEEN DATE '{s2}' AND DATE '{e2}') GROUP BY 1"""
     df = _q(sql).set_index("p")
     now = float(df.kwh.get("now", 0) or 0)
+    # 비교 기간이 데이터 범위 밖이면 0이 아니라 '데이터 없음'이다 (0 막대·0% 같은 거짓 비교를 만들지 않는다)
+    p0, p1 = (pd.Timestamp(x).date() for x in config.META["period"])
+    if e2 < p0 or s2 > p1 or "before" not in df.index or pd.isna(df.kwh.get("before")):
+        return ToolResult({"error": f"{vs_label}({_fmt_period(s2, e2)}) 데이터가 없어 비교할 수 없습니다. 보유 기간은 {p0} ~ {p1}입니다.",
+                           "scope": scope, "period": _fmt_period(s, e), "now_kwh": _r(now, 0),
+                           "hint": "직전 기간과 비교(vs=previous)는 가능합니다"}, [], [sql])
     before = float(df.kwh.get("before", 0) or 0)
     t_now, t_before = df.temp.get("now"), df.temp.get("before")
     facts = {"scope": scope, "meter": _mk(meter), "period": _fmt_period(s, e), "compare_to": f"{vs_label} ({_fmt_period(s2, e2)})",
@@ -510,8 +516,14 @@ FROM energy_hourly WHERE building_id = '{bid}' AND meter = '{meter}' AND NOT is_
 # ---------------- 6. 유사 건물 비교 ----------------
 def similar(building_ids=None, meter=None, start=None, end=None, period_name=None) -> ToolResult:
     ids = [i for i in (building_ids or []) if i in set(buildings().building_id)]
+    picked_note = None
     if not ids:
-        return ToolResult({"error": "비교할 건물을 알려 주세요."})
+        # 대상 없이 '비슷한 건물이랑 비교' → 같은 기간 우선 조사(이상 1순위) 건물로 정하고 그 사실을 답에 밝힌다
+        top = anomalies(start=start, end=end, period_name=period_name, top=1, reliable_only=True).facts.get("rows") or []
+        if not top:
+            return ToolResult({"error": "비교할 건물을 알려 주세요 (이 기간에는 우선 조사 건물도 없습니다)."})
+        ids = [top[0]["building_id"]]
+        picked_note = f"대상을 말하지 않아 같은 기간 우선 조사 건물({top[0]['building']}) 기준으로 비교"
     bid = ids[0]
     meter = _meter(meter)
     s, e = period(period_name, start, end)
@@ -544,6 +556,8 @@ GROUP BY b.name, b.building_id, b.use, b.sqm HAVING SUM(d.kwh) > 0 ORDER BY kwh_
              "vs_median_pct": _pct(mine.kwh_per_sqm, median), "rank": int(mine["rank"]), "percentile_high": pct_rank,
              "cluster_desc": CLUSTER_DESC.get(me.cluster, ""),
              "peers_top3": rows[:3]}
+    if picked_note:
+        facts["assumption"] = picked_note
     return ToolResult(facts, w, [sql])
 
 

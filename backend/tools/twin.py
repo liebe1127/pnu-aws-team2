@@ -290,7 +290,10 @@ def explain_room(room_id=None, date=None, month=None) -> ToolResult:
          floorplan_widget(det["floor"], rid, det["date"])]
     facts = {"room": f"{rid} {det['name']}", "use": det["use"], "floor": det["floor"], "label": det["label"],
              "date": det["date"], "day": s, "month": mo,
-             "anomaly": hit, "note": "가상 데이터. 설비 데이터가 없어 원인은 후보로 제시"}
+             "anomaly": None if not hit else {**{k: v for k, v in hit.items() if k not in ("start", "end")},
+                                              "representative_week": hit["start"],
+                                              "week_note": "대표 확인 주 = 그 달 안에서 총사용량이 가장 큰 주(이상이 몰린 기간이라는 뜻 아님). 이상 판정 단위는 월"},
+             "note": "가상 데이터. 설비 데이터가 없어 원인은 후보로 제시"}
     r = ToolResult(facts, w, ["(it_room_hourly · it_room_daily · it_room_monthly 집계)"])
     r.focus = {"room_id": rid, "floor": det["floor"], "date": det["date"]}
     return r
