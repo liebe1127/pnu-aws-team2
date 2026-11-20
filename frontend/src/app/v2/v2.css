@@ -283,3 +283,5 @@
 .v2-mic.on { background: #ef4444; border-color: #ef4444; color: #fff; animation: v2-mic 1.2s ease-out infinite; }
 @keyframes v2-mic { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); } 100% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); } }
 @media (prefers-reduced-motion: reduce) { .v2-mic.on { animation: none; } }
+/* IT관 '3D 자세히 보기' 버튼: 시간 막대 바로 위, 막대와 같은 가운데 */
+.v2 .campus-pane.bare .cmp-detail-open { bottom: calc(var(--gap) + 46px + 10px); left: calc(var(--gap) * 2 + var(--side)); right: calc(var(--gap) * 2 + var(--chat)); }
