@@ -96,3 +96,8 @@
 .itg-tag.alert { border-color: #FF4F45; color: #FFD5D2; box-shadow: 0 0 12px rgba(255, 79, 69, 0.45); }
 
 @media (max-width: 1100px) { .itg-left { width: 250px; } .itg-bottom { left: 280px; } .itg-room { width: 260px; } }
+
+.itg-seg { display: inline-flex; border: 1px solid #223040; border-radius: 4px; overflow: hidden; margin-right: 4px; }
+.itg-seg button { border: 0 !important; border-radius: 0 !important; border-right: 1px solid #223040 !important; }
+.itg-seg button:last-child { border-right: 0 !important; }
+.itg-seg button.on { background: #5FD3E8; color: #0A0F14 !important; font-weight: 600; }

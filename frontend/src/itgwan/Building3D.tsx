@@ -8,6 +8,8 @@ import * as THREE from 'three';
 import type { Floor, Room, Usage } from './data';
 import { NON_METERED } from './data';
 import { C, WORLD, heatColor } from './tokens';
+import Exterior from './Exterior';
+import { skyAt, type SkyState } from './sky';
 
 const S = WORLD.scale;
 const CX = 50 * S;
@@ -25,7 +27,8 @@ export interface SceneProps {
   selectedRoom: string | null;
   alertRooms: Set<string>;
   labels: { room: string; text: string }[];
-  focus: { kind: 'building' } | { kind: 'floor'; level: number } | { kind: 'room'; id: string };
+  focus: { kind: 'building' } | { kind: 'floor'; level: number } | { kind: 'room'; id: string } | { kind: 'ext'; view: 'front' | 'rear' | 'corner' };
+  mode: 'exterior' | 'interior';
   onPickRoom: (id: string) => void;
 }
 
@@ -51,10 +54,14 @@ function useExplode(target: boolean) {
   return v;
 }
 
-function FloorGroup({ floor, props, explode }: { floor: Floor; props: SceneProps; explode: React.MutableRefObject<number> }) {
+function FloorGroup({ floor, props, explode, fade }: { floor: Floor; props: SceneProps; explode: React.MutableRefObject<number>; fade: React.MutableRefObject<number> }) {
   const g = useRef<THREE.Group>(null);
   const dim = props.selectedFloor !== null && props.selectedFloor !== floor.level;
-  useFrame(() => { if (g.current) g.current.position.y = floorY(floor.level, explode.current); });
+  useFrame(() => {
+    if (!g.current) return;
+    g.current.position.y = floorY(floor.level, explode.current);
+    g.current.visible = fade.current < 0.97; // 외관이 거의 사라지면 내부(히트맵) 등장
+  });
 
   const slabGeo = useMemo(() => {
     const geos = [floor.outline, floor.outline2].filter(Boolean).map((p) => {
@@ -191,7 +198,12 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
     // 북동쪽에서 본다(903 등 북쪽 줄과 동쪽 끝 강의실이 한 화면에). 왼쪽 패널에 가리지 않게 화면 오른쪽으로 비킨다.
     // 북동 시점의 화면 오른쪽 방향 = (-0.75, 0, -0.66) → 대상점을 반대(+x, +z)로 옮기면 건물이 오른쪽에 놓인다.
     const sh = (k: number) => [0.75 * k, 0.66 * k] as const;
-    if (props.focus.kind === 'building') {
+    if (props.focus.kind === 'ext') {
+      // 외관 프리셋(사진 구도): 정면 = 북쪽에서 약간 올려다봄, 뒤 = 남동쪽 필로티, 모서리 = 북동 높게
+      if (props.focus.view === 'front') c.setLookAt(1.6, 0.35, -16.5, 2.0, 3.55, 0, true); // 정면 왼쪽 패널만큼 비켜서
+      else if (props.focus.view === 'rear') c.setLookAt(5.4, 0.7, 11.2, -0.6, 2.7, 0.6, true);
+      else c.setLookAt(13.5, 7.5, -12, 1.2, 2.8, 1.0, true);
+    } else if (props.focus.kind === 'building') {
       const [ox, oz] = sh(1.5);
       const mid = top * 0.45;
       const far = props.exploded ? 1.45 : 1; // 분해하면 높아지므로 더 멀리서
@@ -217,31 +229,60 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
   return <CameraControls ref={cc} makeDefault minDistance={2} maxDistance={30} smoothTime={0.6} />;
 }
 
+const SKY_VERT = `varying vec3 vW; void main(){ vec4 w = modelMatrix * vec4(position,1.0); vW = w.xyz; gl_Position = projectionMatrix * viewMatrix * w; }`;
+const SKY_FRAG = `uniform vec3 top; uniform vec3 horizon; uniform vec3 ground; varying vec3 vW;
+void main(){ float h = normalize(vW).y; vec3 c = h > 0.0 ? mix(horizon, top, pow(min(1.0, h * 1.6), 0.7)) : mix(horizon, ground, min(1.0, -h * 4.0)); gl_FragColor = vec4(c, 1.0); }`;
+
+function SkyDome({ sky, visible }: { sky: SkyState; visible: boolean }) {
+  const mat = useMemo(() => new THREE.ShaderMaterial({
+    vertexShader: SKY_VERT, fragmentShader: SKY_FRAG, side: THREE.BackSide, depthWrite: false, fog: false,
+    uniforms: { top: { value: new THREE.Color() }, horizon: { value: new THREE.Color() }, ground: { value: new THREE.Color('#1a1e22') } },
+  }), []);
+  useEffect(() => {
+    mat.uniforms.top.value.copy(sky.top);
+    mat.uniforms.horizon.value.copy(sky.horizon);
+    mat.uniforms.ground.value.copy(sky.horizon).multiplyScalar(0.35);
+  }, [sky, mat]);
+  return <mesh visible={visible} material={mat} renderOrder={-1}><sphereGeometry args={[60, 32, 16]} /></mesh>;
+}
+
 function Scene(props: SceneProps) {
   const explode = useExplode(props.exploded);
   const shown = props.floors;
+  const ext = props.mode === 'exterior';
+  const fade = useRef(ext ? 1 : 0);
+  useFrame((_, dt) => { fade.current += ((ext ? 1 : 0) - fade.current) * Math.min(1, dt * 3.2); });
+  const sky = useMemo(() => skyAt(props.hour % 24), [props.hour]);
+  const sunPos = sky.sunDir.clone().multiplyScalar(30);
   return (
     <>
-      <color attach="background" args={[C.stage]} />
-      <fog attach="fog" args={[C.stage, 22, 48]} />
-      <ambientLight intensity={0.45} />
-      <hemisphereLight args={['#bcd4e6', '#0a0f14', 0.5]} />
-      <directionalLight position={[6, 14, 8]} intensity={1.15} castShadow={props.shadows} shadow-mapSize={[2048, 2048]} />
+      <color attach="background" args={[ext ? sky.horizon.getStyle() : C.stage]} />
+      <fog attach="fog" args={[ext ? sky.horizon.getStyle() : C.stage, ext ? 30 : 22, ext ? 70 : 48]} />
+      <SkyDome sky={sky} visible={ext} />
+      <ambientLight intensity={ext ? 0.2 + 0.45 * sky.daylight : 0.45} />
+      <hemisphereLight args={[ext ? sky.top : new THREE.Color('#bcd4e6'), ext ? new THREE.Color('#2a2622') : new THREE.Color('#0a0f14'), ext ? 0.25 + 0.6 * sky.daylight : 0.5]} />
+      <directionalLight position={ext ? [sunPos.x, sunPos.y, sunPos.z] : [6, 14, 8]} color={ext ? sky.sunColor : '#ffffff'}
+        intensity={ext ? sky.sunI : 1.15} castShadow={props.shadows} shadow-mapSize={[2048, 2048]}
+        shadow-camera-left={-9} shadow-camera-right={9} shadow-camera-top={9} shadow-camera-bottom={-9} />
+      {/* 외관 보조광: 사진처럼 정면(북쪽)도 밝게 — 하늘에서 오는 확산광 근사 */}
+      {ext && <directionalLight position={[2, 6, -14]} color={sky.horizon} intensity={0.15 + 0.9 * sky.daylight} />}
       <group>
-        {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} />)}
+        {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={fade} />)}
       </group>
-      {/* 지면: 무대 위 얇은 원판 + 격자 */}
+      <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.alertRooms}
+        sky={sky} fade={fade} onPickRoom={props.onPickRoom} />
+      {/* 지면: 외관은 넓은 포장면, 내부는 무대 원판 + 격자 */}
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} receiveShadow={props.shadows}>
-        <circleGeometry args={[11, 64]} />
-        <meshStandardMaterial color="#0E151C" />
+        <circleGeometry args={[ext ? 40 : 11, 64]} />
+        <meshStandardMaterial color={ext ? '#3E4246' : '#0E151C'} roughness={0.95} />
       </mesh>
-      <gridHelper args={[22, 44, '#1B2733', '#121B24']} position={[0, -0.01, 0]} />
+      {!ext && <gridHelper args={[22, 44, '#1B2733', '#121B24']} position={[0, -0.01, 0]} />}
       <Labels props={props} explode={explode} />
       <CameraRig props={props} explode={explode} />
       {props.bloom && (
         <EffectComposer>
-          <Bloom luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={1.1} mipmapBlur />
-          <Vignette offset={0.3} darkness={0.55} />
+          <Bloom luminanceThreshold={0.9} luminanceSmoothing={0.2} intensity={ext ? 0.9 + 0.8 * (1 - sky.daylight) : 1.1} mipmapBlur />
+          <Vignette offset={0.3} darkness={ext ? 0.35 : 0.55} />
         </EffectComposer>
       )}
     </>
@@ -250,7 +291,7 @@ function Scene(props: SceneProps) {
 
 export default function Building3D(props: SceneProps) {
   return (
-    <Canvas shadows={props.shadows} dpr={[1, 1.75]} camera={{ position: [13.6, 10, -12.5], fov: 38, near: 0.1, far: 90 }}
+    <Canvas shadows={props.shadows} dpr={[1, 1.75]} camera={{ position: [1.6, 0.35, -16.5], fov: 40, near: 0.1, far: 140 }}
       gl={{ antialias: true, preserveDrawingBuffer: true }}>
       <Scene {...props} />
     </Canvas>

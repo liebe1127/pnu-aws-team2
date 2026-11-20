@@ -26,6 +26,8 @@ const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
 // 정본: public/itgwan/floorplan.json (사용자 제공, 층별 비상대피도를 읽은 비율 좌표 0~1)
 // 축척 가정: 건물 길이(가로) 약 70 m → x 0~100, 층 깊이 = 70 m ÷ aspect → y 단위로 환산해 0~40 상자 가운데에 놓는다.
 // (층마다 외곽 상자 기준이라 층 사이 정렬은 '동·서 끝선을 맞춘다'는 가정)
+export const TOWER_FROM = 5; // 5층부터 타워
+export const TOWER_W = 78; // 타워 폭(포디엄 100 대비, 정면 사진 비율 추정)
 const USE_TYPE: Record<string, RoomType> = {
   연구실: '연구실', 교수연구실: '교수연구실', 강의실: '강의실', 세미나실: '세미나실', 실습실: '실습실',
   공용: '라운지', 사무실: '사무', 화장실: '화장실', 설비: '기계·설비', 코어: 'EV', 외부: '외부',
@@ -40,17 +42,20 @@ export async function loadFloors(): Promise<FloorsFile> {
   const ids = raw.floors.flatMap((f) => f.rooms.map((x) => String(x.room_id)));
   const dup = new Set(ids.filter((v, i) => ids.indexOf(v) !== i));
   const floors: Floor[] = raw.floors.map((f) => {
-    const D = Math.min(40, 100 / f.aspect); // 층 깊이(화면 단위)
+    // 외관 사진(정면): 5~10층 타워는 1~4층 포디엄보다 좁다(정면 폭의 약 78%, 가운데) → 타워 층은 폭 78로 둔다
+    const W = f.floor >= TOWER_FROM ? TOWER_W : 100;
+    const x0 = (100 - W) / 2;
+    const D = Math.min(40, W / f.aspect); // 층 깊이(화면 단위)
     const y0 = (40 - D) / 2;
     const rooms: Room[] = f.rooms.map((x) => {
       const rid = String(x.room_id);
       return {
         id: dup.has(rid) ? `${f.floor}F ${rid}` : rid, label: rid, name: x.name, use: x.use,
         type: USE_TYPE[x.use] ?? '기타', timetable: x.in_timetable === true || x.in_timetable === 'True',
-        x: x.x * 100, y: y0 + x.y * D, w: x.w * 100, h: x.h * D,
+        x: x0 + x.x * W, y: y0 + x.y * D, w: x.w * W, h: x.h * D,
       };
     });
-    return { level: f.floor, label: `${f.floor}F`, outline: [[0, y0], [100, y0], [100, y0 + D], [0, y0 + D]], rooms, corridors: [] };
+    return { level: f.floor, label: `${f.floor}F`, outline: [[x0, y0], [x0 + W, y0], [x0 + W, y0 + D], [x0, y0 + D]], rooms, corridors: [] };
   });
   // 지하1층: 도면 없음 → 1층 상자 크기의 기계실 하나(추정)
   const f1 = floors.find((f) => f.level === 1);

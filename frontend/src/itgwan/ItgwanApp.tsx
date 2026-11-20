@@ -27,7 +27,8 @@ export default function ItgwanApp() {
   const [bloom, setBloom] = useState(true);
   const [selFloor, setSelFloor] = useState<number | null>(null);
   const [selRoom, setSelRoom] = useState<string | null>(null);
-  const [focus, setFocus] = useState<Focus>({ kind: 'building' });
+  const [focus, setFocus] = useState<Focus>({ kind: 'ext', view: 'front' });
+  const [mode, setMode] = useState<'exterior' | 'interior'>('exterior'); // 첫 화면 = 외관
   const [q, setQ] = useState('');
   const [answer, setAnswer] = useState('');
 
@@ -56,13 +57,19 @@ export default function ItgwanApp() {
   const todayKwh = buildingDay(usage, day);
   const peak = peakHour(usage, day);
 
+  // 방·층을 고르면 내부 보기로(외피 페이드 → 층 분해 → 방 히트맵)
   const pickRoom = (id: string) => {
     const info = idx.get(id);
     if (!info) return;
+    setMode('interior'); setExploded(true);
     setSelRoom(id); setSelFloor(info.floor); setFocus({ kind: 'room', id });
   };
   const pickFloor = (level: number | null) => {
+    setMode('interior'); if (level === null) setExploded(true);
     setSelRoom(null); setSelFloor(level); setFocus(level === null ? { kind: 'building' } : { kind: 'floor', level });
+  };
+  const exterior = (view: 'front' | 'rear' | 'corner') => {
+    setMode('exterior'); setExploded(false); setSelRoom(null); setSelFloor(null); setFocus({ kind: 'ext', view });
   };
   const goAnomaly = (a: Anomaly) => { setHour(a.hour); pickRoom(a.rooms[0]); };
 
@@ -125,7 +132,7 @@ export default function ItgwanApp() {
     <div className="itg-root">
       <div className="itg-canvas">
         <Building3D floors={floors} usage={usage} hour={hour} norm={norm} exploded={exploded} shadows={shadows} bloom={bloom}
-          selectedFloor={selFloor} selectedRoom={selRoom} alertRooms={alertRooms} labels={labels} focus={focus} onPickRoom={pickRoom} />
+          selectedFloor={selFloor} selectedRoom={selRoom} alertRooms={alertRooms} labels={labels} focus={focus} onPickRoom={pickRoom} mode={mode} />
       </div>
 
       <header className="itg-top">
@@ -216,7 +223,12 @@ export default function ItgwanApp() {
             </div>
           </div>
           <div className="itg-toggles">
-            <button className={exploded ? 'on' : ''} onClick={() => setExploded((v) => !v)}>층 분해</button>
+            <span className="itg-seg" role="group" aria-label="보기">
+              <button className={mode === 'exterior' && (focus as { view?: string }).view === 'front' ? 'on' : ''} onClick={() => exterior('front')}>외관 정면</button>
+              <button className={mode === 'exterior' && (focus as { view?: string }).view === 'rear' ? 'on' : ''} onClick={() => exterior('rear')}>뒤(필로티)</button>
+              <button className={mode === 'interior' ? 'on' : ''} onClick={() => pickFloor(null)}>내부 보기</button>
+            </span>
+            {mode === 'interior' && <button className={exploded ? 'on' : ''} onClick={() => setExploded((v) => !v)}>층 분해</button>}
             <button className={bloom ? 'on' : ''} onClick={() => setBloom((v) => !v)}>발광</button>
             <button className={shadows ? 'on' : ''} onClick={() => setShadows((v) => !v)}>그림자</button>
           </div>
