@@ -23,7 +23,7 @@
 ## 3. 팀 결정·공유
 - [x] 3.0 기간 2026-01~10월, 캠퍼스·트윈 통일 (2026-11-20)
 - [x] 3.1 단위 월별, 장전캠만 (2026-11-20)
-- [ ] 3.2 월별로 바뀌어 안 되는 기능 공유 (`requirements.md` "월별 결정의 영향") — A·D·트윈 담당
+- [ ] 3.2 앱 기능 영향 공유 (`requirements.md` "앱 기능 영향") — A·D·트윈 담당
 - [ ] 3.3 월별 테이블 형식 `data-schema.md`에 정하기 — C 초안, D 확인
 - [ ] 3.4 데모 질문과 심을 이상 2~3개 — D, 발표 담당
 
@@ -38,9 +38,9 @@
   - _Requirements: 5.2, 5.4, 7.2_
 - [x] 4.5 IT관 방별 월 사용량 (매월 합계 assert)
   - _Requirements: 5_
-- [~] 4.6 데모 이상 심기 (A1·A2 완료, anomalies.json) + 정답지 문항 (앱 월별 지원 후)
+- [x] 4.6 데모 이상 심기 (A1·A2, anomalies.json) + 정답지 14문항 (채점은 앱 연결 후)
   - _Requirements: 6_
-- [~] 4.7 출력·meta_pnu.json 가상 표시 완료, `data-schema.md`는 A·D와 맞춘 뒤
+- [x] 4.7 출력·meta_pnu.json 가상 표시, `data-schema.md` 부산대 절 (A·D 공유는 3.3)
   - _Requirements: 7.1, 8.1_
 - [x] 4.8 자동 검증 (정답지 재생성은 4.6과 함께)
   - _Requirements: 8.2, 8.3_
@@ -48,4 +48,4 @@
   - _Requirements: 1, 5, 6.2, 8_
 - [x] 4.11 국토부 건물에너지(장전동 산30) 실측: 전기 월별 모양 보정 + 가스 생성 (`design.md` 3.5), 정답지 14문항
   - _Requirements: 1, 3, 4_
-- [ ] 4.9 B에게 데이터 전달 (zip, git 아님)
+- [ ] 4.9 B에게 데이터 전달 (zip 준비됨: `data/pnu_for_B_<날짜>.zip`, git 아님)
