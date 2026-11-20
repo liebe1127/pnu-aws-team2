@@ -1,13 +1,11 @@
-"""BDG2 → 교육 건물 분석 테이블 생성 (Education 전체, site 15개).
+"""에너지 원본 → 앱 분석 테이블 (data/*.parquet + data/meta.json).
 
-입력: BDG2 저장소의 data 폴더 (metadata/metadata.csv, meters/cleaned/<meter>_cleaned.csv, weather/weather.csv)
-    python data_prep/build.py --bdg2 ../building-data-genome-project-2/data
-    (--bdg2 없으면 data_prep/raw/{metadata,<meter>,weather}.csv 를 읽는다)
-출력: data/*.parquet + data/meta.json
-
-표준 형식(long): building_id, ts, meter, value — 다른 데이터(예: 부산대)는 이 형식으로 바꾸는 변환기만 추가하면 된다.
-ts는 각 site의 현지 시각. 날씨·공휴일은 site별로 붙인다.
-"""
+입력 폴더만 바꾸면 된다. 형식은 data_prep/adapters.py 가 자동 판별한다.
+    python data_prep/build.py                          # data_prep/raw (BDG2 원본)
+    python data_prep/build.py --input my_csv_folder    # 표준 CSV: buildings.csv · meters.csv · weather.csv (docs/data-format.md)
+    python data_prep/build.py --input ../building-data-genome-project-2/data   # BDG2 저장소
+출력 폴더는 --out (기본 data/). 기간·기준일·캠퍼스·미터는 데이터에서 정해진다.
+""" 
 from __future__ import annotations
 
 import argparse
@@ -15,7 +13,12 @@ import hashlib
 import json
 from pathlib import Path
 
+import sys
+
 import holidays
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))  # adapters
+import adapters  # noqa: E402
 import numpy as np
 import pandas as pd
 from sklearn.cluster import KMeans
@@ -38,47 +41,13 @@ BAD_UNIT_SHARE = 0.5
 TZ_COUNTRY = {"Europe/London": "GB", "Europe/Dublin": "IE"}  # 나머지(US/*)는 US
 
 
-# ---------- 1. 원본 읽기 → 표준 long 형식 ----------
-def src_path(kind: str, bdg2: Path | None) -> Path:
-    if bdg2 is None:
-        return RAW / f"{kind}.csv"
-    if kind in ("metadata", "weather"):
-        return bdg2 / kind / f"{kind}.csv"
-    return bdg2 / "meters" / "cleaned" / f"{kind}_cleaned.csv"
-
-
-def load_buildings(bdg2: Path | None) -> pd.DataFrame:
-    m = pd.read_csv(src_path("metadata", bdg2))
-    b = m[m.primaryspaceusage == USE].copy()
-    b["name"] = b.building_id.str.split("_").str[-1]  # 617개 안에서 겹치지 않는다
-    return b[["building_id", "name", "site_id", "timezone", "sub_primaryspaceusage", "sqm"]].rename(
-        columns={"sub_primaryspaceusage": "use"}
-    )
-
-
-def bdg2_to_long(buildings: pd.DataFrame, bdg2: Path | None) -> pd.DataFrame:
-    """BDG2 wide CSV(행=시간, 열=건물) → long(building_id, ts, meter, value)."""
-    ids = set(buildings.building_id)
-    parts = []
-    for meter in METERS:
-        f = src_path(meter, bdg2)
-        cols = pd.read_csv(f, nrows=0).columns
-        use = ["timestamp"] + [c for c in cols if c in ids]
-        w = pd.read_csv(f, usecols=use, parse_dates=["timestamp"])
-        long = w.melt(id_vars="timestamp", var_name="building_id", value_name="value")
-        long["meter"] = meter
-        parts.append(long.rename(columns={"timestamp": "ts"}))
-    long = pd.concat(parts, ignore_index=True)
-    return long.merge(buildings[["building_id", "site_id"]], on="building_id")
-
-
-def load_weather(sites, bdg2: Path | None) -> pd.DataFrame:
-    w = pd.read_csv(src_path("weather", bdg2), parse_dates=["timestamp"])
-    hours = pd.date_range("2016-01-01", "2017-12-31 23:00", freq="h")
+# ---------- 1. 원본 읽기: adapters.load() → 공통 형식 ----------
+def hourly_weather(w: pd.DataFrame, sites, hours: pd.DatetimeIndex) -> pd.DataFrame:
+    """site별 시간 기온(빈 시간은 보간). 기상 자료가 없는 site는 기준 온도(보정 없음)."""
     parts = []
     for site in sites:
-        s = w[w.site_id == site].drop_duplicates("timestamp").set_index("timestamp").airTemperature
-        s = s.reindex(hours).interpolate(limit_direction="both")
+        s = w[w.site_id == site].drop_duplicates("ts").set_index("ts").air_temp if len(w) else pd.Series(dtype=float)
+        s = s.reindex(hours).interpolate(limit_direction="both") if s.notna().any() else pd.Series(BASE_TEMP_C, index=hours)
         parts.append(pd.DataFrame({"site_id": site, "ts": hours, "air_temp": s.values}))
     return pd.concat(parts, ignore_index=True)
 
@@ -97,6 +66,7 @@ def clean(long: pd.DataFrame, buildings: pd.DataFrame) -> tuple[pd.DataFrame, di
     filled = raw_missing - int(long.value.isna().sum())
 
     sqm = long.building_id.map(buildings.set_index("building_id").sqm)
+    sqm = sqm.where(sqm > 0)  # 면적 미상·0 → 단위 검사 생략
     over = long.value / sqm > MAX_KWH_PER_SQM_H
     bad_share = over.groupby([long.building_id, long.meter]).mean()
     bad = bad_share[bad_share > BAD_UNIT_SHARE].index
@@ -125,20 +95,28 @@ def clean(long: pd.DataFrame, buildings: pd.DataFrame) -> tuple[pd.DataFrame, di
 
 
 # ---------- 3. 일 단위 집계 + 달력 ----------
-def calendar(buildings: pd.DataFrame) -> pd.DataFrame:
-    """site × 날짜 달력. 공휴일은 site 나라 기준(US/GB/IE)."""
-    days = pd.date_range("2016-01-01", "2017-12-31", freq="D")
+def _in_ranges(md: pd.Index, ranges) -> np.ndarray:
+    """'MM-DD' 구간 목록(연말을 넘는 구간 포함)에 속하는지."""
+    out = np.zeros(len(md), bool)
+    for a, b in ranges or []:
+        out |= ((md >= a) & (md <= b)) if a <= b else ((md >= a) | (md <= b))
+    return out
+
+
+def calendar(buildings: pd.DataFrame, days: pd.DatetimeIndex, cfg: dict) -> pd.DataFrame:
+    """site × 날짜 달력. 공휴일은 site 나라 기준(영국은 잉글랜드 지역 공휴일 포함), 방학·휴관은 dataset.json."""
     md = days.strftime("%m-%d")
+    years = sorted(set(days.year))
     parts = []
-    for site, tz in buildings.groupby("site_id").timezone.first().items():
-        hol = set(holidays.country_holidays(TZ_COUNTRY.get(tz, "US"), years=[2016, 2017]))
+    for site, country in buildings.groupby("site_id").country.first().items():
+        try:
+            hol = set(holidays.country_holidays(country, subdiv="ENG" if country == "GB" else None, years=years))
+        except NotImplementedError:
+            hol = set()
         d = pd.DataFrame({"site_id": site, "date": days})
-        winter_break = (md >= "12-23") | (md <= "01-02")
         d["is_weekend"] = d.date.dt.day_of_week >= 5
-        d["is_holiday"] = d.date.dt.date.isin(hol) | winter_break
-        # 학기 외 기간(방학): 여름 05-15~08-20, 겨울 12-16~01-15 — 교육 건물은 기온보다 학사일정 영향이 크다
-        # (영국·아일랜드 site도 같은 근사를 쓴다)
-        d["is_break"] = ((md >= "05-15") & (md <= "08-20")) | (md >= "12-16") | (md <= "01-15")
+        d["is_holiday"] = d.date.dt.date.isin(hol) | _in_ranges(md, cfg.get("closures"))
+        d["is_break"] = _in_ranges(md, cfg.get("breaks"))
         parts.append(d)
     return pd.concat(parts, ignore_index=True)
 
@@ -160,6 +138,10 @@ def daily(long: pd.DataFrame, weather: pd.DataFrame, cal: pd.DataFrame) -> pd.Da
 
 # ---------- 4. 기대 사용량 모델 (난방도·냉방도·주말·휴일·방학) ----------
 FEATS = ["hdd", "cdd", "is_weekend", "is_holiday", "is_break"]
+HEATING = {"steam", "hotwater", "gas"}
+COOLING = {"chilledwater"}
+MIN_DAYS = 60  # 건물×미터 모델에 필요한 최소 측정일
+HAS_WEATHER = True  # main()에서 입력에 맞춰 바꾼다
 
 
 def fit_expected(d: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
@@ -167,13 +149,20 @@ def fit_expected(d: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     for (bid, meter), g in d.groupby(["building_id", "meter"]):
         g = g.copy()
         ok = g.kwh.notna()
-        if ok.sum() < 200 or g.loc[ok, "kwh"].sum() <= 0:
+        if ok.sum() < MIN_DAYS or g.loc[ok, "kwh"].sum() <= 0:
             continue
-        # 계량기가 멈춰 0 근처만 찍힌 기간이 길면 회귀가 엉뚱한 이상을 만든다
+        # 계량기가 멈춰 0 근처만 찍힌 기간이 길면 회귀가 엉뚱한 이상을 만든다.
+        # 단, 난방(증기·온수·가스)은 겨울에만, 냉방은 여름에만 쓰는 게 정상이라 '쓰는 계절' 날짜에서만 본다
         pos = g.loc[ok & (g.kwh > 0), "kwh"]
         typical = pos.quantile(0.9) if len(pos) else 0.0
-        if (g.loc[ok, "kwh"] < 0.02 * typical).mean() > 0.6:
-            continue
+        if meter in HEATING | COOLING and not HAS_WEATHER:
+            pass  # 기온이 없으면 '쓰는 계절'을 알 수 없어 계절 미터는 제거 판정을 하지 않는다
+        else:
+            season = ok & (g.hdd > 3) if meter in HEATING else ok & (g.cdd > 3) if meter in COOLING else ok
+            if season.sum() < 20:
+                season = ok
+            if (g.loc[season, "kwh"] < 0.02 * typical).mean() > 0.6:
+                continue
         X = g[FEATS].astype(float).values
         model = HuberRegressor(max_iter=500).fit(X[ok], g.loc[ok, "kwh"].values)
         g["expected_kwh"] = np.clip(model.predict(X), 0, None)
@@ -220,17 +209,25 @@ def profiles(long: pd.DataFrame, d: pd.DataFrame, coefs: pd.DataFrame, b: pd.Dat
     feat = feat.join(prof).replace([np.inf, -np.inf], np.nan).dropna()
 
     cols = ["weekend_ratio", "night_ratio", "cool_sens", "heat_sens"] + list(prof.columns)
+    if feat.empty:  # 전기 프로필이 하나도 없으면 묶음 없이 진행
+        feat["cluster_id"], feat["cluster"] = pd.Series(dtype=float), pd.Series(dtype=object)
+        out = b.drop(columns=["country"]).set_index("building_id").join(
+            feat[["weekend_ratio", "night_ratio", "cool_sens", "heat_sens", "cluster_id", "cluster"]], how="left")
+        out["elec_kwh_year"] = np.nan; out["kwh_per_sqm_year"] = np.nan; out["base_load_kw"] = np.nan
+        return out.reset_index(), prof.reset_index()
     Xs = StandardScaler().fit_transform(feat[cols].clip(feat[cols].quantile(0.01), feat[cols].quantile(0.99), axis=1))
     Xs[:, :4] *= 2.0  # 해석 가능한 요약 특징에 가중
-    km = KMeans(n_clusters=4, n_init=20, random_state=7).fit(Xs)
+    km = KMeans(n_clusters=min(4, len(feat)), n_init=20, random_state=7).fit(Xs)
     feat["cluster_id"] = km.labels_
     feat["cluster"] = name_clusters(feat)
 
-    out = b.drop(columns="timezone").set_index("building_id").join(
-        feat[["weekend_ratio", "night_ratio", "cool_sens", "heat_sens", "cluster_id", "cluster"]], how="inner")
-    annual = d[(d.meter == "electricity") & (d.date.dt.year == 2017)].groupby("building_id").kwh.sum()
-    out["elec_kwh_2017"] = annual
-    out["kwh_per_sqm_2017"] = annual / out.sqm
+    out = b.drop(columns=["country"]).set_index("building_id").join(
+        feat[["weekend_ratio", "night_ratio", "cool_sens", "heat_sens", "cluster_id", "cluster"]], how="left")
+    # 전기 프로필이 없는 건물(가스만 있음·전기 측정 부족)도 남긴다 — 패턴 묶음만 비어 있다
+    last = d.date.max()
+    annual = d[(d.meter == "electricity") & (d.date > last - pd.Timedelta(days=365))].groupby("building_id").kwh.sum()
+    out["elec_kwh_year"] = annual  # 최근 1년 전기
+    out["kwh_per_sqm_year"] = annual / out.sqm
     out["base_load_kw"] = e[e.hour.between(0, 4) & ~e.is_weekend].groupby("building_id").value.median()
     return out.reset_index(), prof.loc[prof.index.isin(feat.index)].reset_index()
 
@@ -239,11 +236,22 @@ def name_clusters(feat: pd.DataFrame) -> pd.Series:
     c = feat.groupby("cluster_id")[["weekend_ratio", "night_ratio", "cool_sens"]].mean()
     names: dict[int, str] = {}
     left = list(c.index)
-    k = c.night_ratio.idxmax(); names[k] = "24시간 가동형"; left.remove(k)
-    k = (c.loc[left, "weekend_ratio"] + c.loc[left, "night_ratio"]).idxmin(); names[k] = "주간 강의형"; left.remove(k)
-    k = c.loc[left, "cool_sens"].idxmax(); names[k] = "냉방 민감형"; left.remove(k)
-    for k in left:
-        names[k] = "주말 사용형"
+    for label, pick in (("24시간 가동형", lambda x: x.night_ratio.idxmax()),
+                        ("주간 강의형", lambda x: (x.weekend_ratio + x.night_ratio).idxmin()),
+                        *((("냉방 민감형", lambda x: x.cool_sens.idxmax()),) if HAS_WEATHER else ())):  # 기온이 없으면 기온 이름을 붙이지 않는다
+        if not left:
+            break
+        k = pick(c.loc[left]); names[k] = label; left.remove(k)
+    # 남은 묶음은 서로 '상대' 비교로 이름을 붙인다(절대 기준이면 모든 건물이 한 이름이 될 수 있다)
+    rest = c.loc[left].sort_values("weekend_ratio", ascending=False)
+    for i, k in enumerate(rest.index):
+        names[k] = "주말 사용형" if i == 0 else ("야간 대기형" if rest.loc[k, "night_ratio"] >= c.night_ratio.median() else "평일 중심형")
+    if len(set(names.values())) < len(names):  # 이름이 겹치면 번호로 구분
+        seen: dict[str, int] = {}
+        for k in sorted(names):
+            n = names[k]; seen[n] = seen.get(n, 0) + 1
+            if list(names.values()).count(n) > 1:
+                names[k] = f"{n} {seen[n]}"
     return feat.cluster_id.map(names)
 
 
@@ -268,56 +276,76 @@ def pin_layout(b: pd.DataFrame) -> dict[str, tuple[float, float]]:
     return pos
 
 
-def pick_today(model: pd.DataFrame) -> str:
-    """'지난주'에 이상이 뚜렷하도록 기준일 선택: 2017-09~12 학기 중 주(휴일 없는 주)."""
-    e = model[(model.meter == "electricity") & (model.date >= "2017-09-04") & (model.date <= "2017-12-17")]
+def pick_today(model: pd.DataFrame, site: str | None = None) -> str:
+    """'지난주'에 이상이 뚜렷하도록 기준일 선택: 데이터 마지막 16주 중 휴일 없는 주(기본 캠퍼스 기준)."""
+    e = model[model.meter == "electricity"]
+    if site and "site_id" in e.columns and (e.site_id == site).any():
+        e = e[e.site_id == site]
+    end = e.date.max()
+    e = e[(e.date >= end - pd.Timedelta(weeks=16)) & (e.date <= end - pd.Timedelta(days=7))]
     e = e.assign(week=e.date - pd.to_timedelta(e.date.dt.day_of_week, unit="D"))
-    hol_weeks = set(e[e.is_holiday & ~e.is_weekend].week)
+    hol_weeks = set(e[e.is_holiday].week)  # 공휴일·휴관(연말연시)이 낀 주는 제외
     s = e[~e.week.isin(hol_weeks)].groupby("week").residual_z.apply(lambda z: (z > 3).sum())
-    best = s.idxmax()  # 해당 주 월요일
-    today = best + pd.Timedelta(days=7)  # 다음 주 월요일 = 오늘 → '지난주' = 이상이 가장 많은 주
-    return today.strftime("%Y-%m-%d")
+    if s.empty or s.max() == 0:
+        return (end + pd.Timedelta(days=1)).strftime("%Y-%m-%d")
+    return (s.idxmax() + pd.Timedelta(days=7)).strftime("%Y-%m-%d")  # 다음 주 월요일 = 오늘
 
 
 def main() -> None:
     ap = argparse.ArgumentParser()
-    ap.add_argument("--bdg2", type=Path, help="BDG2 저장소의 data 폴더 (없으면 data_prep/raw)")
+    ap.add_argument("--input", "--bdg2", dest="input", type=Path, default=RAW, help="입력 폴더 (표준 CSV 또는 BDG2)")
+    ap.add_argument("--out", type=Path, default=OUT, help="출력 폴더 (기본 data/)")
+    ap.add_argument("--use", default=USE, help="BDG2일 때 고를 용도 (기본 Education, 'all'이면 전체)")
     args = ap.parse_args()
+    out_dir = args.out
+    out_dir.mkdir(parents=True, exist_ok=True)
 
-    OUT.mkdir(exist_ok=True)
-    b = load_buildings(args.bdg2)
-    long = bdg2_to_long(b, args.bdg2)
-    weather = load_weather(b.site_id.unique(), args.bdg2)
-    cal = calendar(b)
+    ds = adapters.load(args.input, None if args.use == "all" else args.use)
+    cfg, b, long = ds.config, ds.buildings, ds.long
+    global HAS_WEATHER
+    HAS_WEATHER = bool(cfg.get("has_weather", True))
+    if long.empty:
+        raise SystemExit("미터 데이터가 없습니다 (buildings.csv의 building_id와 meters.csv가 맞는지 확인)")
+    print(f"입력: {ds.source} · 건물 {len(b)} · 미터 {sorted(long.meter.unique())}")
+    start, end = long.ts.min().floor("D"), long.ts.max().floor("D") + pd.Timedelta(hours=23)
+    hours = pd.date_range(start, end, freq="h")
+    days = pd.date_range(start, end.floor("D"), freq="D")
+    weather = hourly_weather(ds.weather, b.site_id.unique(), hours)
+    cal = calendar(b, days, cfg)
     long, quality = clean(long, b)
     long = long.merge(weather, on=["site_id", "ts"], how="left")
     d = daily(long, weather, cal)
     model, coefs = fit_expected(d)
     prof, shape = profiles(long, d, coefs, b, cal)
+    prof = prof[prof.building_id.isin(set(model.building_id))].reset_index(drop=True)
     pos = pin_layout(prof)
     prof["x_pct"] = prof.building_id.map(lambda i: pos[i][0])
     prof["y_pct"] = prof.building_id.map(lambda i: pos[i][1])
-    keep = set(prof.building_id)
+    keep = set(prof.building_id) & set(model.building_id)  # 모델이 하나라도 있는 건물
     long = long[long.building_id.isin(keep)]
     model = model[model.building_id.isin(keep)]
 
-    long[["building_id", "ts", "meter", "value", "is_outlier", "air_temp"]].to_parquet(OUT / "energy_hourly.parquet", index=False)
-    model.drop(columns="site_id").to_parquet(OUT / "energy_daily.parquet", index=False)
-    coefs[coefs.building_id.isin(keep)].to_parquet(OUT / "model_coefs.parquet", index=False)
-    prof.to_parquet(OUT / "buildings.parquet", index=False)
-    shape.to_parquet(OUT / "load_shape.parquet", index=False)
+    long[["building_id", "ts", "meter", "value", "is_outlier", "air_temp"]].to_parquet(out_dir / "energy_hourly.parquet", index=False)
+    model.drop(columns="site_id").to_parquet(out_dir / "energy_daily.parquet", index=False)
+    coefs[coefs.building_id.isin(keep)].to_parquet(out_dir / "model_coefs.parquet", index=False)
+    prof.to_parquet(out_dir / "buildings.parquet", index=False)
+    shape.to_parquet(out_dir / "load_shape.parquet", index=False)
 
-    today = pick_today(model)
-    meters = [m for m in METERS if m in set(long.meter)]
+    sites = prof.site_id.value_counts()
+    default_site = cfg.get("default_site") if cfg.get("default_site") in sites.index else (
+        "Bull" if "Bull" in sites.index else sites.index[0])
+    today = cfg.get("today") or pick_today(model, default_site)
+    meters = [m for m in sorted(set(long.meter), key=lambda x: (adapters.BDG2_METERS + [x]).index(x))]
     meta = {
-        "today": today, "site": f"{prof.site_id.nunique()}개", "sites": sorted(prof.site_id.unique()),
-        "period": ["2016-01-01", "2017-12-31"], "meters": meters,
-        "unit_note": "BDG2 cleaned 단위(kWh, 증기·냉수·온수·가스는 열량 환산값으로 가정). 단위가 다른 건물×미터는 제외",
+        "name": cfg.get("name"), "source": ds.source,
+        "today": today, "site": default_site, "default_site": default_site, "sites": sorted(sites.index),
+        "period": [start.strftime("%Y-%m-%d"), end.strftime("%Y-%m-%d")], "meters": meters, "has_weather": HAS_WEATHER,
+        "unit_note": cfg.get("unit_note", "kWh(증기·냉수·온수·가스는 열량 환산값으로 가정). 단위가 다른 건물×미터는 제외"),
         "data_quality": {"rows": int(len(long)), "buildings": int(len(keep)), **quality},
-        "clusters": prof.cluster.value_counts().to_dict(),
+        "clusters": prof.cluster.dropna().value_counts().to_dict(),
     }
-    (OUT / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
-    print(json.dumps(meta, ensure_ascii=False, indent=2))
+    (out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
+    print(json.dumps({k: v for k, v in meta.items() if k != "sites"}, ensure_ascii=False, indent=2))
 
 
 if __name__ == "__main__":

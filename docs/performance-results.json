@@ -1,0 +1,1300 @@
+{
+  "measured_on": "2026-11-20",
+  "method": "Python 3.12, handler.route, rule provider; 3 fresh processes per scenario, median of 5 warm requests each; static engine 1 fresh process; trace/pin and unordered campus-map row order excluded from payload fingerprint",
+  "before": {
+    "engine": "duckdb",
+    "provider": "rule",
+    "cases": [
+      {
+        "name": "meta",
+        "path": "/meta",
+        "runs": [
+          {
+            "name": "meta",
+            "path": "/meta",
+            "import_ms": 3044.4281680011045,
+            "first_ms": 434.19550500038895,
+            "warm_ms": 7.080434999807039,
+            "fingerprints": [
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19"
+            ],
+            "max_rss_mib": 271.8671875
+          },
+          {
+            "name": "meta",
+            "path": "/meta",
+            "import_ms": 1662.6574149995577,
+            "first_ms": 297.8012479998142,
+            "warm_ms": 5.273746000966639,
+            "fingerprints": [
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19"
+            ],
+            "max_rss_mib": 272.47265625
+          },
+          {
+            "name": "meta",
+            "path": "/meta",
+            "import_ms": 1351.309850000689,
+            "first_ms": 277.6027170002635,
+            "warm_ms": 5.750585998612223,
+            "fingerprints": [
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19"
+            ],
+            "max_rss_mib": 269.953125
+          }
+        ],
+        "import_ms": 1662.6574149995577,
+        "first_ms": 297.8012479998142,
+        "warm_ms": 5.750585998612223,
+        "max_rss_mib": 271.8671875
+      },
+      {
+        "name": "twin_cached",
+        "path": "/twin",
+        "runs": [
+          {
+            "name": "twin_cached",
+            "path": "/twin",
+            "import_ms": 1347.4697870005912,
+            "first_ms": 477.0516270000371,
+            "warm_ms": 0.04981900019629393,
+            "fingerprints": [
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d"
+            ],
+            "max_rss_mib": 278.578125
+          },
+          {
+            "name": "twin_cached",
+            "path": "/twin",
+            "import_ms": 1248.1808539996564,
+            "first_ms": 432.3527300002752,
+            "warm_ms": 0.04976399941369891,
+            "fingerprints": [
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d"
+            ],
+            "max_rss_mib": 274.7265625
+          },
+          {
+            "name": "twin_cached",
+            "path": "/twin",
+            "import_ms": 1371.1668600008124,
+            "first_ms": 418.8338420008222,
+            "warm_ms": 0.08848399920680095,
+            "fingerprints": [
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d"
+            ],
+            "max_rss_mib": 278.98046875
+          }
+        ],
+        "import_ms": 1347.4697870005912,
+        "first_ms": 432.3527300002752,
+        "warm_ms": 0.04981900019629393,
+        "max_rss_mib": 278.578125
+      },
+      {
+        "name": "twin_new_week",
+        "path": "/twin",
+        "runs": [
+          {
+            "name": "twin_new_week",
+            "path": "/twin",
+            "import_ms": 1245.1896999991732,
+            "first_ms": 356.13331899912737,
+            "warm_ms": 134.2469169994729,
+            "fingerprints": [
+              "3d1a710ddc68d824b46445c4f7563c59d6c1bb5a08b8bdfe7a0b5654ac14ae03",
+              "aa74b13c4b2df1a3e6fbf691cecf5caef5283af7b7ee476ae688ff35ebeafea0",
+              "dc3039338a9fa9fd78e6b3256d0787ef036fcf4695e03e750ed429cde466df77",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "c1f3fb1436458330bb16dc2b77b943b6bd3067f3f3c4e04a66686bdb11d17a0c",
+              "bfff69c38998b213c87732624d293ddd4bd515d6ab04b84ce2d626a01d746b37"
+            ],
+            "max_rss_mib": 284.4375
+          },
+          {
+            "name": "twin_new_week",
+            "path": "/twin",
+            "import_ms": 1290.2075949987193,
+            "first_ms": 348.7439250002353,
+            "warm_ms": 123.64794700079074,
+            "fingerprints": [
+              "3d1a710ddc68d824b46445c4f7563c59d6c1bb5a08b8bdfe7a0b5654ac14ae03",
+              "aa74b13c4b2df1a3e6fbf691cecf5caef5283af7b7ee476ae688ff35ebeafea0",
+              "dc3039338a9fa9fd78e6b3256d0787ef036fcf4695e03e750ed429cde466df77",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "c1f3fb1436458330bb16dc2b77b943b6bd3067f3f3c4e04a66686bdb11d17a0c",
+              "bfff69c38998b213c87732624d293ddd4bd515d6ab04b84ce2d626a01d746b37"
+            ],
+            "max_rss_mib": 284.25390625
+          },
+          {
+            "name": "twin_new_week",
+            "path": "/twin",
+            "import_ms": 1336.0365429998637,
+            "first_ms": 340.27250799954345,
+            "warm_ms": 127.74541799990402,
+            "fingerprints": [
+              "3d1a710ddc68d824b46445c4f7563c59d6c1bb5a08b8bdfe7a0b5654ac14ae03",
+              "aa74b13c4b2df1a3e6fbf691cecf5caef5283af7b7ee476ae688ff35ebeafea0",
+              "dc3039338a9fa9fd78e6b3256d0787ef036fcf4695e03e750ed429cde466df77",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "c1f3fb1436458330bb16dc2b77b943b6bd3067f3f3c4e04a66686bdb11d17a0c",
+              "bfff69c38998b213c87732624d293ddd4bd515d6ab04b84ce2d626a01d746b37"
+            ],
+            "max_rss_mib": 282.90625
+          }
+        ],
+        "import_ms": 1290.2075949987193,
+        "first_ms": 348.7439250002353,
+        "warm_ms": 127.74541799990402,
+        "max_rss_mib": 284.25390625
+      },
+      {
+        "name": "room",
+        "path": "/twin/room",
+        "runs": [
+          {
+            "name": "room",
+            "path": "/twin/room",
+            "import_ms": 1136.1273719994642,
+            "first_ms": 261.5000900004816,
+            "warm_ms": 22.240475000216975,
+            "fingerprints": [
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b"
+            ],
+            "max_rss_mib": 283.4921875
+          },
+          {
+            "name": "room",
+            "path": "/twin/room",
+            "import_ms": 1113.9596379998693,
+            "first_ms": 249.36644599983993,
+            "warm_ms": 23.00812700013921,
+            "fingerprints": [
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b"
+            ],
+            "max_rss_mib": 282.234375
+          },
+          {
+            "name": "room",
+            "path": "/twin/room",
+            "import_ms": 1208.9607710004202,
+            "first_ms": 263.31325600040145,
+            "warm_ms": 21.612739999909536,
+            "fingerprints": [
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b"
+            ],
+            "max_rss_mib": 281.125
+          }
+        ],
+        "import_ms": 1136.1273719994642,
+        "first_ms": 261.5000900004816,
+        "warm_ms": 22.240475000216975,
+        "max_rss_mib": 282.234375
+      },
+      {
+        "name": "anomalies",
+        "path": "/twin/anomalies",
+        "runs": [
+          {
+            "name": "anomalies",
+            "path": "/twin/anomalies",
+            "import_ms": 1141.6092370000115,
+            "first_ms": 301.4218059997802,
+            "warm_ms": 0.004088000423507765,
+            "fingerprints": [
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133"
+            ],
+            "max_rss_mib": 280.10546875
+          },
+          {
+            "name": "anomalies",
+            "path": "/twin/anomalies",
+            "import_ms": 1139.3057420009427,
+            "first_ms": 294.4526110004517,
+            "warm_ms": 0.006723999831592664,
+            "fingerprints": [
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133"
+            ],
+            "max_rss_mib": 281.94921875
+          },
+          {
+            "name": "anomalies",
+            "path": "/twin/anomalies",
+            "import_ms": 1117.5259240008018,
+            "first_ms": 304.422543000328,
+            "warm_ms": 0.00400099997932557,
+            "fingerprints": [
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133"
+            ],
+            "max_rss_mib": 280.6875
+          }
+        ],
+        "import_ms": 1139.3057420009427,
+        "first_ms": 301.4218059997802,
+        "warm_ms": 0.004088000423507765,
+        "max_rss_mib": 280.6875
+      },
+      {
+        "name": "briefing",
+        "path": "/briefing",
+        "runs": [
+          {
+            "name": "briefing",
+            "path": "/briefing",
+            "import_ms": 1240.3640899992752,
+            "first_ms": 290.2413660012826,
+            "warm_ms": 55.88989500029129,
+            "fingerprints": [
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167"
+            ],
+            "max_rss_mib": 292.2734375
+          },
+          {
+            "name": "briefing",
+            "path": "/briefing",
+            "import_ms": 1122.6404199987883,
+            "first_ms": 274.432304999209,
+            "warm_ms": 56.80582800050615,
+            "fingerprints": [
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167"
+            ],
+            "max_rss_mib": 289.125
+          },
+          {
+            "name": "briefing",
+            "path": "/briefing",
+            "import_ms": 1183.132078998824,
+            "first_ms": 296.912309999243,
+            "warm_ms": 60.68995799978438,
+            "fingerprints": [
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167"
+            ],
+            "max_rss_mib": 294.85546875
+          }
+        ],
+        "import_ms": 1183.132078998824,
+        "first_ms": 290.2413660012826,
+        "warm_ms": 56.80582800050615,
+        "max_rss_mib": 292.2734375
+      },
+      {
+        "name": "ask_room",
+        "path": "/ask",
+        "runs": [
+          {
+            "name": "ask_room",
+            "path": "/ask",
+            "import_ms": 1128.7287859995558,
+            "first_ms": 377.0890119994874,
+            "warm_ms": 38.670579000608996,
+            "fingerprints": [
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18"
+            ],
+            "max_rss_mib": 283.375
+          },
+          {
+            "name": "ask_room",
+            "path": "/ask",
+            "import_ms": 1164.0779450008267,
+            "first_ms": 414.31242300132,
+            "warm_ms": 40.99887000120361,
+            "fingerprints": [
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18"
+            ],
+            "max_rss_mib": 285.13671875
+          },
+          {
+            "name": "ask_room",
+            "path": "/ask",
+            "import_ms": 1157.7491379994171,
+            "first_ms": 366.3145810005517,
+            "warm_ms": 38.365706999684335,
+            "fingerprints": [
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18"
+            ],
+            "max_rss_mib": 285.8984375
+          }
+        ],
+        "import_ms": 1157.7491379994171,
+        "first_ms": 377.0890119994874,
+        "warm_ms": 38.670579000608996,
+        "max_rss_mib": 285.13671875
+      },
+      {
+        "name": "ask_ranking",
+        "path": "/ask",
+        "runs": [
+          {
+            "name": "ask_ranking",
+            "path": "/ask",
+            "import_ms": 1129.3459850003273,
+            "first_ms": 261.6063139994367,
+            "warm_ms": 16.951609999523498,
+            "fingerprints": [
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab"
+            ],
+            "max_rss_mib": 279.87109375
+          },
+          {
+            "name": "ask_ranking",
+            "path": "/ask",
+            "import_ms": 1190.8380439999746,
+            "first_ms": 262.8480089988443,
+            "warm_ms": 17.94042300025467,
+            "fingerprints": [
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab"
+            ],
+            "max_rss_mib": 280.06640625
+          },
+          {
+            "name": "ask_ranking",
+            "path": "/ask",
+            "import_ms": 1098.596511001233,
+            "first_ms": 260.9958880002523,
+            "warm_ms": 19.073710000157007,
+            "fingerprints": [
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab"
+            ],
+            "max_rss_mib": 278.890625
+          }
+        ],
+        "import_ms": 1129.3459850003273,
+        "first_ms": 261.6063139994367,
+        "warm_ms": 17.94042300025467,
+        "max_rss_mib": 279.87109375
+      },
+      {
+        "name": "ask_explain",
+        "path": "/ask",
+        "runs": [
+          {
+            "name": "ask_explain",
+            "path": "/ask",
+            "import_ms": 2062.6987849991565,
+            "first_ms": 409.96096699927875,
+            "warm_ms": 45.47518199979095,
+            "fingerprints": [
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8"
+            ],
+            "max_rss_mib": 279.77734375
+          },
+          {
+            "name": "ask_explain",
+            "path": "/ask",
+            "import_ms": 1455.3397030013002,
+            "first_ms": 286.9731020000472,
+            "warm_ms": 46.14344500078005,
+            "fingerprints": [
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8"
+            ],
+            "max_rss_mib": 281.24609375
+          },
+          {
+            "name": "ask_explain",
+            "path": "/ask",
+            "import_ms": 1136.1243350002042,
+            "first_ms": 282.18935299992154,
+            "warm_ms": 44.70171800130629,
+            "fingerprints": [
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8"
+            ],
+            "max_rss_mib": 279.8046875
+          }
+        ],
+        "import_ms": 1455.3397030013002,
+        "first_ms": 286.9731020000472,
+        "warm_ms": 45.47518199979095,
+        "max_rss_mib": 279.8046875
+      }
+    ]
+  },
+  "after": {
+    "engine": "duckdb",
+    "provider": "rule",
+    "cases": [
+      {
+        "name": "meta",
+        "path": "/meta",
+        "runs": [
+          {
+            "name": "meta",
+            "path": "/meta",
+            "import_ms": 14.062492999073584,
+            "first_ms": 603.7991699995473,
+            "warm_ms": 0.32918999932007864,
+            "fingerprints": [
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19"
+            ],
+            "max_rss_mib": 225.23828125
+          },
+          {
+            "name": "meta",
+            "path": "/meta",
+            "import_ms": 3.3957760006160242,
+            "first_ms": 466.7909879990475,
+            "warm_ms": 0.33939199965971056,
+            "fingerprints": [
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19"
+            ],
+            "max_rss_mib": 226.55859375
+          },
+          {
+            "name": "meta",
+            "path": "/meta",
+            "import_ms": 4.671126000175718,
+            "first_ms": 796.5754339984414,
+            "warm_ms": 0.33001500014506746,
+            "fingerprints": [
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19"
+            ],
+            "max_rss_mib": 224.32421875
+          }
+        ],
+        "import_ms": 4.671126000175718,
+        "first_ms": 603.7991699995473,
+        "warm_ms": 0.33001500014506746,
+        "max_rss_mib": 225.23828125
+      },
+      {
+        "name": "twin_cached",
+        "path": "/twin",
+        "runs": [
+          {
+            "name": "twin_cached",
+            "path": "/twin",
+            "import_ms": 5.240657999820542,
+            "first_ms": 692.9873159988347,
+            "warm_ms": 4.556017000140855,
+            "fingerprints": [
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d"
+            ],
+            "max_rss_mib": 231.40625
+          },
+          {
+            "name": "twin_cached",
+            "path": "/twin",
+            "import_ms": 5.22622399876127,
+            "first_ms": 706.7703239990806,
+            "warm_ms": 4.35078199916461,
+            "fingerprints": [
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d"
+            ],
+            "max_rss_mib": 231.1796875
+          },
+          {
+            "name": "twin_cached",
+            "path": "/twin",
+            "import_ms": 4.4419170008040965,
+            "first_ms": 641.8029409996961,
+            "warm_ms": 4.487535999942338,
+            "fingerprints": [
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d"
+            ],
+            "max_rss_mib": 232.17578125
+          }
+        ],
+        "import_ms": 5.22622399876127,
+        "first_ms": 692.9873159988347,
+        "warm_ms": 4.487535999942338,
+        "max_rss_mib": 231.40625
+      },
+      {
+        "name": "twin_new_week",
+        "path": "/twin",
+        "runs": [
+          {
+            "name": "twin_new_week",
+            "path": "/twin",
+            "import_ms": 6.639560000621714,
+            "first_ms": 781.7084950002027,
+            "warm_ms": 44.51364699889382,
+            "fingerprints": [
+              "3d1a710ddc68d824b46445c4f7563c59d6c1bb5a08b8bdfe7a0b5654ac14ae03",
+              "aa74b13c4b2df1a3e6fbf691cecf5caef5283af7b7ee476ae688ff35ebeafea0",
+              "dc3039338a9fa9fd78e6b3256d0787ef036fcf4695e03e750ed429cde466df77",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "c1f3fb1436458330bb16dc2b77b943b6bd3067f3f3c4e04a66686bdb11d17a0c",
+              "bfff69c38998b213c87732624d293ddd4bd515d6ab04b84ce2d626a01d746b37"
+            ],
+            "max_rss_mib": 235.97265625
+          },
+          {
+            "name": "twin_new_week",
+            "path": "/twin",
+            "import_ms": 2.818259999912698,
+            "first_ms": 395.06299599997874,
+            "warm_ms": 35.197372000766336,
+            "fingerprints": [
+              "3d1a710ddc68d824b46445c4f7563c59d6c1bb5a08b8bdfe7a0b5654ac14ae03",
+              "aa74b13c4b2df1a3e6fbf691cecf5caef5283af7b7ee476ae688ff35ebeafea0",
+              "dc3039338a9fa9fd78e6b3256d0787ef036fcf4695e03e750ed429cde466df77",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "c1f3fb1436458330bb16dc2b77b943b6bd3067f3f3c4e04a66686bdb11d17a0c",
+              "bfff69c38998b213c87732624d293ddd4bd515d6ab04b84ce2d626a01d746b37"
+            ],
+            "max_rss_mib": 237.53125
+          },
+          {
+            "name": "twin_new_week",
+            "path": "/twin",
+            "import_ms": 3.09642300089763,
+            "first_ms": 379.2683029987529,
+            "warm_ms": 43.15841999959957,
+            "fingerprints": [
+              "3d1a710ddc68d824b46445c4f7563c59d6c1bb5a08b8bdfe7a0b5654ac14ae03",
+              "aa74b13c4b2df1a3e6fbf691cecf5caef5283af7b7ee476ae688ff35ebeafea0",
+              "dc3039338a9fa9fd78e6b3256d0787ef036fcf4695e03e750ed429cde466df77",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "c1f3fb1436458330bb16dc2b77b943b6bd3067f3f3c4e04a66686bdb11d17a0c",
+              "bfff69c38998b213c87732624d293ddd4bd515d6ab04b84ce2d626a01d746b37"
+            ],
+            "max_rss_mib": 235.56640625
+          }
+        ],
+        "import_ms": 3.09642300089763,
+        "first_ms": 395.06299599997874,
+        "warm_ms": 43.15841999959957,
+        "max_rss_mib": 235.97265625
+      },
+      {
+        "name": "room",
+        "path": "/twin/room",
+        "runs": [
+          {
+            "name": "room",
+            "path": "/twin/room",
+            "import_ms": 3.3078300002671313,
+            "first_ms": 398.26047099995776,
+            "warm_ms": 0.15292300122382585,
+            "fingerprints": [
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b"
+            ],
+            "max_rss_mib": 235.86328125
+          },
+          {
+            "name": "room",
+            "path": "/twin/room",
+            "import_ms": 5.79322100020363,
+            "first_ms": 403.3583170003112,
+            "warm_ms": 0.17388000014761928,
+            "fingerprints": [
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b"
+            ],
+            "max_rss_mib": 232.53125
+          },
+          {
+            "name": "room",
+            "path": "/twin/room",
+            "import_ms": 4.80424600027618,
+            "first_ms": 454.0719109991187,
+            "warm_ms": 0.14843499957351014,
+            "fingerprints": [
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b"
+            ],
+            "max_rss_mib": 234.76953125
+          }
+        ],
+        "import_ms": 4.80424600027618,
+        "first_ms": 403.3583170003112,
+        "warm_ms": 0.15292300122382585,
+        "max_rss_mib": 234.76953125
+      },
+      {
+        "name": "anomalies",
+        "path": "/twin/anomalies",
+        "runs": [
+          {
+            "name": "anomalies",
+            "path": "/twin/anomalies",
+            "import_ms": 3.2498839991603745,
+            "first_ms": 463.4925380014465,
+            "warm_ms": 0.005365000106394291,
+            "fingerprints": [
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133"
+            ],
+            "max_rss_mib": 232.2265625
+          },
+          {
+            "name": "anomalies",
+            "path": "/twin/anomalies",
+            "import_ms": 3.3766670003387844,
+            "first_ms": 553.4958650005137,
+            "warm_ms": 0.0032669995562173426,
+            "fingerprints": [
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133"
+            ],
+            "max_rss_mib": 234.84765625
+          },
+          {
+            "name": "anomalies",
+            "path": "/twin/anomalies",
+            "import_ms": 3.0833050004730467,
+            "first_ms": 466.1477310000919,
+            "warm_ms": 0.0034690001484705135,
+            "fingerprints": [
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133"
+            ],
+            "max_rss_mib": 235.9609375
+          }
+        ],
+        "import_ms": 3.2498839991603745,
+        "first_ms": 466.1477310000919,
+        "warm_ms": 0.0034690001484705135,
+        "max_rss_mib": 234.84765625
+      },
+      {
+        "name": "briefing",
+        "path": "/briefing",
+        "runs": [
+          {
+            "name": "briefing",
+            "path": "/briefing",
+            "import_ms": 3.693833001307212,
+            "first_ms": 461.09550099936314,
+            "warm_ms": 0.33655900006124284,
+            "fingerprints": [
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167"
+            ],
+            "max_rss_mib": 238.51171875
+          },
+          {
+            "name": "briefing",
+            "path": "/briefing",
+            "import_ms": 3.3893700001499383,
+            "first_ms": 391.22770900030446,
+            "warm_ms": 0.3150510001432849,
+            "fingerprints": [
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167"
+            ],
+            "max_rss_mib": 243.52734375
+          },
+          {
+            "name": "briefing",
+            "path": "/briefing",
+            "import_ms": 2.8151300011813873,
+            "first_ms": 396.4254130005429,
+            "warm_ms": 0.3143680005450733,
+            "fingerprints": [
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167"
+            ],
+            "max_rss_mib": 239.5546875
+          }
+        ],
+        "import_ms": 3.3893700001499383,
+        "first_ms": 396.4254130005429,
+        "warm_ms": 0.3150510001432849,
+        "max_rss_mib": 239.5546875
+      },
+      {
+        "name": "ask_room",
+        "path": "/ask",
+        "runs": [
+          {
+            "name": "ask_room",
+            "path": "/ask",
+            "import_ms": 2.875006999602192,
+            "first_ms": 917.0505519996368,
+            "warm_ms": 7.846501999665634,
+            "fingerprints": [
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18"
+            ],
+            "max_rss_mib": 284.390625
+          },
+          {
+            "name": "ask_room",
+            "path": "/ask",
+            "import_ms": 2.983616999699734,
+            "first_ms": 892.6154490000044,
+            "warm_ms": 8.714748999409494,
+            "fingerprints": [
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18"
+            ],
+            "max_rss_mib": 285.1640625
+          },
+          {
+            "name": "ask_room",
+            "path": "/ask",
+            "import_ms": 3.363659001479391,
+            "first_ms": 926.7749580012605,
+            "warm_ms": 7.803182999850833,
+            "fingerprints": [
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18"
+            ],
+            "max_rss_mib": 282.62109375
+          }
+        ],
+        "import_ms": 2.983616999699734,
+        "first_ms": 917.0505519996368,
+        "warm_ms": 7.846501999665634,
+        "max_rss_mib": 284.390625
+      },
+      {
+        "name": "ask_ranking",
+        "path": "/ask",
+        "runs": [
+          {
+            "name": "ask_ranking",
+            "path": "/ask",
+            "import_ms": 2.918631000284222,
+            "first_ms": 850.5157479994523,
+            "warm_ms": 9.223531000316143,
+            "fingerprints": [
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab"
+            ],
+            "max_rss_mib": 282.21875
+          },
+          {
+            "name": "ask_ranking",
+            "path": "/ask",
+            "import_ms": 3.035796000403934,
+            "first_ms": 806.8516179992002,
+            "warm_ms": 9.323922999101342,
+            "fingerprints": [
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab"
+            ],
+            "max_rss_mib": 280.875
+          },
+          {
+            "name": "ask_ranking",
+            "path": "/ask",
+            "import_ms": 3.893565999533166,
+            "first_ms": 863.6668199997075,
+            "warm_ms": 9.989421001591836,
+            "fingerprints": [
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab"
+            ],
+            "max_rss_mib": 277.62109375
+          }
+        ],
+        "import_ms": 3.035796000403934,
+        "first_ms": 850.5157479994523,
+        "warm_ms": 9.323922999101342,
+        "max_rss_mib": 280.875
+      },
+      {
+        "name": "ask_explain",
+        "path": "/ask",
+        "runs": [
+          {
+            "name": "ask_explain",
+            "path": "/ask",
+            "import_ms": 2.8713809988403227,
+            "first_ms": 856.6939620013727,
+            "warm_ms": 22.51010399959341,
+            "fingerprints": [
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8"
+            ],
+            "max_rss_mib": 282.30078125
+          },
+          {
+            "name": "ask_explain",
+            "path": "/ask",
+            "import_ms": 2.806087999488227,
+            "first_ms": 814.7465279998869,
+            "warm_ms": 24.759838001045864,
+            "fingerprints": [
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8"
+            ],
+            "max_rss_mib": 279.40625
+          },
+          {
+            "name": "ask_explain",
+            "path": "/ask",
+            "import_ms": 3.0968000010034302,
+            "first_ms": 849.2040269993595,
+            "warm_ms": 22.962802000620286,
+            "fingerprints": [
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8"
+            ],
+            "max_rss_mib": 281.28515625
+          }
+        ],
+        "import_ms": 2.8713809988403227,
+        "first_ms": 849.2040269993595,
+        "warm_ms": 22.962802000620286,
+        "max_rss_mib": 281.28515625
+      }
+    ]
+  },
+  "static": {
+    "engine": "static",
+    "provider": "rule",
+    "cases": [
+      {
+        "name": "meta",
+        "path": "/meta",
+        "runs": [
+          {
+            "name": "meta",
+            "path": "/meta",
+            "import_ms": 3.6255420000088634,
+            "first_ms": 311.2038519993803,
+            "warm_ms": 0.29809100124111865,
+            "fingerprints": [
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19",
+              "f492b4cfcab6477cbba9285921fd48804edc9713e3611b3988b565368d1c3f19"
+            ],
+            "max_rss_mib": 187.2109375
+          }
+        ],
+        "import_ms": 3.6255420000088634,
+        "first_ms": 311.2038519993803,
+        "warm_ms": 0.29809100124111865,
+        "max_rss_mib": 187.2109375
+      },
+      {
+        "name": "twin_cached",
+        "path": "/twin",
+        "runs": [
+          {
+            "name": "twin_cached",
+            "path": "/twin",
+            "import_ms": 2.809601999615552,
+            "first_ms": 349.73010900102963,
+            "warm_ms": 3.600844998800312,
+            "fingerprints": [
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d"
+            ],
+            "max_rss_mib": 203.4296875
+          }
+        ],
+        "import_ms": 2.809601999615552,
+        "first_ms": 349.73010900102963,
+        "warm_ms": 3.600844998800312,
+        "max_rss_mib": 203.4296875
+      },
+      {
+        "name": "twin_new_week",
+        "path": "/twin",
+        "runs": [
+          {
+            "name": "twin_new_week",
+            "path": "/twin",
+            "import_ms": 2.9665870006283512,
+            "first_ms": 375.06606900024053,
+            "warm_ms": 35.331187000338105,
+            "fingerprints": [
+              "3d1a710ddc68d824b46445c4f7563c59d6c1bb5a08b8bdfe7a0b5654ac14ae03",
+              "aa74b13c4b2df1a3e6fbf691cecf5caef5283af7b7ee476ae688ff35ebeafea0",
+              "dc3039338a9fa9fd78e6b3256d0787ef036fcf4695e03e750ed429cde466df77",
+              "94d03718aed275ae154937676192d6c81f20ffe75f386bd0fa64f30eed6d857d",
+              "c1f3fb1436458330bb16dc2b77b943b6bd3067f3f3c4e04a66686bdb11d17a0c",
+              "bfff69c38998b213c87732624d293ddd4bd515d6ab04b84ce2d626a01d746b37"
+            ],
+            "max_rss_mib": 208.1171875
+          }
+        ],
+        "import_ms": 2.9665870006283512,
+        "first_ms": 375.06606900024053,
+        "warm_ms": 35.331187000338105,
+        "max_rss_mib": 208.1171875
+      },
+      {
+        "name": "room",
+        "path": "/twin/room",
+        "runs": [
+          {
+            "name": "room",
+            "path": "/twin/room",
+            "import_ms": 2.8417779994924786,
+            "first_ms": 331.42886700079544,
+            "warm_ms": 0.15131799955270253,
+            "fingerprints": [
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b",
+              "ce39e5d88a9e9a72283e3cbf061f947cf07dabe5d69749efe717d65930e5ef0b"
+            ],
+            "max_rss_mib": 206.5546875
+          }
+        ],
+        "import_ms": 2.8417779994924786,
+        "first_ms": 331.42886700079544,
+        "warm_ms": 0.15131799955270253,
+        "max_rss_mib": 206.5546875
+      },
+      {
+        "name": "anomalies",
+        "path": "/twin/anomalies",
+        "runs": [
+          {
+            "name": "anomalies",
+            "path": "/twin/anomalies",
+            "import_ms": 8.389873000851367,
+            "first_ms": 387.2114429996145,
+            "warm_ms": 0.003155999365844764,
+            "fingerprints": [
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133",
+              "9a3e2e921189482e24839b713f7e83ad0d88f8ca642c9644559e752941c34133"
+            ],
+            "max_rss_mib": 208.43359375
+          }
+        ],
+        "import_ms": 8.389873000851367,
+        "first_ms": 387.2114429996145,
+        "warm_ms": 0.003155999365844764,
+        "max_rss_mib": 208.43359375
+      },
+      {
+        "name": "briefing",
+        "path": "/briefing",
+        "runs": [
+          {
+            "name": "briefing",
+            "path": "/briefing",
+            "import_ms": 2.9166509993956424,
+            "first_ms": 369.93236399939633,
+            "warm_ms": 0.3368029992998345,
+            "fingerprints": [
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167",
+              "d4381635d07d514e27d2ce1ce7fc2893974687e16451cfc743e76e388429e167"
+            ],
+            "max_rss_mib": 208.0078125
+          }
+        ],
+        "import_ms": 2.9166509993956424,
+        "first_ms": 369.93236399939633,
+        "warm_ms": 0.3368029992998345,
+        "max_rss_mib": 208.0078125
+      },
+      {
+        "name": "ask_room",
+        "path": "/ask",
+        "runs": [
+          {
+            "name": "ask_room",
+            "path": "/ask",
+            "import_ms": 3.7305699988792185,
+            "first_ms": 910.5367140000453,
+            "warm_ms": 7.824604001143598,
+            "fingerprints": [
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18",
+              "8b2aa21229564b2ede9b6e32a09a9144755d4f13e827da9288cf908c92ac8a18"
+            ],
+            "max_rss_mib": 284.6171875
+          }
+        ],
+        "import_ms": 3.7305699988792185,
+        "first_ms": 910.5367140000453,
+        "warm_ms": 7.824604001143598,
+        "max_rss_mib": 284.6171875
+      },
+      {
+        "name": "ask_ranking",
+        "path": "/ask",
+        "runs": [
+          {
+            "name": "ask_ranking",
+            "path": "/ask",
+            "import_ms": 2.7743860009650234,
+            "first_ms": 827.0850680000876,
+            "warm_ms": 11.493181000332697,
+            "fingerprints": [
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab",
+              "1ea3c2ea904dc5cddeb3e58ad37ea5e7780e84eac5ae938e33c0f9fa0956ffab"
+            ],
+            "max_rss_mib": 286.35546875
+          }
+        ],
+        "import_ms": 2.7743860009650234,
+        "first_ms": 827.0850680000876,
+        "warm_ms": 11.493181000332697,
+        "max_rss_mib": 286.35546875
+      },
+      {
+        "name": "ask_explain",
+        "path": "/ask",
+        "runs": [
+          {
+            "name": "ask_explain",
+            "path": "/ask",
+            "import_ms": 2.873228000680683,
+            "first_ms": 863.7099839997973,
+            "warm_ms": 21.893941000598716,
+            "fingerprints": [
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8",
+              "a7b85104921d49e6d211b95bb47531c60504c08fafafee387ba9973939114dc8"
+            ],
+            "max_rss_mib": 280.35546875
+          }
+        ],
+        "import_ms": 2.873228000680683,
+        "first_ms": 863.7099839997973,
+        "warm_ms": 21.893941000598716,
+        "max_rss_mib": 280.35546875
+      }
+    ]
+  }
+}

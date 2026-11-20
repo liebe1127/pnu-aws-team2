@@ -14,6 +14,7 @@ AWS 리소스 생성·배포는 B만 실행한다. 모든 스크립트는 저장
 | 5 | `./infra/04_lambda_create.sh` | Lambda + Function URL, `.function_url` 저장 |
 | 6 | `./infra/05_frontend_infra.sh` | CloudFront, `.cloudfront_url` 저장 |
 | 7 | `./infra/06_data_tables.sh` | Athena 테이블 5개 (빈 상태, D가 스키마 확인용) |
+| 8 | `./infra/07_guardrail.sh` → `03_iam.sh` → `04_lambda_create.sh` | Bedrock Guardrail `team2-guardrail` + Lambda 권한·환경변수(`GUARDRAIL_ID`, `GUARDRAIL_VERSION`) |
 
 ## C의 데이터 올리기
 C가 `<폴더>/<테이블명>/*.parquet` 형태로 넘기면 B가 실행한다.
@@ -23,6 +24,12 @@ C가 `<폴더>/<테이블명>/*.parquet` 형태로 넘기면 B가 실행한다.
 - 열 검사(`check_parquet.py`)는 pyarrow가 있어야 한다: `PYTHON=<pyarrow 있는 python> ./infra/06_data_tables.sh <폴더>`
 - C에게 전달: 실수 열은 float64, `cluster_id`는 int64, 날짜는 date, 시간은
   `to_parquet(..., coerce_timestamps="ms", allow_truncated_timestamps=True)` 로 저장
+
+## 가드레일
+- Lambda 동시 실행 상한 5 (`04_lambda_create.sh`, 바꾸려면 `RESERVED_CONCURRENCY=10 ./infra/04_lambda_create.sh`). 넘치면 429
+- Bedrock Guardrail (STANDARD, 한국어 지원): 입력 프롬프트 공격·유해 내용 차단, 출력 유해 내용 차단·이메일/전화번호 가림
+- 규칙을 바꾸면 `./infra/07_guardrail.sh` → 새 버전 번호 → `./infra/04_lambda_create.sh`
+- 주의: `04_lambda_create.sh`는 Lambda 환경변수를 통째로 다시 씀. 콘솔에서 따로 넣은 값(`TEAM2_API_KEY` 등)은 스크립트에 추가해야 유지됨
 
 ## 반복 배포
 - 백엔드: `./infra/deploy_backend.sh`

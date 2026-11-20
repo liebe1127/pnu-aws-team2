@@ -1,0 +1,226 @@
+'use client';
+// 부산대 캠퍼스 지도(첫 화면): OSM 건물 윤곽 extrude + 도로 띠 + 공식 캠퍼스맵 번호 배지. IT관(102)은 실제 3D 모델로 대신한다.
+// 좌표: campus.json = IT관 중심 m (x=동, y=북) → 월드 1단위 = 7 m(IT관 모델 축척), 북 = -Z.
+// IT관 모델은 축에 맞춰 두고 캠퍼스 쪽을 돌려(IT관 실제 방위 약 14°) 맞춘다.
+import { useFrame, useThree, type ThreeEvent } from '@react-three/fiber';
+import { useEffect, useMemo, useRef } from 'react';
+import * as THREE from 'three';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+import { C, MAP, SCENE, type Mode } from './tokens';
+
+type Kind = 'alert' | 'data' | 'plain';
+
+export interface CampusBuilding { code: string | null; name: string; zone: number | null; levels: number | null; poly: number[][] }
+export interface CampusFile { source: string; bounds: number[]; buildings: CampusBuilding[]; roads: { w: number; kind: string; pts: number[][] }[] }
+export interface CampusStatus { data: Set<string>; alerts: Map<string, string> } // 사용량 데이터가 있는 건물 코드 / 이상 건물 코드 → 설명
+
+export const M = 7; // 1 월드 단위 = 7 m
+export const ROT = Math.atan2(16, 64); // IT관 긴 축 기울기(동쪽 끝이 남쪽으로 약 14°)
+
+const toLocal = (x: number, y: number) => new THREE.Vector2(x / M, y / M); // Shape 평면(→ rotateX 후 Z = -y)
+const heightOf = (b: CampusBuilding) => ((b.levels ?? 0) > 0 ? b.levels! * 3.6 : 12) / M;
+
+/** 캠퍼스 좌표(m) → 월드(회전 포함) */
+export function campusToWorld(x: number, y: number, h = 0) {
+  const v = new THREE.Vector3(x / M, h, -y / M);
+  return v.applyAxisAngle(new THREE.Vector3(0, 1, 0), ROT);
+}
+export function campusFrame(c: CampusFile) {
+  const [x0, y0, x1, y1] = c.bounds;
+  const corners = [[x0, y0], [x1, y0], [x1, y1], [x0, y1]].map(([x, y]) => campusToWorld(x, y));
+  const box = new THREE.Box3().setFromPoints(corners);
+  return { center: box.getCenter(new THREE.Vector3()), size: box.getSize(new THREE.Vector3()) };
+}
+
+export default function Campus({ campus, status, visible, overlay, onPick, mode = 'dark' }: {
+  campus: CampusFile; status: CampusStatus; visible: React.MutableRefObject<number>; // 0~1 불투명도
+  overlay: React.RefObject<HTMLDivElement | null>; onPick: (b: CampusBuilding) => void; mode?: Mode;
+}) {
+  const PM = SCENE[mode].map;
+  const others = useMemo(() => campus.buildings.filter((b) => b.code !== '102' && b.poly.length >= 4), [campus]);
+  // 건물: 세 묶음(일반·데이터 있음·이상)으로 병합. 삼각형 → 건물 찾기는 꼭짓점 오프셋 표로
+  const groups = useMemo(() => {
+    const out: { geo: THREE.BufferGeometry; edges: THREE.EdgesGeometry; owners: { end: number; b: CampusBuilding }[]; color: Kind }[] = [];
+    const kinds: [Kind, (b: CampusBuilding) => boolean][] = [
+      ['alert', (b) => !!b.code && status.alerts.has(b.code)],
+      ['data', (b) => !!b.code && status.data.has(b.code) && !status.alerts.has(b.code)],
+      ['plain', (b) => !b.code || (!status.data.has(b.code) && !status.alerts.has(b.code))],
+    ];
+    for (const [color, pick] of kinds) {
+      const list = others.filter(pick);
+      const geos: THREE.BufferGeometry[] = [];
+      const owners: { end: number; b: CampusBuilding }[] = [];
+      let n = 0;
+      for (const b of list) {
+        const shape = new THREE.Shape(b.poly.map(([x, y]) => toLocal(x, y)));
+        const g = new THREE.ExtrudeGeometry(shape, { depth: heightOf(b), bevelEnabled: false });
+        g.rotateX(-Math.PI / 2);
+        const ng = g.index ? g.toNonIndexed() : g;
+        n += ng.attributes.position.count;
+        owners.push({ end: n, b });
+        geos.push(ng);
+      }
+      if (!geos.length) continue;
+      const geo = mergeGeometries(geos, false)!;
+      geos.forEach((g) => g.dispose());
+      geo.rotateY(ROT);
+      // 지도처럼 평평한 음영: 지붕 = 기본색, 벽 = 방향에 따라 조금 어둡게(조명·하늘색 영향 없이 지도 톤 유지)
+      const nrm = geo.attributes.normal;
+      const col = new Float32Array(nrm.count * 3);
+      for (let i = 0; i < nrm.count; i++) {
+        const ny = nrm.getY(i);
+        const k = ny > 0.5 ? 1 : 0.8 + 0.08 * (nrm.getX(i) * 0.6 - nrm.getZ(i) * 0.8);
+        col[i * 3] = col[i * 3 + 1] = col[i * 3 + 2] = k;
+      }
+      geo.setAttribute('color', new THREE.BufferAttribute(col, 3));
+      out.push({ geo, owners, color, edges: new THREE.EdgesGeometry(geo, 25) });
+    }
+    return out;
+  }, [others, status]);
+  // 도로: 폴리라인 → 평평한 띠(삼각형 2개씩) 하나의 지오메트리
+  const ribbons = (list: { w: number; pts: number[][] }[], extra: number) => {
+    const pos: number[] = [];
+    for (const r of list) {
+      const hw = (Math.max(1.6, r.w) + extra) / 2 / M;
+      for (let i = 0; i < r.pts.length - 1; i++) {
+        const a = new THREE.Vector2(r.pts[i][0] / M, -r.pts[i][1] / M);
+        const b = new THREE.Vector2(r.pts[i + 1][0] / M, -r.pts[i + 1][1] / M);
+        const d = b.clone().sub(a).normalize();
+        const n = new THREE.Vector2(-d.y, d.x).multiplyScalar(hw);
+        const p = [a.clone().add(n), a.clone().sub(n), b.clone().add(n), b.clone().sub(n)];
+        for (const k of [0, 1, 2, 2, 1, 3]) pos.push(p[k].x, 0, p[k].y);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3));
+    g.rotateY(ROT);
+    return g;
+  };
+  const FOOT = new Set(['footway', 'path', 'pedestrian', 'elevator', 'steps', 'cycleway']);
+  const roads = useMemo(() => ribbons(campus.roads, 0), [campus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const casing = useMemo(() => ribbons(campus.roads.filter((r) => !FOOT.has(r.kind)), 2.4), [campus]); // eslint-disable-line react-hooks/exhaustive-deps
+  const mats = useMemo(() => ({
+    // HUD: 건물 = 거의 투명한 가산 혼합 덩어리 + 시안 윤곽선(이상 건물은 마젠타)
+    b: groups.map((x) => new THREE.MeshBasicMaterial({ color: x.color === 'alert' ? C.alert : x.color === 'data' ? PM.buildingData : PM.building, vertexColors: true, transparent: true,
+      blending: mode === 'dark' ? THREE.AdditiveBlending : THREE.NormalBlending, depthWrite: false })),
+    e: groups.map((x) => new THREE.LineBasicMaterial({ color: x.color === 'alert' ? C.alert : PM.edge, transparent: true, depthWrite: false })),
+    road: new THREE.MeshBasicMaterial({ color: PM.road, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    casing: new THREE.MeshBasicMaterial({ color: PM.roadEdge, transparent: true, depthWrite: false, side: THREE.DoubleSide }),
+    ground: new THREE.MeshBasicMaterial({ color: PM.ground, transparent: true }),
+    ring: new THREE.MeshBasicMaterial({ color: PM.me, transparent: true, depthWrite: false, toneMapped: false }),
+  }), [groups, mode]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => () => { groups.forEach((g) => { g.geo.dispose(); g.edges.dispose(); }); roads.dispose(); casing.dispose(); }, [groups, roads, casing]);
+
+  const frame = useMemo(() => campusFrame(campus), [campus]);
+  // 번호 배지: 번호 있는 건물만, 우선순위(102 > 이상 > 데이터 있음 > 나머지)로 겹치면 뒤의 것을 숨긴다
+  const badges = useMemo(() => {
+    const list = campus.buildings.filter((b) => b.code).map((b) => {
+      const cx = b.poly.reduce((s, p) => s + p[0], 0) / b.poly.length;
+      const cy = b.poly.reduce((s, p) => s + p[1], 0) / b.poly.length;
+      const top = b.code === '102' ? 7.2 : heightOf(b) + 0.4;
+      const pr = b.code === '102' ? 0 : status.alerts.has(b.code!) ? 1 : status.data.has(b.code!) ? 2 : 3;
+      return { b, pos: b.code === '102' ? new THREE.Vector3(0, top, 0) : campusToWorld(cx, cy, top), pr };
+    });
+    return list.sort((a, b) => a.pr - b.pr);
+  }, [campus, status]);
+  const els = useRef<(HTMLElement | null)[]>([]);
+  useEffect(() => {
+    const root = overlay.current;
+    if (!root) return;
+    const box = document.createElement('div');
+    box.className = 'cmp-badges';
+    els.current = badges.map(({ b }) => {
+      const e = document.createElement('span');
+      const z = b.zone ?? 1;
+      e.className = `cmp-badge${b.code === '102' ? ' me' : ''}${status.alerts.has(b.code!) ? ' alert' : ''}`;
+      e.style.setProperty('--zone', MAP.zone[z] ?? PM.ink); // 구역 색은 배지 왼쪽 띠로만
+      e.textContent = b.code!;
+      box.appendChild(e);
+      return e;
+    });
+    root.appendChild(box);
+    return () => { box.remove(); };
+  }, [badges, overlay, status]);
+
+  const { camera, size } = useThree();
+  const grp = useRef<THREE.Group>(null);
+  const ring = useRef<THREE.Mesh>(null);
+  const v = new THREE.Vector3();
+  useFrame(({ clock }) => {
+    const o = visible.current;
+    if (grp.current) grp.current.visible = o > 0.01;
+    mats.b.forEach((m, i) => { m.opacity = o * (groups[i].color === 'alert' ? 0.55 : mode === 'light' ? 0.85 : 0.4); });
+    mats.e.forEach((m, i) => { m.opacity = o * (groups[i].color === 'plain' ? (mode === 'light' ? 0.5 : 0.35) : 0.75); });
+    mats.road.opacity = o; mats.casing.opacity = o; mats.ground.opacity = o;
+    const t = clock.elapsedTime;
+    if (ring.current) {
+      const k = (t * 0.6) % 1;
+      ring.current.scale.setScalar(1 + k * 1.6);
+      mats.ring.opacity = o * (1 - k) * 0.9;
+    }
+    // 배지: 화면 투영 + 겹침 숨김(앞 순위가 자리를 차지)
+    const taken: number[][] = [];
+    const show = o > 0.35;
+    badges.forEach(({ pos }, i) => {
+      const e = els.current[i];
+      if (!e) return;
+      v.copy(pos).project(camera);
+      const x = (v.x * 0.5 + 0.5) * size.width;
+      const y = (-v.y * 0.5 + 0.5) * size.height;
+      const w = i === 0 ? 30 : 24;
+      const hit = !show || v.z > 1 || x < 0 || y < 0 || x > size.width || y > size.height || taken.some(([a, b]) => Math.abs(a - x) < w && Math.abs(b - y) < 16);
+      if (hit) { e.style.display = 'none'; return; }
+      taken.push([x, y]);
+      e.style.display = '';
+      e.style.opacity = String(Math.min(1, (o - 0.35) / 0.3));
+      e.style.transform = `translate(${x.toFixed(1)}px, ${y.toFixed(1)}px) translate(-50%, -50%)`;
+    });
+  });
+
+  const tip = (e: ThreeEvent<PointerEvent>, gi: number) => {
+    const el = overlay.current?.querySelector<HTMLElement>('.cmp-tip');
+    if (!el || e.faceIndex == null || visible.current < 0.5) return;
+    const vi = e.faceIndex * 3;
+    const b = groups[gi].owners.find((x) => vi < x.end)?.b;
+    if (!b) return;
+    e.stopPropagation();
+    const note = b.code && status.alerts.get(b.code);
+    el.innerHTML = '';
+    const head = document.createElement('b');
+    head.textContent = `${b.code ? b.code + ' ' : ''}${b.name || '이름 없는 건물'}`;
+    el.appendChild(head);
+    const sub = document.createElement('span');
+    sub.textContent = b.code === '102' ? '클릭하면 IT관으로 줌인'
+      : (note ? `${note} · ` : '') + (b.code && status.data.has(b.code) ? '클릭하면 대시보드에서 원인 조사' : '사용량 데이터 없음');
+    el.appendChild(sub);
+    el.style.display = 'block';
+    el.style.transform = `translate(${e.nativeEvent.offsetX + 14}px, ${e.nativeEvent.offsetY + 14}px)`;
+    document.body.style.cursor = b.code === '102' || (b.code && status.data.has(b.code)) ? 'pointer' : 'default';
+    (el as HTMLElement & { _b?: CampusBuilding })._b = b;
+  };
+  const untip = () => {
+    const el = overlay.current?.querySelector<HTMLElement>('.cmp-tip');
+    if (el) el.style.display = 'none';
+    document.body.style.cursor = '';
+  };
+
+  return (
+    <group ref={grp}>
+      <mesh rotation-x={-Math.PI / 2} position={[frame.center.x, -0.08, frame.center.z]} material={mats.ground} renderOrder={-2}>
+        <planeGeometry args={[frame.size.x * 1.6, frame.size.z * 1.6]} />
+      </mesh>
+      <mesh geometry={casing} material={mats.casing} position={[0, 0.02, 0]} renderOrder={-1} />
+      <mesh geometry={roads} material={mats.road} position={[0, 0.03, 0]} renderOrder={-1} />
+      {groups.map((g, i) => (
+        <mesh key={i} geometry={g.geo} material={mats.b[i]} castShadow receiveShadow
+          onPointerMove={(e) => tip(e, i)} onPointerOut={untip}
+          onClick={(e) => { if (visible.current < 0.5 || e.faceIndex == null) return; e.stopPropagation(); const b = g.owners.find((x) => e.faceIndex! * 3 < x.end)?.b; if (b) onPick(b); }} />
+      ))}
+      {groups.map((g, i) => <lineSegments key={`e${i}`} geometry={g.edges} material={mats.e[i]} raycast={() => null} />)}
+      {/* IT관(102) 강조 펄스 */}
+      <mesh ref={ring} rotation-x={-Math.PI / 2} position={[0, 0.02, 0]} material={mats.ring}>
+        <ringGeometry args={[6.2, 6.6, 64]} />
+      </mesh>
+    </group>
+  );
+}

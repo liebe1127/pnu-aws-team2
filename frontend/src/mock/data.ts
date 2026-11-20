@@ -1,49 +1,107 @@
-import type { AskResponse, Dashboard, MetaResponse } from '@/lib/types';
+import type { AskResponse, Dashboard, MetaResponse, WidgetSpec } from '@/lib/types';
+import raw from './pnu-buildings.json';
 
-const names = ['Luke', 'Joni', 'Mary', 'Cecil', 'Hilton', 'Kyle', 'Reina', 'Delia', 'Juan', 'Elena', 'Bernice', 'Greg'];
+/**
+ * 부산대 장전캠퍼스 mock (가상 데이터).
+ * pnu-buildings.json = pnu_건물별 데이터_20261120 의 pnu_buildings + pnu_monthly (64개 건물, 2026-01 ~ 2026-10).
+ * 단위 kWh, 전기 단일 미터. 기대 사용량은 데이터에 없어서 mock 은 "앞뒤 달 평균"으로 대신한다.
+ */
+interface Row {
+  code: string;
+  name: string;
+  sqm: number;
+  group: string;
+  below: number | null;
+  above: number | null;
+  built: number | null;
+  monthly: number[];
+}
+const MONTHS: string[] = raw.months;
+const ROWS: Row[] = raw.buildings as Row[];
+/** 이 비율 이상(이웃 달 평균 대비)이면 '주의'. 실제 기준은 데이터 담당(C)이 정한다. */
+const WARN_RATIO = 1.4;
 
-export const meta: MetaResponse = {
-  today: '2017-12-15',
-  site: 'Bull',
-  default_site: 'Bull',
-  sites: [{ site: 'Bull', buildings: 63 }, { site: 'Fox', buildings: 63 }, { site: 'Rat', buildings: 111 }],
-  period: ['2016-01-01', '2017-12-31'],
-  meters: ['electricity', 'steam', 'chilledwater'],
-  buildings: names.map((n, i) => ({
-    building_id: `Bull_education_${n}`,
-    name: n,
-    use: i % 3 === 0 ? 'College Laboratory' : 'College Classroom',
-    sqm: 2000 + i * 830,
-    cluster: i % 3 === 0 ? '연구동형(야간 부하)' : '주간 강의형',
-    x_pct: 10 + (i % 4) * 25,
-    y_pct: 15 + Math.floor(i / 4) * 30,
-  })),
-  data_quality: { rows: 18912432, buildings: 591, missing_raw: 1358988, missing_filled: 125563, outliers_spike: 92560, outliers_zero_run: 0 },
+const monthNo = (m: string) => `${Number(m.slice(5))}월`;
+const monthEnd = (m: string) => {
+  const d = new Date(Number(m.slice(0, 4)), Number(m.slice(5)), 0).getDate();
+  return `${m}-${String(d).padStart(2, '0')}`;
 };
+const won = (n: number) => Math.round(n);
 
-function dailySeries() {
-  const out: Record<string, unknown>[] = [];
-  for (let d = 1; d <= 14; d++) {
-    const day = `2017-12-${String(d).padStart(2, '0')}`;
-    const expected = 3200 + Math.sin(d / 2) * 250;
-    const actual = d >= 4 && d <= 10 ? expected * 1.32 : expected * (0.97 + (d % 3) * 0.02);
-    out.push({ date: day, 실제: Math.round(actual), 예상: Math.round(expected) });
+/** 건물의 가장 두드러진 달: 앞뒤 달 평균 대비 비율이 가장 큰 달 (양 끝 달은 제외) */
+function peak(r: Row) {
+  let best = { i: 1, ratio: 0, expected: 0, excess: 0 };
+  for (let i = 1; i < r.monthly.length - 1; i++) {
+    const expected = (r.monthly[i - 1] + r.monthly[i + 1]) / 2;
+    const ratio = r.monthly[i] / expected;
+    if (ratio > best.ratio) best = { i, ratio, expected, excess: r.monthly[i] - expected };
   }
-  return out;
+  return best;
 }
 
-const mapData = meta.buildings.map((b, i) => ({
-  building_id: b.building_id,
-  name: b.name,
-  x_pct: b.x_pct,
-  y_pct: b.y_pct,
-  value: [3.4, 0.2, -0.5, 2.1, 0.8, -1.1, 0.1, 1.6, 0.3, -0.2, 0.9, 0.4][i],
-  level: i === 0 ? 'alert' : i === 3 || i === 7 ? 'warn' : 'normal',
-}));
+export const meta: MetaResponse = {
+  today: '2026-10-31',
+  campus: '부산대 장전캠퍼스',
+  period: ['2026-01-01', '2026-10-31'],
+  meters: ['electricity'],
+  buildings: ROWS.map((r) => ({
+    building_code: r.code,
+    name: r.name,
+    use: r.group,
+    sqm: r.sqm,
+    floors_above: r.above,
+    floors_below: r.below,
+  })),
+  data_quality: { rows: 466944, buildings: ROWS.length },
+};
+
+const peaks = new Map(ROWS.map((r) => [r.code, peak(r)]));
+const warnRows = ROWS.filter((r) => (peaks.get(r.code)?.ratio ?? 0) >= WARN_RATIO).sort(
+  (a, b) => (peaks.get(b.code)?.excess ?? 0) - (peaks.get(a.code)?.excess ?? 0),
+);
+const LAST = MONTHS.length - 1;
+
+const mapData = ROWS.map((r) => {
+  const p = peaks.get(r.code)!;
+  return {
+    building_code: r.code,
+    name: r.name,
+    value: Number(((p.ratio - 1) * 100).toFixed(1)), // 앞뒤 달 평균 대비 최대 증가율 %
+    kwh: r.monthly[LAST],
+    level: p.ratio >= WARN_RATIO ? 'warn' : 'normal',
+  };
+});
+
+function monthlyLine(r: Row, title: string): WidgetSpec {
+  const p = peaks.get(r.code)!;
+  return {
+    id: 'm-line',
+    type: 'line',
+    title,
+    size: 'lg',
+    order: 3,
+    x: 'month',
+    y: ['실제', '예상'],
+    unit: 'kWh',
+    data: MONTHS.map((m, i) => {
+      const exp = i > 0 && i < LAST ? (r.monthly[i - 1] + r.monthly[i + 1]) / 2 : r.monthly[i];
+      return { month: m, 실제: won(r.monthly[i]), 예상: won(exp) };
+    }),
+    highlight: { from: MONTHS[p.i], to: MONTHS[p.i], label: '이상 구간' },
+  };
+}
+
+const top = warnRows[0] ?? ROWS[0];
 
 export const briefing: AskResponse = {
   answer:
-    '오늘 볼 이상 3건입니다. ① Luke관: 지난주 전기 사용량이 기온을 감안한 예상보다 +32% 많았고, 야간 기본 부하가 평소의 1.6배였습니다. ② Cecil관: 증기 사용량이 예상 대비 +21%. ③ Delia관: 주말 사용량이 평일과 비슷합니다(주말/평일 0.94).',
+    `오늘 볼 이상 ${warnRows.length}건입니다. ` +
+    warnRows
+      .map((r, i) => {
+        const p = peaks.get(r.code)!;
+        return `${'①②③④⑤'[i]} ${r.name}: ${monthNo(MONTHS[p.i])} 전기 사용량이 앞뒤 달 평균보다 ${Math.round((p.ratio - 1) * 100)}% 많았습니다(약 +${won(p.excess).toLocaleString('ko-KR')} kWh).`;
+      })
+      .join(' '),
   intent: 'briefing',
   widgets: [
     {
@@ -53,69 +111,113 @@ export const briefing: AskResponse = {
       size: 'lg',
       order: 1,
       data: [
-        { label: 'Luke관 전기', value: 30410, unit: 'kWh', delta_pct: 32.1, sub: '예상 대비' },
-        { label: 'Cecil관 증기', value: 18220, unit: 'kWh', delta_pct: 21.4, sub: '예상 대비' },
-        { label: 'Delia관 주말/평일', value: 0.94, unit: '배', delta_pct: 41.0, sub: '묶음 평균 대비' },
-        { label: '추정 초과 비용', value: 1240000, unit: '원', delta_pct: null, sub: '3개 건물 합계' },
+        ...warnRows.map((r) => {
+          const p = peaks.get(r.code)!;
+          return {
+            label: `${r.name} ${monthNo(MONTHS[p.i])}`,
+            value: won(r.monthly[p.i]),
+            unit: 'kWh',
+            delta_pct: Number(((p.ratio - 1) * 100).toFixed(1)),
+            sub: '앞뒤 달 평균 대비',
+          };
+        }),
+        {
+          label: '분석 기간 전체',
+          value: won(ROWS.reduce((s, r) => s + r.monthly.reduce((a, b) => a + b, 0), 0)),
+          unit: 'kWh',
+          delta_pct: null,
+          sub: `분석 기간 ${meta.period[0]} ~ ${meta.period[1]}`,
+        },
       ],
     },
-    { id: 'b2', type: 'campus_map', title: '캠퍼스 이상 지도 (기온 보정 잔차)', size: 'md', order: 2, data: mapData, note: '핀 위치는 가상 배치입니다.' },
+    { id: 'b2', type: 'campus_map', title: '캠퍼스 전체 상태', size: 'lg', order: 2, data: mapData },
     {
       id: 'b2b',
       type: 'bar',
-      title: '예상보다 더 쓴 양 (이상일 합계)',
+      title: '예상보다 더 쓴 양',
       size: 'md',
       order: 2,
       x: 'label',
       y: 'excess_kwh',
       unit: 'kWh',
-      data: [
-        { label: 'Luke·전기', excess_kwh: 7360 },
-        { label: 'Cecil·증기(난방)', excess_kwh: 3210 },
-        { label: 'Delia·전기', excess_kwh: 1980 },
-      ],
+      data: warnRows.map((r) => {
+        const p = peaks.get(r.code)!;
+        return { label: r.name, code: r.code, month: MONTHS[p.i], excess_kwh: won(p.excess) };
+      }),
     },
-    {
-      id: 'b3',
-      type: 'line',
-      title: 'Luke관 일별 전기 사용량: 실제 vs 예상',
-      size: 'md',
-      order: 3,
-      x: 'date',
-      y: ['실제', '예상'],
-      unit: 'kWh',
-      data: dailySeries(),
-      highlight: { from: '2017-12-04', to: '2017-12-10', label: '이상 구간' },
-    },
+    monthlyLine(top, `${top.name} 월별 전기 사용량: 실제 vs 예상`),
   ],
   trace: [
-    { step: 'briefing', tool: 'detect_anomaly', input: 'site=Bull, week=2017-12-04~2017-12-10', output_summary: '이상 건물 5개 → 상위 3개', ms: 220 },
+    { step: 'briefing', tool: 'detect_anomaly', input: `campus=부산대 장전, period=${meta.period.join('~')}`, output_summary: `주의 건물 ${warnRows.length}개`, ms: 220 },
     { step: 'compose', tool: 'llm', input: 'anomaly summary', output_summary: '답변 생성', ms: 900 },
   ],
-  suggestions: ['Luke관 지난주 왜 많이 썼어?', 'Luke관이랑 비슷한 건물 비교해 줘', '지난주 전기 사용량 Top 5 건물'],
+  suggestions: [`${top.name} 왜 많이 썼어?`, '최근 달 전기 사용량 Top 5 건물', `${top.name}이랑 비슷한 건물 비교해 줘`],
   pin_suggestion: null,
 };
 
+function explain(r: Row): AskResponse {
+  const p = peaks.get(r.code)!;
+  const m = MONTHS[p.i];
+  const pct = (p.ratio - 1) * 100;
+  return {
+    answer:
+      `${r.name}의 ${monthNo(m)} 전기 사용량은 ${won(r.monthly[p.i]).toLocaleString('ko-KR')} kWh로, 앞뒤 달 평균(${won(p.expected).toLocaleString('ko-KR')} kWh)보다 ${pct.toFixed(0)}% 많았습니다. ` +
+      `설비 데이터가 없어 원인은 확정할 수 없습니다. 같은 달에 비슷한 건물도 늘었는지 비교해 보세요. (기준: 앞뒤 달 평균)`,
+    intent: 'explain',
+    widgets: [
+      {
+        id: 'e1',
+        type: 'kpi',
+        title: `${r.name} ${monthNo(m)} 전기 (${m}-01 ~ ${monthEnd(m)})`,
+        size: 'lg',
+        order: 1,
+        data: [
+          { label: '실제 사용량', value: won(r.monthly[p.i]), unit: 'kWh', delta_pct: Number(pct.toFixed(1)), sub: '앞뒤 달 평균 대비' },
+          { label: '예상 사용량', value: won(p.expected), unit: 'kWh', delta_pct: null, sub: '앞뒤 달 평균' },
+        ],
+      },
+      monthlyLine(r, `${r.name} 월별 전기 사용량: 실제 vs 예상`),
+      {
+        id: 'e3',
+        type: 'table',
+        title: '월별 상세',
+        size: 'md',
+        order: 4,
+        y: ['month', 'kwh', 'kwh_per_sqm'],
+        data: MONTHS.map((mm, i) => ({ month: mm, kwh: won(r.monthly[i]), kwh_per_sqm: Number((r.monthly[i] / r.sqm).toFixed(1)) })),
+      },
+    ],
+    trace: [
+      { step: 'understand', tool: 'llm', input: `${r.name} 왜 많이 썼어?`, output_summary: `intent=explain, building=${r.code}`, ms: 640 },
+      {
+        step: 'sql',
+        tool: 'monthly_usage',
+        input: `SELECT month, kwh FROM pnu_monthly WHERE building_code='${r.code}' ORDER BY month LIMIT 12`,
+        output_summary: `${MONTHS.length} rows`,
+        ms: 85,
+      },
+      { step: 'compose', tool: 'llm', input: 'monthly rows', output_summary: '답변 생성', ms: 820 },
+    ],
+    suggestions: [`${r.name}이랑 비슷한 건물 비교해 줘`, '최근 달 전기 사용량 Top 5 건물'],
+    pin_suggestion: null,
+  };
+}
+
+const sorted5 = [...ROWS].sort((a, b) => b.monthly[LAST] - a.monthly[LAST]).slice(0, 5);
 const top5: AskResponse = {
-  answer: '지난주(12/4~12/10) 전기 사용량 1위는 Luke관(30,410 kWh)입니다. 2위 Hilton관보다 18% 많습니다.',
+  answer: `${monthNo(MONTHS[LAST])} 전기 사용량 1위는 ${sorted5[0].name}(${won(sorted5[0].monthly[LAST]).toLocaleString('ko-KR')} kWh)입니다.`,
   intent: 'ranking',
   widgets: [
     {
       id: 'r1',
       type: 'bar',
-      title: '지난주 전기 사용량 Top 5',
+      title: `${monthNo(MONTHS[LAST])} 전기 사용량 Top 5`,
       size: 'md',
       order: 1,
       x: 'building',
       y: 'kwh',
       unit: 'kWh',
-      data: [
-        { building: 'Luke', kwh: 30410 },
-        { building: 'Hilton', kwh: 25780 },
-        { building: 'Bernice', kwh: 22100 },
-        { building: 'Juan', kwh: 19840 },
-        { building: 'Kyle', kwh: 17320 },
-      ],
+      data: sorted5.map((r) => ({ building: r.name, kwh: won(r.monthly[LAST]) })),
     },
     {
       id: 'r2',
@@ -123,43 +225,40 @@ const top5: AskResponse = {
       title: '상세',
       size: 'md',
       order: 2,
-      y: ['building', 'kwh', 'kwh_per_sqm', 'won'],
-      data: [
-        { building: 'Luke', kwh: 30410, kwh_per_sqm: 15.2, won: 3801250 },
-        { building: 'Hilton', kwh: 25780, kwh_per_sqm: 4.3, won: 3222500 },
-        { building: 'Bernice', kwh: 22100, kwh_per_sqm: 2.4, won: 2762500 },
-        { building: 'Juan', kwh: 19840, kwh_per_sqm: 2.6, won: 2480000 },
-        { building: 'Kyle', kwh: 17320, kwh_per_sqm: 2.9, won: 2165000 },
-      ],
+      y: ['building', 'kwh', 'kwh_per_sqm'],
+      data: sorted5.map((r) => ({ building: r.name, kwh: won(r.monthly[LAST]), kwh_per_sqm: Number((r.monthly[LAST] / r.sqm).toFixed(1)) })),
     },
   ],
   trace: [
-    { step: 'classify', tool: 'llm', input: '지난주 전기 사용량 Top 5 건물', output_summary: 'intent=ranking, meter=electricity, period=last_week', ms: 640 },
+    { step: 'understand', tool: 'llm', input: '최근 달 전기 사용량 Top 5 건물', output_summary: 'intent=ranking, period=last_month', ms: 640 },
     {
-      step: 'query',
+      step: 'sql',
       tool: 'top_buildings',
-      input: "SELECT building, SUM(kwh) AS kwh FROM energy_daily WHERE meter='electricity' AND date BETWEEN '2017-12-04' AND '2017-12-10' GROUP BY 1 ORDER BY 2 DESC LIMIT 5",
+      input: `SELECT building_code, SUM(kwh) AS kwh FROM pnu_monthly WHERE month='${MONTHS[LAST]}' GROUP BY 1 ORDER BY 2 DESC LIMIT 5`,
       output_summary: '5 rows',
       ms: 85,
     },
-    { step: 'plan_widgets', tool: 'rules', input: 'ranking', output_summary: 'bar + table', ms: 2 },
     { step: 'compose', tool: 'llm', input: '5 rows', output_summary: '답변 생성', ms: 820 },
   ],
-  suggestions: ['Luke관 지난주 왜 많이 썼어?', '면적당으로 다시 보여줘'],
+  suggestions: [`${top.name} 왜 많이 썼어?`, '면적당으로 다시 보여줘'],
   pin_suggestion: null,
 };
+
+/** 질문에서 건물 찾기: 이름(긴 것 먼저) → 번호 */
+function findBuilding(q: string): Row | undefined {
+  const byName = [...ROWS].sort((a, b) => b.name.length - a.name.length).find((r) => q.includes(r.name));
+  if (byName) return byName;
+  const code = q.match(/\b(\d{3}(?:-\d)?)\b/)?.[1];
+  return code ? ROWS.find((r) => r.code === code) : undefined;
+}
 
 let askCount = 0;
 export function askMock(question: string): AskResponse {
   askCount++;
-  const base = /왜|이상|원인/.test(question) ? { ...briefing, intent: 'explain' } : top5;
-  return {
-    ...base,
-    answer: base.answer,
-    pin_suggestion: askCount >= 3 ? { question } : null,
-  };
+  const base = /왜|이상|원인/.test(question) ? explain(findBuilding(question) ?? top) : top5;
+  return { ...base, pin_suggestion: askCount >= 3 ? { question } : null };
 }
 
 export const dashboards = new Map<string, Dashboard[]>([
-  ['u1', [{ dashboardId: 'd1', name: '월요일 아침 점검', questions: ['지난주 전기 사용량 Top 5 건물', 'Luke관 지난주 왜 많이 썼어?'], createdAt: 1763604000 }]],
+  ['u1', [{ dashboardId: 'd1', name: '월요일 아침 점검', questions: ['최근 달 전기 사용량 Top 5 건물', `${top.name} 왜 많이 썼어?`], createdAt: 1763604000 }]],
 ]);

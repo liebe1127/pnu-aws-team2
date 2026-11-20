@@ -4,8 +4,23 @@
     {
       "Sid": "Bedrock",
       "Effect": "Allow",
-      "Action": ["bedrock:InvokeModel", "bedrock:InvokeModelWithResponseStream"],
+      "Action": [
+        "bedrock:InvokeModel",
+        "bedrock:InvokeModelWithResponseStream"
+      ],
       "Resource": "*"
+    },
+    {
+      "Sid": "Guardrail",
+      "Effect": "Allow",
+      "Action": [
+        "bedrock:ApplyGuardrail"
+      ],
+      "Resource": [
+        "arn:aws:bedrock:__REGION__:__ACCOUNT_ID__:guardrail/__GUARDRAIL_ID__",
+        "arn:aws:bedrock:*:__ACCOUNT_ID__:guardrail-profile/apac.guardrail.v1:0",
+        "arn:aws:bedrock:*::guardrail-profile/apac.guardrail.v1:0"
+      ]
     },
     {
       "Sid": "Athena",
@@ -38,8 +53,15 @@
     {
       "Sid": "DataRead",
       "Effect": "Allow",
-      "Action": ["s3:GetObject", "s3:ListBucket", "s3:GetBucketLocation"],
-      "Resource": ["arn:aws:s3:::__DATA_BUCKET__", "arn:aws:s3:::__DATA_BUCKET__/*"]
+      "Action": [
+        "s3:GetObject",
+        "s3:ListBucket",
+        "s3:GetBucketLocation"
+      ],
+      "Resource": [
+        "arn:aws:s3:::__DATA_BUCKET__",
+        "arn:aws:s3:::__DATA_BUCKET__/*"
+      ]
     },
     {
       "Sid": "AthenaResults",
@@ -51,12 +73,20 @@
         "s3:GetBucketLocation",
         "s3:AbortMultipartUpload"
       ],
-      "Resource": ["arn:aws:s3:::__ATHENA_BUCKET__", "arn:aws:s3:::__ATHENA_BUCKET__/*"]
+      "Resource": [
+        "arn:aws:s3:::__ATHENA_BUCKET__",
+        "arn:aws:s3:::__ATHENA_BUCKET__/*"
+      ]
     },
     {
       "Sid": "Dashboards",
       "Effect": "Allow",
-      "Action": ["dynamodb:GetItem", "dynamodb:PutItem", "dynamodb:Query", "dynamodb:DeleteItem"],
+      "Action": [
+        "dynamodb:GetItem",
+        "dynamodb:PutItem",
+        "dynamodb:Query",
+        "dynamodb:DeleteItem"
+      ],
       "Resource": "arn:aws:dynamodb:__REGION__:__ACCOUNT_ID__:table/__DDB_TABLE__"
     }
   ]

@@ -16,6 +16,8 @@ aws iam attach-role-policy --role-name "$ROLE_NAME" \
   --policy-arn arn:aws:iam::aws:policy/service-role/AWSLambdaBasicExecutionRole
 
 # Bedrock, Athena, Glue, S3, DynamoDB (팀 리소스로 범위 제한)
+# Guardrail은 07_guardrail.sh가 만든 것 하나만 (없으면 권한 문장이 아무것도 가리키지 않음)
+GUARDRAIL_ID=$(cat "$INFRA_DIR/.guardrail_id" 2>/dev/null || echo "none")
 POLICY=$(sed \
   -e "s/__REGION__/${AWS_REGION}/g" \
   -e "s/__ACCOUNT_ID__/${ACCOUNT_ID}/g" \
@@ -24,6 +26,7 @@ POLICY=$(sed \
   -e "s/__DATA_BUCKET__/${DATA_BUCKET}/g" \
   -e "s/__ATHENA_BUCKET__/${ATHENA_BUCKET}/g" \
   -e "s/__DDB_TABLE__/${DDB_TABLE}/g" \
+  -e "s/__GUARDRAIL_ID__/${GUARDRAIL_ID}/g" \
   "$INFRA_DIR/lambda-policy.json")
 
 aws iam put-role-policy --role-name "$ROLE_NAME" \

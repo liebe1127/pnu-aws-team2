@@ -10,12 +10,21 @@ export class ApiError extends Error {}
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   const headers: Record<string, string> = { 'Content-Type': 'application/json' };
   if (KEY) headers['x-api-key'] = KEY;
+  // AI가 답을 쓰는 요청(/ask, /briefing)은 Lambda 콜드 스타트 + 모델 호출까지 45초, 나머지는 15초
+  const limitMs = /^\/(ask|briefing)\b/.test(path) ? 45000 : 15000;
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), limitMs);
   let res: Response;
   try {
-    res = await fetch(`${BASE}${path}`, { ...init, headers: { ...headers, ...(init?.headers || {}) } });
+    res = await fetch(`${BASE}${path}`, { ...init, signal: ctrl.signal, headers: { ...headers, ...(init?.headers || {}) } });
   } catch (e) {
+    clearTimeout(timer);
+    if ((e as Error)?.name === 'AbortError') {
+      throw new ApiError(`응답이 ${limitMs / 1000}초 안에 오지 않았습니다. 잠시 뒤 다시 시도해 주세요 (서버가 깨어나는 중일 수 있음)`);
+    }
     throw new ApiError(`서버에 연결할 수 없습니다 (${BASE})`);
   }
+  clearTimeout(timer);
   let body: unknown = null;
   try {
     body = await res.json();
@@ -31,30 +40,28 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
 
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 
-export async function getMeta(site?: string): Promise<MetaResponse> {
+export async function getMeta(): Promise<MetaResponse> {
   if (MOCK) return mock.meta;
-  return call<MetaResponse>(`/meta${site ? `?site=${encodeURIComponent(site)}` : ''}`);
+  return call<MetaResponse>('/meta');
 }
 
-/** 캠퍼스 브리핑 (site 없으면 기본 캠퍼스) */
-export async function getBriefing(userId: string, opts: { site?: string } = {}): Promise<AskResponse> {
+/** 캠퍼스 브리핑 */
+export async function getBriefing(userId: string): Promise<AskResponse> {
   if (MOCK) {
     await delay(400);
     return mock.briefing;
   }
-  const q = new URLSearchParams({ userId });
-  if (opts.site) q.set('site', opts.site);
-  return call<AskResponse>(`/briefing?${q.toString()}`);
+  return call<AskResponse>(`/briefing?userId=${encodeURIComponent(userId)}`);
 }
 
-export async function ask(question: string, userId: string, history: HistoryItem[], site?: string): Promise<AskResponse> {
+export async function ask(question: string, userId: string, history: HistoryItem[]): Promise<AskResponse> {
   if (MOCK) {
     await delay(700);
     return mock.askMock(question);
   }
   return call<AskResponse>('/ask', {
     method: 'POST',
-    body: JSON.stringify({ question, userId, history: history.slice(-6), ...(site ? { site } : {}) }),
+    body: JSON.stringify({ question, userId, history: history.slice(-6) }),
   });
 }
 

@@ -6,8 +6,12 @@ ROLE_ARN=$(aws iam get-role --role-name "$ROLE_NAME" --query Role.Arn --output t
 MODEL_ID=$(cat "$INFRA_DIR/.model_id" 2>/dev/null || echo "")
 [ -z "$MODEL_ID" ] && echo "주의: infra/.model_id 없음 (01_bedrock_check.sh 먼저 권장). 빈 값으로 진행"
 
-ENV_JSON=$(printf '{"Variables":{"MODEL_ID":"%s","ATHENA_DB":"%s","ATHENA_WG":"%s","DATA_BUCKET":"%s","DDB_TABLE":"%s","AS_OF_DATE":"%s"}}' \
-  "$MODEL_ID" "$ATHENA_DB" "$ATHENA_WG" "$DATA_BUCKET" "$DDB_TABLE" "$AS_OF_DATE")
+# Bedrock Guardrail (07_guardrail.sh가 만든 값. 없으면 빈 값 → 코드가 가드레일 없이 호출)
+GUARDRAIL_ID=$(cat "$INFRA_DIR/.guardrail_id" 2>/dev/null || echo "")
+GUARDRAIL_VERSION=$(cat "$INFRA_DIR/.guardrail_version" 2>/dev/null || echo "")
+
+ENV_JSON=$(printf '{"Variables":{"MODEL_ID":"%s","ATHENA_DB":"%s","ATHENA_WG":"%s","DATA_BUCKET":"%s","DDB_TABLE":"%s","AS_OF_DATE":"%s","GUARDRAIL_ID":"%s","GUARDRAIL_VERSION":"%s"}}' \
+  "$MODEL_ID" "$ATHENA_DB" "$ATHENA_WG" "$DATA_BUCKET" "$DDB_TABLE" "$AS_OF_DATE" "$GUARDRAIL_ID" "$GUARDRAIL_VERSION")
 
 if aws lambda get-function --function-name "$FUNC_NAME" >/dev/null 2>&1; then
   echo "있음: Lambda $FUNC_NAME (환경변수만 갱신)"
@@ -42,6 +46,13 @@ else
   aws lambda wait function-active-v2 --function-name "$FUNC_NAME"
   echo "생성: Lambda $FUNC_NAME"
 fi
+
+# 동시 실행 상한: 공개 URL을 누가 반복 호출해도 Bedrock·Athena 비용이 한없이 늘지 않게.
+# 넘치는 요청은 429(TooManyRequests)로 거절된다. 데모 녹화 중 동시 요청이 많으면 숫자를 올린다.
+RESERVED_CONCURRENCY="${RESERVED_CONCURRENCY:-5}"
+aws lambda put-function-concurrency --function-name "$FUNC_NAME" \
+  --reserved-concurrent-executions "$RESERVED_CONCURRENCY" >/dev/null
+echo "동시 실행 상한: $RESERVED_CONCURRENCY"
 
 # Function URL (인증 NONE, CORS 허용)
 # api-contract v2: DELETE /dashboard, x-api-key 헤더(TEAM2_API_KEY 설정 시)

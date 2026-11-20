@@ -2,7 +2,7 @@
 
 ## 스택
 - Next.js 15 (App Router) **정적 export** (`next.config.mjs`: `output: 'export'`, `trailingSlash: true`, 이미지 최적화 끔)
-- React 19, TypeScript strict, Chart.js 4 + react-chartjs-2
+- React 19, TypeScript strict, Recharts 3 (shadcn/ui `chart.tsx` 래퍼) + Tailwind CSS 4 (preflight 없이 theme·utilities만, A안 `globals.css`와 공존)
 - 패키지 매니저 pnpm (`pnpm-lock.yaml`), 스크립트 `dev`(3000번), `build`(→ `out/`)
 - 별도 상태 관리·라우터·CSS 프레임워크 없음. 한 페이지(`/`)에 전부 있음
 
@@ -74,8 +74,8 @@ frontend/
 | type | 그리는 법 | WidgetSpec에서 쓰는 값 |
 |---|---|---|
 | `kpi` | 카드 여러 개, 큰 숫자 + 단위 + ▲/▼ 증감 | `data[].label, value, unit, delta_pct, sub` |
-| `bar` | Chart.js 막대, series 2개 이상이면 범례 | `x`, `y`(문자열·배열), `unit` |
-| `line` | Chart.js 선, 2번째 series 점선, 점 40개 넘으면 점 숨김, `highlight` 음영 | `x`, `y`, `unit`, `highlight` |
+| `bar` | Recharts 막대, series 2개 이상이면 범례 | `x`, `y`(문자열·배열), `unit` |
+| `line` | Recharts 선, 2번째 series 점선, `highlight`는 `ReferenceArea` 음영+라벨 | `x`, `y`, `unit`, `highlight` |
 | `table` | HTML 표, 숫자 오른쪽 정렬, 알려진 열은 한국어 머리글 | `y`(열 순서), `data` |
 | `campus_map` | SVG 16:9, 격자 배경, 핀 색 = level, 클릭 → 원인 질문 | `data[].name, x_pct, y_pct, value, level, meter, ask` |
 - 숫자 표시: 1000 이상은 천 단위 쉼표 정수, 10 미만은 소수 2자리
