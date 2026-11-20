@@ -77,7 +77,6 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
   const overlay = useRef<HTMLDivElement>(null);
   const visible = useRef(1);
   const visibleTo = useRef(1);
-  const ground = useRef(1); // 바닥(지면)은 자세히 보기에서도 남긴다(도로는 건물과 함께 사라짐)
   const ctl = useRef<CameraControls | null>(null);
 
   // IT관(102) 자리에는 실제 IT관 3D 모델(창마다 그 시각 사용량 색). 데이터 = /twin 대표 주(배포 설정)의 월요일 14시
@@ -206,7 +205,7 @@ export default function CampusMapPane({ rows, dataCodes, selected, onPick, bare 
           <color attach="background" args={[pal.stage]} />
           <ambientLight intensity={pal.ambient} />
           <directionalLight position={[6, 14, 8]} intensity={pal.dir} />
-          <Campus campus={campus} status={status} visible={visible} ground={ground} overlay={overlay} onPick={pick} mode={pal.mode} withSelf={!itg} colorOf={colorOf} floorsOf={floorsOf} />
+          <Campus campus={campus} status={status} visible={visible} overlay={overlay} onPick={pick} mode={pal.mode} withSelf={!itg} colorOf={colorOf} floorsOf={floorsOf} />
           {itg && (
             // IT관 모델 클릭 = IT관(102) 건물 클릭(확대 + 오른쪽 분석). 창(호실) 선택은 하지 않는다
             <group onClick={(e) => { if (detail) return; e.stopPropagation(); const me = campus.buildings.find((b) => b.code === '102'); if (me) pick(me); }}

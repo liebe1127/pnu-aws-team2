@@ -456,6 +456,14 @@ function GroundRing({ color }: { color: string }) {
 export function Interior(props: SceneProps & { fade: React.MutableRefObject<number> }) {
   const explode = useExplode(props.exploded);
   const pal = props.pal ?? { ...SCENE.dark, mode: 'dark' as Mode };
+  // 바닥 판 = 층 외곽들을 감싸는 사각형 + 여백 1.5
+  const pad = useMemo(() => {
+    const pts = props.floors.flatMap((f) => [...f.outline, ...(f.outline2 ?? [])]).map(([x, y]) => [x * S - CX, y * S - CZ]);
+    const xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
+    const [x0, x1, z0, z1] = [Math.min(...xs) - 1.5, Math.max(...xs) + 1.5, Math.min(...zs) - 1.5, Math.max(...zs) + 1.5];
+    const geo = new THREE.PlaneGeometry(x1 - x0, z1 - z0);
+    return { geo, edges: new THREE.EdgesGeometry(geo), x: (x0 + x1) / 2, z: (z0 + z1) / 2 };
+  }, [props.floors]);
   // 카메라: 지도의 CameraControls(makeDefault)를 그대로 움직인다. 건물 전체 → 층 → 방 (북동쪽에서)
   const controls = useThree((s) => s.controls) as CameraControls | null;
   useEffect(() => {
@@ -480,10 +488,13 @@ export function Interior(props: SceneProps & { fade: React.MutableRefObject<numb
       <group>
         {props.floors.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={props.fade} />)}
       </group>
-      {/* 바닥: /itgwan과 같은 희미한 격자 + 조준 원 */}
-      <gridHelper key={pal.mode} args={[60, 120, pal.grid, pal.grid]} position={[0, -0.01, 0]}
-        onUpdate={(g) => { const m = g.material as THREE.Material; m.transparent = true; m.opacity = 0.1; }} />
-      <GroundRing color={pal.edge} />
+      {/* 바닥: 건물 둘레만 작은 사각 판 + 테두리. 캠퍼스 지면은 다른 건물과 함께 사라진다 */}
+      <mesh rotation-x={-Math.PI / 2} position={[pad.x, -0.02, pad.z]} geometry={pad.geo}>
+        <meshBasicMaterial color={pal.mode === 'dark' ? '#0c1116' : '#e8ecef'} />
+      </mesh>
+      <lineSegments position={[pad.x, -0.01, pad.z]} rotation-x={-Math.PI / 2} geometry={pad.edges}>
+        <lineBasicMaterial color={pal.edge} transparent opacity={0.35} />
+      </lineSegments>
       <Labels props={props} explode={explode} />
     </>
   );
