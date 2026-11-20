@@ -127,7 +127,11 @@ export default function ItgwanApp() {
         const r = await fetch(`${BASE_PATH}/itgwan/anomalies.json`);
         if (!r.ok) return null;
         const j = (await r.json()) as { anomalies?: TwinAnomaly[] };
-        if (j.anomalies?.length) setSnapshot(true);
+        if (j.anomalies?.length) {
+          setSnapshot(true);
+          // 첫 호출 실패는 대개 Lambda 콜드 스타트(약 9초) → 뒤에서 한 번 더 불러 성공하면 실시간 목록으로 바꾼다
+          fetchAnomalies().then((live) => { if (live?.length) { setApiAnoms(live); setSnapshot(false); } }).catch(() => {});
+        }
         return j.anomalies ?? null;
       }).catch(() => null);
       setApiAnoms(an && an.length ? an : null);

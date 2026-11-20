@@ -374,7 +374,7 @@ export default function Home() {
                       ))}
                       {candidates.length === 0 && <p className="muted">분석 기간에 뚜렷한 이상이 없습니다.</p>}
                     </div>
-                    <p className="muted small">수치 = 앞뒤 달 평균보다 더 쓴 양(kWh). 자세한 증감률은 조사 카드에서 봅니다.</p>
+                    <p className="muted small">수치 = 이상일에 기온·학사일정 보정 예상보다 더 쓴 양(kWh). 자세한 증감률은 조사 카드에서 봅니다.</p>
                   </>
                 ) : (
                   <div className="skeleton" aria-busy="true">브리핑을 준비하고 있습니다…</div>
