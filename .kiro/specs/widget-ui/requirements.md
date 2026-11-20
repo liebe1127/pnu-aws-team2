@@ -75,7 +75,7 @@
 #### Acceptance Criteria
 1. ✅ IF 응답에 `error`가 있거나 HTTP 오류·연결 실패면 THEN THE SYSTEM SHALL 토스트로 5초 동안 메시지를 보여 준다.
 2. ✅ THE SYSTEM SHALL API 주소를 빌드 시 `NEXT_PUBLIC_API_URL`로 받는다 (없으면 로컬 `http://127.0.0.1:8000`).
-3. ✅ WHERE `NEXT_PUBLIC_API_KEY`가 있으면 THE SYSTEM SHALL 모든 요청에 `x-api-key` 헤더를 붙인다.
+3. ~~WHERE `NEXT_PUBLIC_API_KEY`가 있으면 THE SYSTEM SHALL 모든 요청에 `x-api-key` 헤더를 붙인다.~~ (2026-11-20 보안 수정으로 삭제: 빌드 값은 공개 JS에 그대로 보여 비밀이 될 수 없다. 배포 API 보호는 CloudFront `/api/*` 비밀 헤더가 한다)
 4. ✅ WHERE `NEXT_PUBLIC_MOCK=1`이면 THE SYSTEM SHALL 백엔드 없이 mock 응답으로 동작하고 상단에 MOCK을 표시한다.
 
 ## Requirement 9: 배포와 화면 크기

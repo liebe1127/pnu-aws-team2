@@ -1,6 +1,7 @@
 """조회 엔진. 고정 도구는 정적 Parquet, 자유 SQL은 설정된 DuckDB/Athena를 사용한다."""
 from __future__ import annotations
 
+import os
 import re
 import threading
 import time
@@ -38,6 +39,7 @@ SCHEMA_DOC = """\
 - it_room_daily: room_id, date, kwh, class_hours(수업 시간), day_type(평일|주말|공휴일), term(1학기|2학기|여름계절수업|방학)
 - it_room_monthly: room_id, month('2026-08'), kwh, class_hours
 규칙: SELECT만. 캠퍼스별 비교는 buildings.site_id로 GROUP BY. 일·주·월 질문은 energy_daily 사용. energy_hourly는 is_outlier = false 조건 필수. 건물 이름 표시는 buildings.name을 JOIN.
+제한: CROSS JOIN 금지, JOIN은 4개까지, 서브쿼리는 3단계까지, SQL 4000자 이하.
 """
 
 _FORBIDDEN = re.compile(r"\b(insert|update|delete|drop|create|alter|copy|attach|detach|install|load|pragma|set|call|export|import)\b", re.I)
@@ -65,8 +67,41 @@ class QueryError(Exception):
     pass
 
 
+class QueryTimeout(QueryError):
+    """시간 제한을 넘겨 쿼리를 멈춤. 같은 SQL을 다시 시도해도 또 넘길 가능성이 커서 agent는 재시도하지 않는다."""
+
+
+# Athena 쿼리 대기 상한(초). /ask 전체가 화면 제한 45초(frontend/src/lib/api.ts)·CloudFront origin 60초 안에 끝나야 한다.
+# 질문 이해·SQL 작성·답변 LLM 호출에 20초 남짓을 남기려고 30초로 둔다. 넘으면 StopQueryExecution(스캔 비용도 멈춤).
+ATHENA_TIMEOUT_S = float(os.environ.get("ATHENA_TIMEOUT_S", "30"))
+
+
+# LLM이 쓴 SQL의 크기 상한. 정상 질문(집계 + JOIN 1~2개 + CTE 1~2개)은 1,500자·JOIN 2개·서브쿼리 2단계 안팎이다.
+# 넘는 SQL은 실수이거나 프롬프트 주입으로 만든 무거운 쿼리(스캔 비용·Lambda 시간)로 보고 실행 전에 거절한다.
+MAX_SQL_CHARS = 4000
+MAX_JOINS = 4
+MAX_SUBQUERY_DEPTH = 3  # 바깥 SELECT = 0, (SELECT …) 한 겹마다 +1. CTE 본문 AS (SELECT …)도 한 겹으로 센다
+_STRING_LIT = re.compile(r"""'(?:[^']|'')*'|"(?:[^"]|"")*\"""")  # 문자열·따옴표 식별자 안의 단어는 키워드로 세지 않는다
+
+
+def _subquery_depth(s: str) -> int:
+    """(SELECT …)·(WITH …) 괄호가 몇 겹 겹쳤는지. 함수 호출·산술 괄호(SUM(x) 등)는 세지 않는다."""
+    stack: list[bool] = []
+    deepest = 0
+    for m in re.finditer(r"\((?=\s*(select|with)\b)|\(|\)", s, re.I):
+        if m.group(0) == ")":
+            if stack:
+                stack.pop()
+            continue
+        stack.append(m.group(1) is not None)
+        deepest = max(deepest, sum(stack))
+    return deepest
+
+
 def guard_sql(sql: str, limit: int = config.SQL_ROW_LIMIT) -> str:
     s = sql.strip().rstrip(";").strip()
+    if len(s) > MAX_SQL_CHARS:
+        raise QueryError(f"SQL이 너무 깁니다 (최대 {MAX_SQL_CHARS}자)")
     if ";" in s:
         raise QueryError("SQL 문은 하나만 허용합니다")
     if not re.match(r"^(select|with)\b", s, re.I):
@@ -77,6 +112,13 @@ def guard_sql(sql: str, limit: int = config.SQL_ROW_LIMIT) -> str:
         raise QueryError("파일·외부 접근은 허용되지 않습니다")
     if "--" in s or "/*" in s:
         raise QueryError("SQL 주석은 허용되지 않습니다")
+    bare = _STRING_LIT.sub("''", s)
+    if re.search(r"\bcross\s+join\b", bare, re.I):
+        raise QueryError("CROSS JOIN은 허용되지 않습니다. JOIN … ON 조건을 쓰세요")
+    if len(re.findall(r"\bjoin\b", bare, re.I)) > MAX_JOINS:
+        raise QueryError(f"JOIN은 {MAX_JOINS}개까지 허용합니다")
+    if _subquery_depth(bare) > MAX_SUBQUERY_DEPTH:
+        raise QueryError(f"서브쿼리는 {MAX_SUBQUERY_DEPTH}단계까지 허용합니다")
     return f"SELECT * FROM ({s}) AS q LIMIT {limit}"  # 안쪽 LIMIT과 무관하게 항상 바깥에서 제한
 
 
@@ -94,6 +136,12 @@ class DuckDBEngine:
             path = (config.DATA_DIR / f).as_posix().replace("'", "''")
             self.con.execute(f"CREATE TABLE {name} AS SELECT * FROM read_parquet('{path}')")
         self.con.execute("SET enable_external_access = false")
+        # 이후 SET으로 설정(외부 접근 등)을 다시 바꾸지 못하게 잠근다. guard_sql도 SET을 막지만 이중 방어.
+        # DuckDB 0.10 미만에는 이 옵션이 없다 → 그때는 잠그지 않고 진행 (requirements는 duckdb==2.0.0, 로컬에서 확인함)
+        try:
+            self.con.execute("SET lock_configuration = true")
+        except Exception:  # noqa: BLE001
+            pass
         self.lock = threading.Lock()
 
     def query(self, sql: str) -> pd.DataFrame:
@@ -121,10 +169,18 @@ class AthenaEngine:
             WorkGroup=config.ATHENA_WORKGROUP,
             **({"ResultConfiguration": {"OutputLocation": config.ATHENA_OUTPUT}} if config.ATHENA_OUTPUT else {}),
         )["QueryExecutionId"]
+        deadline = time.monotonic() + ATHENA_TIMEOUT_S
         while True:
             st = self.client.get_query_execution(QueryExecutionId=qid)["QueryExecution"]["Status"]
             if st["State"] in ("SUCCEEDED", "FAILED", "CANCELLED"):
                 break
+            if time.monotonic() >= deadline:
+                try:
+                    self.client.stop_query_execution(QueryExecutionId=qid)
+                except Exception:  # noqa: BLE001  멈추기 실패는 로그만. workgroup 1GB 스캔 상한이 남아 있다
+                    import traceback
+                    traceback.print_exc()
+                raise QueryTimeout(f"조회 시간이 {int(ATHENA_TIMEOUT_S)}초를 넘어 중단했습니다")
             time.sleep(0.3)
         if st["State"] != "SUCCEEDED":
             raise QueryError(st.get("StateChangeReason", st["State"]))

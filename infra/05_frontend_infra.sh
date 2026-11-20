@@ -13,6 +13,10 @@ OAC_ID=$(aws cloudfront create-origin-access-control --origin-access-control-con
 
 ORIGIN_DOMAIN="${FRONT_BUCKET}.s3.${AWS_REGION}.amazonaws.com"
 # CachePolicyId 658327ea-... = AWS 관리형 CachingOptimized
+# ResponseHeadersPolicyId 67f7725c-... = AWS 관리형 SecurityHeadersPolicy (HSTS, nosniff, X-Frame-Options, Referrer-Policy. CSP 없음)
+#   ID는 AWS 문서 기준 값(이 계정에서 미확인). 이미 만든 배포는 09_api_origin.sh가 이름으로 찾아 붙인다
+# 오류 페이지(403/404 → index.html)는 두지 않는다: 배포 전체에 적용되어 /api/* 의 JSON 오류까지 HTML 200으로 바뀐다.
+#   화면 폴더 경로는 08_cloudfront_index.sh의 CloudFront Function이 index.html로 바꾼다 (05 다음에 08 실행)
 CONFIG=$(cat <<EOF
 {
   "CallerReference": "${PREFIX}-$(date +%s)",
@@ -31,13 +35,10 @@ CONFIG=$(cat <<EOF
     "ViewerProtocolPolicy": "redirect-to-https",
     "CachePolicyId": "658327ea-f89d-4fab-a63d-7e88639e58f6",
     "Compress": true,
+    "ResponseHeadersPolicyId": "67f7725c-6f97-4210-82d7-5512b31e9d03",
     "AllowedMethods": {"Quantity": 2, "Items": ["GET", "HEAD"],
       "CachedMethods": {"Quantity": 2, "Items": ["GET", "HEAD"]}}
-  },
-  "CustomErrorResponses": {"Quantity": 2, "Items": [
-    {"ErrorCode": 403, "ResponsePagePath": "/index.html", "ResponseCode": "200", "ErrorCachingMinTTL": 0},
-    {"ErrorCode": 404, "ResponsePagePath": "/index.html", "ResponseCode": "200", "ErrorCachingMinTTL": 0}
-  ]}
+  }
 }
 EOF
 )
@@ -64,3 +65,4 @@ echo "https://$DIST_DOMAIN" > "$INFRA_DIR/.cloudfront_url"
 echo
 echo "OK: CloudFront $DIST_ID → https://$DIST_DOMAIN"
 echo "전 세계 배포까지 5~10분 걸림. 그 뒤 주소를 열어 임시 페이지가 보이면 성공"
+echo "다음: ./infra/08_cloudfront_index.sh (폴더 경로 → index.html. 이게 없으면 /dashboard/ 등이 403)"

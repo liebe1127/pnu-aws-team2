@@ -7,8 +7,17 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 
 > 2026-11-20 BDG2 → 부산대 장전캠퍼스(전기 단일 미터) 전환안. 변경 시 팀 공유 필요 (docs/pnu-migration-requests.md).
 
-로컬: `http://127.0.0.1:8000` (backend/server.py). 배포: Lambda Function URL 하나. CORS 허용.
-배포 시 요청 헤더 `x-api-key` (값은 환경변수 `TEAM2_API_KEY`, 로컬은 비어 있으면 검사 안 함).
+로컬: `http://127.0.0.1:8000` (backend/server.py). 배포: `https://<cloudfront>/api/` (2026-11-20 보안 수정, `infra/.api_url`).
+- 아래 경로는 모두 이 기준 주소 뒤에 붙는다. 예: 배포 `POST https://<cloudfront>/api/ask`, 로컬 `POST http://127.0.0.1:8000/ask`.
+  서버(Lambda)는 앞의 `/api`를 떼고 처리하므로 `/ask`와 `/api/ask`는 같다.
+- CloudFront가 Lambda Function URL로 넘길 때 비밀 헤더 `x-origin-verify`를 붙인다. Lambda에 `TEAM2_ORIGIN_SECRET`이 설정돼 있으면
+  이 헤더가 없거나 틀린 요청(= Function URL 직접 호출)은 `401 {"error": "직접 호출은 허용되지 않습니다"}`. `/health`는 예외.
+  프론트는 이 헤더를 보내지 않는다(브라우저에 비밀을 두지 않음). 화면은 같은 출처라 CORS가 필요 없고, Function URL CORS는 CloudFront 주소만 허용.
+- `x-api-key`: 서버에 `TEAM2_API_KEY`가 있을 때만 검사(401). 화면 빌드에는 넣지 않는다(`NEXT_PUBLIC_API_KEY` 제거, 공개 JS에 노출되기 때문). 스크립트·curl용.
+- 요청 본문은 32KB까지. 넘으면 `413`. 본문이 JSON 객체가 아니면 `400`.
+- 모든 응답(오류 포함)에 `X-Content-Type-Options: nosniff`, `Cache-Control: no-store`, `Referrer-Policy: no-referrer`.
+- `GET /health` → `{"ok": true}` (설정값은 알리지 않는다).
+- 자유 SQL(`sql` 도구) 검사: SELECT 하나만, CROSS JOIN 금지, JOIN 4개까지, 서브쿼리 3단계까지, 4000자까지. 어기면 실행하지 않고 오류로 답한다.
 
 ## POST /ask
 요청
@@ -17,6 +26,9 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
  "history": [{"role": "user", "content": "..."}, {"role": "assistant", "content": "..."}]}
 ```
 - `history`: 최근 대화 최대 6개 (프론트가 보관·전송). 후속 질문("왜?", "그거 비교해 줘") 해석용.
+  서버는 `role`이 `user`/`assistant`인 항목만 쓰고, 최근 6개, `content`는 각 300자로 자른다(넘어도 오류 없이 자름).
+- `question`: 500자까지 쓴다(넘는 부분은 자름).
+- Bedrock Guardrail이 질문·도구 결과·답변을 막으면 `answer` = 차단 문구, `widgets` = `[]`, `focus` = `null`, trace의 `tool` = `guardrail`.
 
 응답
 ```json
@@ -55,7 +67,7 @@ fileMatchPattern: ["frontend/**/*", "backend/**/*.py"]
 ## 대시보드
 - `POST /dashboard` `{"userId", "name", "questions": [str]}` → `{"dashboardId"}`
 - `GET /dashboard?userId=` → `[{"dashboardId", "name", "questions", "createdAt"}]`
-- `DELETE /dashboard?userId=&dashboardId=` → `{"ok": true}`
+- `DELETE /dashboard?userId=&dashboardId=` → `{"ok": true}`. `dashboardId`가 비었거나 `q#`(질문 이력 항목)로 시작하면 `400`
 - 대시보드는 질문만 저장한다. 열 때 질문마다 `/ask`를 다시 불러 최신 결과를 그린다.
 
 ## IT관 디지털 트윈 (초안, 2026-11-20 — 팀 확정 전. 상세: `.kiro/specs/digital-twin/design.md`)
@@ -91,3 +103,6 @@ LLM을 부르지 않는 조회 API. 데이터는 모두 가상(`"virtual": true`
 
 ## 에러
 `{"error": "메시지"}` + HTTP 4xx/5xx. 프론트는 error 필드가 있으면 토스트로 표시.
+- `400` 형식 오류, `401` 키·비밀 헤더 불일치, `404` 없는 경로·없는 방, `413` 본문 32KB 초과,
+  `429` 동시 실행 상한 초과(Lambda가 직접 응답, 본문 형식 다름), `500` 서버 오류(문구는 항상 "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요.", 상세는 로그에만)
+- 배포 CloudFront는 `/api/*`의 오류를 그대로 전달한다(예전의 403/404 → index.html 200 변환 설정은 `infra/09_api_origin.sh`가 제거)

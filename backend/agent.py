@@ -16,6 +16,7 @@ from functools import lru_cache
 from threading import Lock
 
 from . import config, db
+from .limits import QUESTION_CHARS, clean_history
 from .llm import GuardrailBlocked, LLMError, complete_json
 from .tools import analytics as A
 from .tools import twin as T
@@ -37,6 +38,8 @@ INTENTS = {
     "room_ranking": "[IT관 디지털 트윈] IT관 호실 사용량 순위('가장 많이 쓰는 방', '9층에서 많이 쓰는 방'). args: floor(정수, 선택), month('2026-08', 선택, 없으면 마지막 달), top(기본 5)",
 }
 TOOL_FN = {**A.TOOLS, **T.TOOLS}
+LLM_FAIL = "LLM 호출 실패"  # trace·답변에 쓰는 일반 문구. 오류 원문(모델 ID·계정 정보가 들어갈 수 있음)은 CloudWatch 로그에만 남긴다
+BLOCK_SUGGESTIONS = ["지난주 이상한 건물 있어?", "지난주 전기 사용량 Top 5"]
 PERIOD_TOOLS = {"ranking", "trend", "compare_period", "anomalies", "explain", "similar", "campus"}
 PERIODS = "yesterday, today, this_week, last_week, this_month, last_month, last_7d, last_30d, this_year (또는 start/end를 YYYY-MM-DD로)"
 
@@ -91,12 +94,16 @@ def _clean_history(history: list | None) -> list:
         if m.get("role") == "assistant" and _is_block(m.get("content")):
             continue
         out.append(m)
-    return out[-6:]
+    return clean_history(out)  # 그다음 limits 제한(user/assistant만, 최근 6개, 각 300자)
+
+
+def _log_llm_error(step: str, e: Exception) -> None:
+    print(f"[agent] {step} {type(e).__name__}: {str(e)[:500]}")
 
 
 def _history_text(history: list) -> str:
-    h = (history or [])[-6:]
-    return "\n".join(f"{m.get('role')}: {str(m.get('content'))[:300]}" for m in h) or "(없음)"
+    # 제한(user/assistant만, 최근 6개, 각 300자)은 handler와 같은 limits.clean_history
+    return "\n".join(f"{m['role']}: {m['content']}" for m in clean_history(history)) or "(없음)"
 
 
 # ---------------- understand ----------------
@@ -128,6 +135,10 @@ def understand(state: State) -> State:
     plan = None
     src = "rule"
     if config.LLM_PROVIDER in ("bedrock", "claude_cli"):
+        # fast_plan에 걸린 질문은 여기서 Guardrail을 거치지 않는다. 대신 (1) 문법이 닫혀 있어(호실 번호·기간·Top N만, 정규식 fullmatch)
+        # 지시문을 끼워 넣을 자리가 없고 (2) 질문 원문이 compose 단계 Bedrock 호출(Guardrail 적용)에 들어가므로, 거기서 막히면
+        # compose가 차단 문구로 끝낸다. LLM 장애로 rule_understand로 넘어간 경우도 compose에서 같은 검사를 받는다.
+        # 별도 ApplyGuardrail 호출은 데모 핵심 질문의 응답 속도(tech.md)를 늦추므로 넣지 않았다.
         plan = fast_plan(q, state.get("history"), state.get("site"))
     if plan is None and config.LLM_PROVIDER in ("bedrock", "claude_cli"):
         site = state.get("site") or A.default_site()
@@ -144,7 +155,8 @@ def understand(state: State) -> State:
             _t(state, "understand", "guardrail", q, "Bedrock Guardrail 차단", t0)
             return state
         except LLMError as e:
-            _t(state, "understand", "llm", q, f"LLM 실패 → 규칙 기반으로 대체: {e}"[:200], t0)
+            _log_llm_error("understand", e)
+            _t(state, "understand", "llm", q, f"{LLM_FAIL} → 규칙 기반으로 대체", t0)
             t0 = time.time()
     if not plan:
         plan = rule_understand(q, state.get("history"), state.get("site"))
@@ -415,6 +427,7 @@ def run_sql(state: State) -> State:
         state.setdefault("results", []).append({"tool": "sql", "facts": {"error": "자유 SQL은 LLM이 필요합니다"}})
         return state
     err = None
+    public_err = None  # 화면·trace에 보일 오류. LLM 오류는 일반 문구, SQL 검사·실행 오류는 그대로
     for attempt in range(2):
         t0 = time.time()
         try:
@@ -440,10 +453,21 @@ def run_sql(state: State) -> State:
             state.setdefault("widgets", []).extend(w)
             state.setdefault("results", []).append({"tool": "sql", "facts": {"sql": safe, "rows": rows[:20], "row_count": len(rows)}})
             return state
+        except GuardrailBlocked as e:  # 같은 입력으로 다시 불러도 또 막힌다 → 재시도 없이 차단 문구로 끝낸다
+            state["blocked"] = str(e)
+            _t(state, "sql", "guardrail", "(생성 차단)", "Bedrock Guardrail 차단", t0)
+            return state
         except (LLMError, db.QueryError, KeyError) as e:
-            err = str(e)[:300]
-            _t(state, "sql", "run_query", "(생성 실패)" if attempt == 0 else "(재시도 실패)", f"오류: {err}", t0)
-    state.setdefault("results", []).append({"tool": "sql", "facts": {"error": err}})
+            err = str(e)[:300]  # 재시도 프롬프트에는 원문을 준다(SQL 고치기용)
+            if isinstance(e, LLMError):
+                _log_llm_error("write_sql", e)
+                public_err = LLM_FAIL
+            else:
+                public_err = err
+            _t(state, "sql", "run_query", "(생성 실패)" if attempt == 0 else "(재시도 실패)", f"오류: {public_err}", t0)
+            if isinstance(e, db.QueryTimeout):  # 시간 초과는 재시도하면 화면 제한(45초)을 넘긴다
+                break
+    state.setdefault("results", []).append({"tool": "sql", "facts": {"error": public_err}})
     return state
 
 
@@ -526,10 +550,7 @@ def compose(state: State) -> State:
     state["compose_ok"] = True
     results = state.get("results", [])
     if state.get("blocked"):
-        state["answer"] = state["blocked"]
-        state["suggestions"] = ["지난주 이상한 건물 있어?", "지난주 전기 사용량 Top 5"]
-        _t(state, "compose", "guardrail", "", "차단 문구", t0)
-        return state
+        return _blocked(state, state["blocked"], t0)
     if plan["intent"] == "chat" and not results:
         state["answer"] = ("캠퍼스 건물 에너지 데이터를 물어보세요. 예: \"지난주 전기 가장 많이 쓴 건물 5개\", "
                            f"\"지난주 이상한 건물 있어?\", \"{A.buildings().name.iloc[0]} 왜 많이 썼어?\", \"비슷한 건물이랑 비교해 줘\", \"어디서 아낄 수 있어?\"")
@@ -546,12 +567,27 @@ def compose(state: State) -> State:
             _t(state, "compose", "llm", f"도구 결과 {len(payload)}자", f"답변 {len(state['answer'])}자", t0)
             if state["answer"]:
                 return state
+        except GuardrailBlocked as e:  # 입력(질문·도구 결과) 또는 출력이 막힘 → 템플릿 답으로 우회하지 않는다
+            return _blocked(state, str(e), t0)
         except LLMError as e:
             state["compose_ok"] = False
-            _t(state, "compose", "llm", "", f"LLM 실패 → 템플릿: {e}"[:200], t0)
+            _log_llm_error("compose", e)
+            _t(state, "compose", "llm", "", f"{LLM_FAIL} → 템플릿", t0)
             t0 = time.time()
     state["answer"], state["suggestions"] = template_answer(plan, results)
     _t(state, "compose", "template", "", f"답변 {len(state['answer'])}자", t0)
+    return state
+
+
+def _blocked(state: State, msg: str, t0: float) -> State:
+    """Guardrail 차단: 차단 문구만 답하고 위젯·카메라 이동은 보내지 않는다. 브리핑 캐시에도 넣지 않는다(compose_ok False)."""
+    state["blocked"] = msg
+    state["answer"] = msg
+    state["suggestions"] = list(BLOCK_SUGGESTIONS)
+    state["widgets"] = []
+    state["focus"] = None  # LangGraph는 반환한 키만 갱신한다 → pop 대신 None
+    state["compose_ok"] = False
+    _t(state, "compose", "guardrail", "", "차단 문구", t0)
     return state
 
 
@@ -695,7 +731,7 @@ def ask(question: str, history: list | None = None, site: str | None = None) -> 
 
     h = langfuse_handler()
     cfg = {"callbacks": [h], "run_name": "team2-ask"} if h else {}
-    out = _graph.invoke({"question": question.strip()[:500], "history": _clean_history(history), "trace": [],
+    out = _graph.invoke({"question": question.strip()[:QUESTION_CHARS], "history": _clean_history(history), "trace": [],
                          "site": A.site_of(site)}, config=cfg)
     flush()
     return {"answer": out.get("answer", ""), "widgets": out.get("widgets", []), "trace": out.get("trace", []),

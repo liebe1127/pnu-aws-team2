@@ -8,7 +8,7 @@
         "bedrock:InvokeModel",
         "bedrock:InvokeModelWithResponseStream"
       ],
-      "Resource": "*"
+      "Resource": "__BEDROCK_RESOURCES__"
     },
     {
       "Sid": "Guardrail",

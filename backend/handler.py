@@ -2,12 +2,16 @@
 from __future__ import annotations
 
 import base64
+import binascii
+import hmac
 import json
+import os
 import traceback
 from copy import deepcopy
 from functools import lru_cache
 
 from . import config
+from .limits import MAX_BODY_BYTES, clean_history
 
 # 무거운 모듈(agent·pandas·boto3)은 실제로 계산할 때만 import → 미리 계산된 응답은 콜드 스타트에도 바로 나간다
 PRECOMPUTED_DIR = config.DATA_DIR / "precomputed"  # infra/precompute.py 가 배포 때 만든다 (로컬엔 보통 없음)
@@ -69,7 +73,7 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
     if method == "OPTIONS":
         return 204, {}
     if path.rstrip("/") in ("", "/health"):
-        return 200, {"ok": True, "llm": config.LLM_PROVIDER, "engine": config.QUERY_ENGINE}
+        return 200, {"ok": True}  # 설정(모델·조회 엔진)은 알리지 않는다. 로컬 서버는 시작할 때 콘솔에 찍는다
     if config.API_KEY and headers.get("x-api-key") != config.API_KEY:
         raise HTTPError(401, "API 키가 올바르지 않습니다")
     if use_precomputed and method == "GET":
@@ -86,7 +90,7 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
         q = str(body.get("question") or "").strip()
         if not q:
             raise HTTPError(400, "question이 비어 있습니다")
-        hist = body.get("history") if isinstance(body.get("history"), list) else []
+        hist = clean_history(body.get("history"))  # user/assistant만, 최근 6개, 각 300자 (agent 프롬프트와 같은 제한)
         # 브리핑 후보·추천 질문은 배포 때 미리 답해 둠(대화 이력 없이 계산한 답). 사용자가 직접 쓴 질문이 이력에 있으면
         # 그 맥락(기간·미터)을 이어받아야 하므로 실시간 LLM으로 답한다
         res = (_precomputed_file(ask_key(q))
@@ -141,7 +145,10 @@ def route(method: str, path: str, query: dict, body: dict | None, headers: dict,
         if method == "GET":
             return 200, s.list_dashboards(user)
         if method == "DELETE":
-            s.delete_dashboard(user, str(query.get("dashboardId") or body.get("dashboardId") or ""))
+            did = str(query.get("dashboardId") or body.get("dashboardId") or "")
+            if not did or did.startswith("q#"):  # q# = 같은 테이블의 질문 이력 항목. 대시보드 API로 지우지 않는다
+                raise HTTPError(400, "dashboardId가 올바르지 않습니다")
+            s.delete_dashboard(user, did)
             return 200, {"ok": True}
     raise HTTPError(404, f"{method} {path} 없음")
 
@@ -161,28 +168,78 @@ def _meta_cached(site: str, today: str) -> dict:
                                 "cluster": r.cluster, "x_pct": float(r.x_pct), "y_pct": float(r.y_pct)} for _, r in b.iterrows()]}
 
 
+SERVER_ERROR = "서버 오류가 발생했습니다. 잠시 뒤 다시 시도해 주세요."
+
+
 def handle(method, path, query, raw_body, headers) -> tuple[int, str]:
     try:
+        if raw_body and len(raw_body.encode("utf-8", "surrogatepass")) > MAX_BODY_BYTES:
+            raise HTTPError(413, f"요청 본문이 너무 큽니다 (최대 {MAX_BODY_BYTES // 1024}KB)")
         body = json.loads(raw_body) if raw_body else None
+        if body is not None and not isinstance(body, dict):
+            raise HTTPError(400, "요청 본문은 JSON 객체여야 합니다")
         status, payload = route(method, path, query or {}, body, {k.lower(): v for k, v in (headers or {}).items()})
     except HTTPError as e:
         status, payload = e.status, {"error": str(e)}
     except json.JSONDecodeError:
         status, payload = 400, {"error": "JSON 형식이 아닙니다"}
-    except Exception as e:  # noqa: BLE001
+    except Exception:  # noqa: BLE001  상세(예외 원문·스택)는 CloudWatch 로그에만 남기고 응답에는 일반 문구만
         traceback.print_exc()
-        status, payload = 500, {"error": f"서버 오류: {str(e)[:200]}"}
+        status, payload = 500, {"error": SERVER_ERROR}
     return status, json.dumps(payload, ensure_ascii=False, default=str)
+
+
+# CloudFront /api/* 경로(infra/09_api_origin.sh)가 origin custom header로 넣는 비밀값. 04_lambda_create.sh가 SSM에서 읽어
+# 환경변수로 넣는다. 비어 있으면 검사하지 않는다(로컬 서버, 롤백). /health는 LLM·DB를 부르지 않아 직접 호출을 허용한다.
+ORIGIN_SECRET = os.environ.get("TEAM2_ORIGIN_SECRET", "")
+ORIGIN_HEADER = "x-origin-verify"
+
+
+def _strip_api_prefix(path: str) -> str:
+    """CloudFront /api/* 로 들어온 경로의 /api 를 뗀다. api-contract 경로(/ask 등)는 그대로 route()로 간다."""
+    if path == "/api" or path.startswith("/api/"):
+        return path[4:] or "/"
+    return path
+
+
+def _origin_ok(path: str, headers: dict | None) -> bool:
+    if not ORIGIN_SECRET or path.rstrip("/") in ("", "/health"):
+        return True
+    got = {str(k).lower(): v for k, v in (headers or {}).items()}.get(ORIGIN_HEADER) or ""
+    # 비ASCII 값이 오면 str 비교는 TypeError → bytes로 비교 (상수 시간 비교)
+    return hmac.compare_digest(str(got).encode(), ORIGIN_SECRET.encode())
+
+
+# 모든 API 응답(401·413·500 포함)에 붙인다. JSON을 HTML·스크립트로 해석하지 않게, 질문·답변이 브라우저·프록시 캐시나
+# Referer로 새지 않게. CORS 헤더는 Function URL 설정(infra)이 붙인다
+SECURITY_HEADERS = {"x-content-type-options": "nosniff", "cache-control": "no-store", "referrer-policy": "no-referrer"}
+
+
+def _json_response(status: int, text: str) -> dict:
+    return {"statusCode": status, "headers": {"content-type": "application/json; charset=utf-8", **SECURITY_HEADERS},
+            "body": text}
+
+
+def _error(status: int, msg: str) -> dict:
+    return _json_response(status, json.dumps({"error": msg}, ensure_ascii=False))
 
 
 def lambda_handler(event, context):  # Function URL (payload v2)
     http = event.get("requestContext", {}).get("http", {})
+    path = _strip_api_prefix(event.get("rawPath", "/"))
+    if not _origin_ok(path, event.get("headers")):  # Function URL 직접 호출(비밀 헤더 없음) 차단. 본문은 읽지도 않는다
+        # 401: CloudFront가 403/404를 index.html로 바꾸는 설정이 남아 있어도 401은 JSON 그대로 보인다
+        return _error(401, "직접 호출은 허용되지 않습니다")
     raw = event.get("body") or ""
+    if len(raw) > MAX_BODY_BYTES * 2:  # 디코딩 전에 크게 넘치는 본문은 바로 거절 (base64는 약 4/3배)
+        return _error(413, f"요청 본문이 너무 큽니다 (최대 {MAX_BODY_BYTES // 1024}KB)")
     if event.get("isBase64Encoded"):
-        raw = base64.b64decode(raw).decode()
-    status, text = handle(http.get("method", "GET"), event.get("rawPath", "/"), event.get("queryStringParameters"), raw,
-                          event.get("headers"))
-    return {"statusCode": status, "headers": {"content-type": "application/json; charset=utf-8"}, "body": text}
+        try:
+            raw = base64.b64decode(raw, validate=True).decode("utf-8")
+        except (binascii.Error, UnicodeDecodeError):
+            return _error(400, "요청 본문을 읽을 수 없습니다")
+    status, text = handle(http.get("method", "GET"), path, event.get("queryStringParameters"), raw, event.get("headers"))
+    return _json_response(status, text)
 
 
 # B의 Lambda 설정(--handler handler.handler)과 맞추는 이름

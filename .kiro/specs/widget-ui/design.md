@@ -67,8 +67,9 @@ frontend/
 | `listDashboards(userId)` | `GET /dashboard?userId=` | |
 | `saveDashboard(userId, name, questions)` | `POST /dashboard` | 질문만 저장 |
 | `deleteDashboard(userId, id)` | `DELETE /dashboard?userId=&dashboardId=` | Function URL CORS에 DELETE 허용됨(2026-11-20) |
-- 공통: `Content-Type: application/json`, 키가 있으면 `x-api-key`. 응답에 `error`가 있으면 `ApiError`로 던지고 토스트
-- 환경변수(빌드 시 박힘): `NEXT_PUBLIC_API_URL`, `NEXT_PUBLIC_API_KEY`, `NEXT_PUBLIC_MOCK`
+- 공통: `Content-Type: application/json`. 응답에 `error`가 있으면 `ApiError`로 던지고 토스트. API 키 헤더는 보내지 않는다(2026-11-20 보안 수정)
+- 환경변수(빌드 시 박힘): `NEXT_PUBLIC_API_URL`(배포 = `https://<cloudfront>/api/`), `NEXT_PUBLIC_MOCK`
+- 차트 키·색은 `<style>`에 들어가므로 `chart.tsx`가 키는 `[A-Za-z0-9_-]`만, 색은 CSS 색 표기 문자만 남긴다
 
 ## 위젯 그리기 (`Widget.tsx`)
 | type | 그리는 법 | WidgetSpec에서 쓰는 값 |

@@ -19,6 +19,8 @@ ROLE_NAME="${PREFIX}-lambda-role"
 FUNC_NAME="${PREFIX}-api"
 LOG_GROUP="/aws/lambda/${FUNC_NAME}"
 AS_OF_DATE="2017-12-15"
+# CloudFront → Lambda 비밀 헤더 값 (SSM SecureString, 09_api_origin.sh가 생성). 값은 git·화면에 두지 않는다
+ORIGIN_SECRET_PARAM="/${PREFIX}/api-origin-secret"
 
 INFRA_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT_DIR="$(cd "$INFRA_DIR/.." && pwd)"
