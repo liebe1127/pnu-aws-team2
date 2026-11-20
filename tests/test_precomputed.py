@@ -80,3 +80,10 @@ def test_briefing_questions_match_screen():
     b = {"suggestions": ["A 원인을 자세히 알려줘", "B 5월 왜 많이 썼어?"],
          "widgets": [{"type": "bar", "y": "excess_kwh", "data": [{"label": "A"}, {"label": "B"}]}]}
     assert briefing_questions(b) == ["A 왜 많이 썼어?", "B 5월 왜 많이 썼어?", "A 원인을 자세히 알려줘"]
+
+
+def test_failed_tool_answer_is_not_saved():
+    from infra.precompute import tool_failed
+
+    assert tool_failed({"trace": [{"step": "tool", "tool": "explain", "output_summary": "오류: 'dict' object has no attribute 'lower'"}]})
+    assert not tool_failed({"trace": [{"step": "tool", "tool": "explain", "output_summary": "결과 735자, 위젯 3개"}]})
