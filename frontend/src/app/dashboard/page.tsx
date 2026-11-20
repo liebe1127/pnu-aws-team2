@@ -507,7 +507,7 @@ export default function DashboardPage() {
         </div>
 
         {busy && focus && (
-          <div className="loading" role="status"><span className="spinner" /><span>{busy} · {elapsed}초{elapsed >= 8 && <small>처음 연결이면 서버 준비에 시간이 걸릴 수 있습니다.</small>}</span></div>
+          <div className="loading" role="status" aria-busy="true"><span className="spinner" aria-hidden="true" /><span>{busy} · 분석 중… {elapsed}초{elapsed >= 10 && <small>서버를 깨우는 중일 수 있어요. 조금만 기다려 주세요</small>}</span></div>
         )}
         {failedQuestion && !busy && (
           <div className="load-error retry-question" role="alert">
@@ -556,7 +556,7 @@ export default function DashboardPage() {
   );
 }
 
-/** 오른쪽 목록: 우선 조사(◆, 급증 기준) + 주의 건물. 색 = 보정 예상 대비 % (초록→노랑→빨강) */
+/** 오른쪽 목록: 우선 조사(◆, 급증 기준) + 주의 건물. 색 = 보정 예상 대비 % (파랑→노랑→빨강) */
 function WatchList({ candidates, rows, picked, busy, loading, period, basis, onPick }: {
   candidates: Candidate[]; rows: Record<string, unknown>[]; picked: string | null; busy: boolean; loading: boolean;
   period: string; basis: string; onPick: (name: string) => void;

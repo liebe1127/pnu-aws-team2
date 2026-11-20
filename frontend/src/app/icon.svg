@@ -1,6 +1,4 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32">
-  <defs><linearGradient id="g" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#38bdf8"/><stop offset="1" stop-color="#0284c7"/></linearGradient></defs>
-  <rect x="12" y="1.5" width="8" height="4" rx="1.2" fill="#0ea5e9"/>
-  <rect x="5.5" y="4.5" width="21" height="26" rx="5.5" fill="url(#g)"/>
-  <path d="M14.3 11h3.4v4.3H22v3.4h-4.3V23h-3.4v-4.3H10v-3.4h4.3z" fill="#fff"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" role="img" aria-label="건전지 — 배터리 + 번개">
+  <title>건전지 — 배터리 + 번개</title>
+  <path fill="#0ea5e9" fill-rule="evenodd" d="M12 2H20V5H12Z M10 6H22C24.21 6 26 7.79 26 10V26C26 28.21 24.21 30 22 30H10C7.79 30 6 28.21 6 26V10C6 7.79 7.79 6 10 6Z M17 10L11 19H15L14 26L21 16H17L19 10Z"/>
 </svg>

@@ -13,6 +13,7 @@ import { BatteryLogo, IntroSplash } from '@/components/Brand';
 import { EU, T, dataKind, meterDef, unitSuffix, useProfile } from '@/lib/terms';
 import { DEFAULT_DATASET, withDatasetHref } from '@/lib/dataset';
 import './v2.css';
+import Tour, { openTour } from './Tour';
 
 const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
   ssr: false,
@@ -99,12 +100,20 @@ export default function V2Page() {
   const aiMin = mins.includes('ai');
   const chatRef = useRef<HTMLElement>(null);
   const [chatH, setChatH] = useState<number | null>(null);
-  const colRef = useRef<HTMLDivElement>(null); // 오른쪽 열(위 = 분석 결과, 아래 = AI 분석 대화). 대화창은 최대 절반
+  const colRef = useRef<HTMLDivElement>(null); // 오른쪽 열 = AI 분석 대화 하나(답의 그래프·수치는 답 아래에 펼침)
   const clampH = (h: number) => {
     const col = colRef.current?.getBoundingClientRect().height ?? ((typeof window === 'undefined' ? 900 : window.innerHeight) - 140);
     return Math.round(Math.max(160, Math.min(h, (col - 10) / 2)));
   };
   const [selId, setSelId] = useState<string | null>(null); // null = 가장 최근 답
+  // 분석 경과 초(스피너 옆 'N초')
+  const [waitSec, setWaitSec] = useState(0);
+  useEffect(() => {
+    if (!busy) { setWaitSec(0); return; }
+    const t0 = Date.now();
+    const id = setInterval(() => setWaitSec(Math.floor((Date.now() - t0) / 1000)), 500);
+    return () => clearInterval(id);
+  }, [busy]);
   const resEntry = chat.find((e) => e.id === selId) ?? chat[chat.length - 1];
   useEffect(() => { try { const v = Number(localStorage.getItem('v2.chatH')); if (v > 0) setChatH(v); } catch { /* 저장 불가 */ } }, []);
   const saveChatH = (h: number | null) => { setChatH(h); try { if (h) localStorage.setItem('v2.chatH', String(h)); else localStorage.removeItem('v2.chatH'); } catch { /* 저장 불가 */ } };
@@ -138,6 +147,12 @@ export default function V2Page() {
     const el = log.current, m = el?.lastElementChild as HTMLElement | null;
     if (el && m) el.scrollTop = m.offsetTop - el.offsetTop;
   }, [chat.length, busy]);
+  // 지난 답을 눌러 펼치면(예전 '분석 결과' 패널 자리 대신) 그 답이 대화창 맨 위로 와서 그래프·수치가 바로 보인다
+  useEffect(() => {
+    if (!selId) return;
+    const el = log.current, m = el?.querySelector<HTMLElement>(`[data-msg="${selId}"]`);
+    if (el && m) el.scrollTo({ top: m.offsetTop - el.offsetTop, behavior: 'smooth' });
+  }, [selId]);
 
   useEffect(() => {
     api.getMeta().then((m) => setMeta(m as Meta)).catch(() => {});
@@ -383,6 +398,7 @@ export default function V2Page() {
       <header className="v2-nav">
         <a className="v2-brand" href={withDatasetHref(`${BASE_PATH}/`)} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
         <span className="v2-spacer" />
+        <button className="v2-help" onClick={openTour} aria-label="사용 안내 다시 보기" title="사용 안내">?</button>
         <a className="v2-navlink" href={withDatasetHref(`${BASE_PATH}/dashboard/`)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석 대시보드 →</a>
         {/* 알림: 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
         <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
@@ -501,24 +517,7 @@ export default function V2Page() {
       )}
 
       <div className="v2-rightcol" ref={colRef}>
-      {/* 위: 분석 결과(고른 답의 그래프·수치·근거를 크게). 아래 대화에서 지난 답을 누르면 그 답으로 바뀐다 */}
-      <section className={`v2-result${mins.includes('res') ? ' min' : ''}`} aria-label="분석 결과" aria-live="polite">
-        <header><b>분석 결과</b><small>{resEntry ? resEntry.question : '질문하면 그래프·수치가 여기에'}</small>
-          <button className="v2-minbtn" onClick={() => toggleMin('res')} aria-expanded={!mins.includes('res')} aria-label={mins.includes('res') ? '펼치기' : '최소화'} title={mins.includes('res') ? '펼치기' : '최소화'}>{mins.includes('res') ? '+' : '−'}</button>
-        </header>
-        {!mins.includes('res') && (
-          <div className="v2-result-body">
-            {resEntry ? <AnswerCard key={resEntry.id} entry={resEntry} focus busy={!!busy} onAsk={(q) => void runAsk(q)} />
-              : <p className="v2-empty">{busy ? '분석 중… (보통 10~30초)' : '아래에서 질문하거나 주제를 고르면, 답의 그래프와 근거가 여기에 크게 나와요.'}</p>}
-          </div>
-        )}
-      </section>
-      <aside className={`v2-chat${aiMin ? ' min' : ''}`} aria-label="AI 분석" style={!aiMin && chatH ? { height: chatH } : undefined} ref={chatRef}>
-        {!aiMin && (
-          <div className="v2-grip" role="separator" aria-orientation="horizontal" aria-label="AI 분석 창 높이 조절 (위아래로 끌기, 화살표 키)" tabIndex={0}
-            onPointerDown={startResize} onDoubleClick={() => saveChatH(null)}
-            onKeyDown={(e) => { if (e.key === 'ArrowUp' || e.key === 'ArrowDown') { e.preventDefault(); const cur = chatRef.current?.getBoundingClientRect().height ?? 400; saveChatH(clampH(cur + (e.key === 'ArrowUp' ? 40 : -40))); } }} />
-        )}
+      <aside className={`v2-chat full${aiMin ? ' min' : ''}`} aria-label="AI 분석" ref={chatRef}>
         <header><b>AI 분석</b><small>질문하면 데이터로 답해요</small>
           <button className="v2-minbtn" onClick={() => toggleMin('ai')} aria-expanded={!aiMin} aria-label={aiMin ? '펼치기' : '최소화'} title={aiMin ? '펼치기' : '최소화'}>{aiMin ? '+' : '−'}</button>
         </header>
@@ -531,17 +530,25 @@ export default function V2Page() {
             const pts = lines.filter((l) => l.startsWith('- ')).slice(0, 2).map((l) => l.slice(2));
             const on = resEntry?.id === e.id;
             return (
-              <div key={e.id} className="v2-msg">
+              <div key={e.id} className="v2-msg" data-msg={e.id}>
                 <p className="q">{e.question}</p>
-                <button className={`a short${on ? ' on' : ''}`} onClick={() => setSelId(e.id)} aria-pressed={on} title="위 분석 결과에서 그래프·수치 보기">
-                  <b>{head}</b>
-                  {pts.map((p) => <span key={p}>· {p}</span>)}
-                  <em>{on ? '위에 표시 중' : '그래프·수치 보기 ↑'}</em>
-                </button>
+                {on ? (
+                  // 펼친 답: 그래프·수치·근거를 대화 안 답 아래에 (오른쪽 열 = AI 분석 하나)
+                  <div className="a full">
+                    <AnswerCard key={e.id} entry={e} focus busy={!!busy} onAsk={(q) => void runAsk(q)} />
+                  </div>
+                ) : (
+                  <button className="a short" onClick={() => setSelId(e.id)} aria-pressed={false} title="이 답의 그래프·수치 펼치기">
+                    <b>{head}</b>
+                    {pts.map((p) => <span key={p}>· {p}</span>)}
+                    <em>그래프·수치 펼치기 ↓</em>
+                  </button>
+                )}
               </div>
             );
           })}
-          {busy && <div className="v2-msg"><p className="q">{busy}</p><p className="v2-wait" role="status">분석 중… (보통 10~30초)</p></div>}
+          {busy && <div className="v2-msg" aria-busy="true"><p className="q">{busy}</p>
+            <p className="v2-wait" role="status"><span className="v2-spin" aria-hidden="true" /><span>분석 중… {waitSec}초<small>{waitSec >= 10 ? '서버를 깨우는 중일 수 있어요. 조금만 기다려 주세요' : '보통 10~30초 걸려요'}</small></span></p></div>}
         </div>
         <div className="v2-topics" role="tablist" aria-label="질문 주제">
           {Object.keys(TOPICS).filter((k) => !detail || k === '추천' || k === 'IT관').map((k) => (
@@ -555,13 +562,14 @@ export default function V2Page() {
           </button>
           <input value={input} onChange={(e) => setInput(e.target.value)} placeholder={listening ? '듣는 중… 말씀하세요' : busy ? '분석 중이에요…' : '질문하기 (예: 5월에 왜 많이 썼어?)'} aria-label="질문"
             onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} />
-          <button type="submit" disabled={!input.trim()} aria-label="보내기">↑</button>
+          <button type="submit" disabled={!input.trim() || !!busy} aria-label={busy ? '분석 중' : '보내기'} aria-busy={!!busy} className={busy ? 'busy' : ''}>{busy ? <span className="v2-spin sm" aria-hidden="true" /> : '↑'}</button>
         </form>
         </>}
       </aside>
       </div>
       {toast && <div className={`toast ${toast.ok ? 'ok' : ''}`} role="status">{toast.text}</div>}
       <IntroSplash />
+      <Tour />
     </div>
   );
 }

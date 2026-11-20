@@ -189,7 +189,7 @@ export default function Exterior(p: ExteriorProps) {
   useEffect(() => {
     const m = inst.current;
     if (!m) return;
-    // 창: 어두운 바탕 + 그 시각 방 사용량 색(초록→노랑→빨강, 가산 혼합이라 많이 쓸수록 밝게)
+    // 창: 어두운 바탕 + 그 시각 방 사용량 색(파랑→노랑→빨강, 가산 혼합이라 많이 쓸수록 밝게)
     base.current = wins.map((w) => {
       const c = new THREE.Color(pal.winBase);
       if (mode === 'light') {
@@ -353,7 +353,7 @@ export default function Exterior(p: ExteriorProps) {
 }
 
 /** 다른 현장(축사·온실 등) 외관: IT관 전용 형태 대신 도면의 구역(칸)마다 상자를 세운다.
- *  상자 색 = 그 시각 그 칸 사용량(초록→빨강), 이상 칸 = 이상색, 상자를 누르면 그 칸 선택.
+ *  상자 색 = 그 시각 그 칸 사용량(파랑→빨강), 이상 칸 = 이상색, 상자를 누르면 그 칸 선택.
  *  높이 = 도면 짧은 변의 약 20% → 납작한 판으로 보이지 않는다. 여러 층이면 층마다 쌓는다 */
 export function GenericExterior(p: ExteriorProps) {
   const mode: Mode = p.mode ?? 'dark';

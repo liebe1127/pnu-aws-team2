@@ -1,5 +1,5 @@
 /* 공통 테마 (2026-11-20 사용자 결정: IT관 HUD 기준 통일, 다크 + 라이트)
-   두 화면(/ IT관, /dashboard)이 이 변수만 쓴다. 데이터 색(초록→노랑→빨강, 이상 = 빨강 + ◆)은 두 모드 공통.
+   두 화면(/ IT관, /dashboard)이 이 변수만 쓴다. 데이터 색(파랑→노랑→빨강, 이상 = 빨강 + ◆)은 두 모드 공통.
    모드: <html data-theme="dark|light">. 기본 = 시스템 설정, 사용자가 고르면 localStorage('theme')에 저장. */
 :root,
 [data-theme='dark'] {
