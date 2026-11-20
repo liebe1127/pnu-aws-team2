@@ -595,7 +595,7 @@ def building_actions(f: dict) -> list[dict]:
         if t == "기본 부하 상승":
             a = ("새벽(0~5시)에 켜진 설비 확인 후 끄기 예약", f"새벽 사용이 직전 4주보다 {_signed(night)}")
         elif t == "특정 시간대 집중":
-            a = (f"{hot or '증가한 시간대'} 운영 일정·강의실 예약 확인", f"그 시간대 사용 증가 (주간 {_signed(day)})")
+            a = (f"{hot or '증가한 시간대'} 운영 일정·사용 예약 확인", f"그 시간대 사용 증가 (주간 {_signed(day)})")
         elif t == "하루 종일 증가":
             a = (f"{when} 추가 가동·상시 가동 설비 일정 확인", f"하루 종일 증가 (새벽 {_signed(night)}, 주간 {_signed(day)})")
         elif t == "전반적 증가":
@@ -656,14 +656,19 @@ def advise(state: State) -> State:
     room = src["tool"] == "room"
     acts = room_actions(f) if room else building_actions(f)
     target = f"IT관 {f['room']}" if room else f["building"]
-    rows = [{"순위": i, "조치": a["action"], "근거": a["reason"], "월 절감 kWh": a.get("saving_kwh_month"),
-             "월 절감 원": a.get("saving_krw_month")} for i, a in enumerate(acts, 1)]
+    # 단위가 kWh가 아닌 현장(온실 Wh/m² 등)은 절감량 단위를 현장 단위로, 전기 요금(원) 환산은 하지 않는다
+    unit = ((profile.prof().get("meters") or {}).get(A._primary()) or {}).get("unit") or "kWh"
+    won = unit == "kWh"
+    col = f"월 절감 {unit}"
+    rows = [{"순위": i, "조치": a["action"], "근거": a["reason"], col: a.get("saving_kwh_month"),
+             **({"월 절감 원": a.get("saving_krw_month")} if won else {})} for i, a in enumerate(acts, 1)]
     basis = next((a["effect_basis"] for a in acts if a.get("effect_basis")), "효과는 추정하지 않음")
-    note = (f"가정 시나리오(실제 제어 없음). 효과: {basis}. 단가 {config.PRICE_KRW_PER_KWH:.0f}원/kWh(가정). "
-            "설비별 데이터가 없어 조치는 확인할 후보" + (". 호실 데이터는 가상" if room else ""))
-    state.setdefault("widgets", []).append({"type": "table", "title": f"{target} {ADVICE_TITLE}", "size": "lg", "x": "순위",
-                                            "y": ["순위", "조치", "근거", "월 절감 kWh", "월 절감 원"], "data": rows,
-                                            "note": note, "_keep": True})
+    note = (f"가정 시나리오(실제 제어 없음). 효과: {basis}. "
+            + (f"단가 {config.PRICE_KRW_PER_KWH:.0f}원/kWh(가정). " if won else f"값은 {unit} 기준이라 요금 환산 안 함. ")
+            + "설비별 데이터가 없어 조치는 확인할 후보" + (". 호실 데이터는 가상" if room else ""))
+    state.setdefault("widgets", []).append(profile.localize_obj({"type": "table", "title": f"{target} {ADVICE_TITLE}", "size": "lg", "x": "순위",
+                                            "y": ["순위", "조치", "근거", col] + (["월 절감 원"] if won else []), "data": rows,
+                                            "note": note, "_keep": True}))
     state.setdefault("results", []).append({"tool": "advise", "facts": {
         "target": target, "actions": acts, "price_krw_per_kwh": config.PRICE_KRW_PER_KWH,
         "note": "가정 시나리오. 조치·효과는 규칙으로 계산한 후보(실제 제어 없음)"}})
@@ -677,7 +682,8 @@ def _with_advice(answer: str, results: list) -> str:
     if not adv or not adv.get("actions") or "권장:" in answer:
         return answer
     a = adv["actions"][0]
-    line = f"권장: {a['action']}" + (f" (월 {a['saving_kwh_month']:,} kWh 절감 가정)" if a.get("saving_kwh_month") else "")
+    unit = ((profile.prof().get("meters") or {}).get(A._primary()) or {}).get("unit") or "kWh"
+    line = f"권장: {a['action']}" + (f" (월 {a['saving_kwh_month']:,} {unit} 절감 가정)" if a.get("saving_kwh_month") else "")
     lines = answer.split("\n")
     basis = [ln for ln in lines if ln.startswith("(기준:")]
     body = [ln for ln in lines if not ln.startswith("(기준:")]
