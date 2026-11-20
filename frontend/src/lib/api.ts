@@ -61,12 +61,13 @@ export async function listDatasets(): Promise<DatasetInfo[]> {
 }
 
 /** 캠퍼스 브리핑 */
-export async function getBriefing(userId: string): Promise<AskResponse> {
+export async function getBriefing(userId: string, meter?: string): Promise<AskResponse> {
   if (MOCK) {
     await delay(400);
     return mock.briefing;
   }
-  const m = meterParam();
+  // meter를 주면 화면에서 고른 미터 대신 그 미터 브리핑(예: /v2 알림이 가스 브리핑을 따로 받는다)
+  const m = meter ?? meterParam();
   return call<AskResponse>(`/briefing?userId=${encodeURIComponent(userId)}${m ? `&meter=${encodeURIComponent(m)}` : ''}`);
 }
 
