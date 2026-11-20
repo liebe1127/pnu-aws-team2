@@ -16,7 +16,7 @@ from functools import lru_cache
 from threading import Lock
 
 from . import config, db
-from .llm import LLMError, complete_json
+from .llm import GuardrailBlocked, LLMError, complete_json
 from .tools import analytics as A
 from .tools import twin as T
 
@@ -53,6 +53,7 @@ class State(TypedDict, total=False):
     trace: list
     intent: str
     compose_ok: bool
+    blocked: str  # Bedrock Guardrail 차단 문구 (있으면 도구를 부르지 않고 이 문구로 답한다)
 
 
 def _t(state: State, step: str, tool: str, inp: Any, out: str, t0: float) -> None:
@@ -114,6 +115,12 @@ def understand(state: State) -> State:
         try:
             plan = complete_json(sys, f"이전 대화:\n{_history_text(state.get('history'))}\n\n질문: {q}", name="understand")
             src = "llm"
+        except GuardrailBlocked as e:  # 프롬프트 공격·유해 질문: 규칙 기반으로 우회하지 않고 차단 문구로 끝낸다
+            state["blocked"] = str(e)
+            state["plan"] = {"intent": "chat", "calls": [], "assumption": None}
+            state["intent"] = "chat"
+            _t(state, "understand", "guardrail", q, "Bedrock Guardrail 차단", t0)
+            return state
         except LLMError as e:
             _t(state, "understand", "llm", q, f"LLM 실패 → 규칙 기반으로 대체: {e}"[:200], t0)
             t0 = time.time()
@@ -469,6 +476,11 @@ def compose(state: State) -> State:
     plan = state["plan"]
     state["compose_ok"] = True
     results = state.get("results", [])
+    if state.get("blocked"):
+        state["answer"] = state["blocked"]
+        state["suggestions"] = ["지난주 이상한 건물 있어?", "지난주 전기 사용량 Top 5"]
+        _t(state, "compose", "guardrail", "", "차단 문구", t0)
+        return state
     if plan["intent"] == "chat" and not results:
         state["answer"] = ("캠퍼스 건물 에너지 데이터를 물어보세요. 예: \"지난주 전기 가장 많이 쓴 건물 5개\", "
                            f"\"지난주 이상한 건물 있어?\", \"{A.buildings().name.iloc[0]} 왜 많이 썼어?\", \"비슷한 건물이랑 비교해 줘\", \"어디서 아낄 수 있어?\"")
