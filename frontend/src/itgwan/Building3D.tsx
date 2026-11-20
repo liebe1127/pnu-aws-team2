@@ -10,7 +10,8 @@ import { NON_METERED } from './data';
 import { C, SCENE, WORLD, heatColor, hudShell, type Mode, type ScenePalette } from './tokens';
 import { useScene } from './sceneTheme';
 import Campus, { campusFrame, type CampusBuilding, type CampusFile, type CampusStatus } from './Campus';
-import Exterior from './Exterior';
+import Exterior, { GenericExterior } from './Exterior';
+import { DEFAULT_DATASET, currentDataset } from '@/lib/dataset';
 import { skyAt } from './sky';
 
 const S = WORLD.scale;
@@ -406,8 +407,14 @@ function Scene(props: SceneProps) {
         <group>
           {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={fade} />)}
         </group>
-        <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
-          sky={sky} fade={fade} onPickRoom={props.onPickRoom} canPick={() => canPickRooms(props)} mode={pal.mode} />
+        {/* IT관(pnu)은 사진을 옮긴 절차적 외관, 다른 현장은 도면 외곽 상자 외관 */}
+        {currentDataset() === DEFAULT_DATASET ? (
+          <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
+            sky={sky} fade={fade} onPickRoom={props.onPickRoom} canPick={() => canPickRooms(props)} mode={pal.mode} />
+        ) : (
+          <GenericExterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
+            sky={sky} fade={fade} onPickRoom={props.onPickRoom} canPick={() => canPickRooms(props)} mode={pal.mode} />
+        )}
       </group>
       {/* 지면: 검정 원판 + 희미한 격자(계측 무대) + 바닥 조준 원 */}
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} onClick={(e) => { if ((!props.scroll || props.scroll.current >= FREE_AT) && e.delta <= 4) { e.stopPropagation(); props.onClearSelection?.(); } }}>

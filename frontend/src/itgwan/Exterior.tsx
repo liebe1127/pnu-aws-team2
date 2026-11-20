@@ -351,3 +351,49 @@ export default function Exterior(p: ExteriorProps) {
     </group>
   );
 }
+
+/** 다른 현장(축사·온실 등) 외관: IT관 전용 형태 대신 층 외곽 상자 + 외곽선 + 층마다 사용량 띠.
+ *  도면(floorplan.json)만 있으면 어느 건물이든 같은 모양으로 그린다. 창 클릭 대신 층 띠 색 = 그 층 시간 사용량 합 */
+export function GenericExterior(p: ExteriorProps) {
+  const mode: Mode = p.mode ?? 'dark';
+  const pal = SCENE[mode];
+  const levels = p.floors.filter((f) => f.level >= 1);
+  const mats = useMemo(() => {
+    const shell = hudShell(THREE, 0.15, mode);
+    const edge = new THREE.LineBasicMaterial({ color: pal.edge, transparent: true, opacity: pal.edgeOpacity, depthWrite: false });
+    shell.userData.op = shell.opacity; edge.userData.op = edge.opacity;
+    return { shell, edge };
+  }, [mode, pal.edge, pal.edgeOpacity]);
+  useEffect(() => () => { mats.shell.dispose(); mats.edge.dispose(); }, [mats]);
+  // 층 띠 색: 그 층 계량 방들의 그 시각 kW 합 ÷ (방 수 × 색 상한)
+  const bands = useMemo(() => levels.map((f) => {
+    const ids = f.rooms.filter((r) => !NON_METERED.includes(r.type)).map((r) => r.id);
+    const kw = ids.reduce((s, id) => s + (p.usage.rooms[id]?.[p.hour] ?? 0), 0);
+    const t = ids.length ? Math.min(1, kw / (p.norm * Math.max(1, ids.length * 0.5))) : 0;
+    const alert = ids.some((id) => p.alertRooms.has(id));
+    return { f, color: alert ? C.alert : heatColor(t, mode) };
+  }), [levels, p.usage, p.hour, p.norm, p.alertRooms, mode]);
+  const grp = useRef<THREE.Group>(null);
+  useFrame(() => {
+    const f = p.fade.current;
+    if (grp.current) grp.current.visible = f > 0.01;
+    for (const m of Object.values(mats)) m.opacity = ((m.userData.op as number | undefined) ?? 1) * f;
+  });
+  return (
+    <group ref={grp}>
+      {bands.map(({ f, color }) => {
+        const b = boxOf(f);
+        const w = b.x1 - b.x0, d = b.z1 - b.z0;
+        return (
+          <group key={f.level} position={[(b.x0 + b.x1) / 2, yOf(f.level) + H / 2, (b.z0 + b.z1) / 2]}>
+            <mesh material={mats.shell}><boxGeometry args={[w, H * 0.96, d]} /></mesh>
+            <lineSegments material={mats.edge}><edgesGeometry args={[new THREE.BoxGeometry(w, H * 0.96, d)]} /></lineSegments>
+            {/* 사용량 띠(앞·뒤 면) */}
+            <mesh position={[0, 0, -d / 2 - 0.01]} rotation={[0, Math.PI, 0]}><planeGeometry args={[w * 0.92, H * 0.3]} /><meshBasicMaterial color={color} transparent opacity={0.85} toneMapped={false} /></mesh>
+            <mesh position={[0, 0, d / 2 + 0.01]}><planeGeometry args={[w * 0.92, H * 0.3]} /><meshBasicMaterial color={color} transparent opacity={0.85} toneMapped={false} /></mesh>
+          </group>
+        );
+      })}
+    </group>
+  );
+}

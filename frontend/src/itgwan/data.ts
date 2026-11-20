@@ -21,7 +21,7 @@ export interface Floor {
 export interface FloorsFile { meta: Record<string, unknown>; floors: Floor[] }
 export interface Usage { start: Date; hours: number; rooms: Record<string, number[]>; source: '가상' | '팀 데이터'; label?: string }
 
-const BASE = process.env.NEXT_PUBLIC_BASE_PATH || '';
+import { DEFAULT_DATASET, currentDataset, siteAsset, withDatasetQuery } from '@/lib/dataset';
 
 // 정본: public/itgwan/floorplan.json (사용자 제공, 층별 비상대피도를 읽은 비율 좌표 0~1)
 // 축척 가정: 건물 길이(가로) 약 70 m → x 0~100, 층 깊이 = 70 m ÷ aspect → y 단위로 환산해 0~40 상자 가운데에 놓는다.
@@ -35,15 +35,19 @@ const USE_TYPE: Record<string, RoomType> = {
 interface RawRoom { room_id: string | number; floor: number; name: string; use: string; x: number; y: number; w: number; h: number; in_timetable: boolean | string }
 interface RawFile { building: string; source: string; coords: string; notes: string[]; floors: { floor: number; aspect: number; rooms: RawRoom[] }[] }
 
+/** 부산대 IT관만의 모양 가정(타워 폭·지하 기계실 추정)을 쓰는가. 다른 현장은 도면 그대로 */
+const isPnu = () => currentDataset() === DEFAULT_DATASET;
+
 export async function loadFloors(): Promise<FloorsFile> {
-  const r = await fetch(`${BASE}/itgwan/floorplan.json`);
+  // 데이터셋별 도면: pnu = /itgwan/floorplan.json, 다른 현장 = /sites/<id>/floorplan.json (온보딩이 도면 사진에서 만든 같은 형식)
+  const r = await fetch(siteAsset('floorplan.json'));
   if (!r.ok) throw new Error(`floorplan.json ${r.status}`);
   const raw: RawFile = await r.json();
   const ids = raw.floors.flatMap((f) => f.rooms.map((x) => String(x.room_id)));
   const dup = new Set(ids.filter((v, i) => ids.indexOf(v) !== i));
   const floors: Floor[] = raw.floors.map((f) => {
     // 외관 사진(정면): 5~10층 타워는 1~4층 포디엄보다 좁다(정면 폭의 약 78%, 가운데) → 타워 층은 폭 78로 둔다
-    const W = f.floor >= TOWER_FROM ? TOWER_W : 100;
+    const W = isPnu() && f.floor >= TOWER_FROM ? TOWER_W : 100;
     const x0 = (100 - W) / 2;
     const D = Math.min(40, W / f.aspect); // 층 깊이(화면 단위)
     const y0 = (40 - D) / 2;
@@ -58,13 +62,13 @@ export async function loadFloors(): Promise<FloorsFile> {
     return { level: f.floor, label: `${f.floor}F`, outline: [[x0, y0], [x0 + W, y0], [x0 + W, y0 + D], [x0, y0 + D]], rooms, corridors: [] };
   });
   // 지하1층: 도면 없음 → 1층 상자 크기의 기계실 하나(추정)
-  const f1 = floors.find((f) => f.level === 1);
+  const f1 = isPnu() ? floors.find((f) => f.level === 1) : undefined;
   if (f1) {
     const [[, y0], , [, y1]] = f1.outline;
     floors.unshift({ level: 0, label: 'B1', source: '추정', outline: f1.outline, corridors: [], rooms: [
       { id: 'B1-MECH', label: 'B1', name: '기계실(도면 없음·추정)', type: '기계·설비', use: '설비', timetable: false, x: 0, y: y0, w: 100, h: y1 - y0 }] });
   }
-  return { meta: { building: raw.building, source: raw.source, coords: raw.coords, notes: raw.notes, scale: '건물 길이 70 m 가정' }, floors };
+  return { meta: { building: raw.building, source: raw.source, coords: raw.coords, notes: raw.notes, scale: isPnu() ? '건물 길이 70 m 가정' : '도면 비율 그대로' }, floors };
 }
 
 export const NON_METERED: RoomType[] = ['복도', '외부', '계단'];
@@ -89,7 +93,7 @@ export async function apiGet<T>(path: string, ms = 6000): Promise<T> {
   const ctl = new AbortController();
   const t = setTimeout(() => ctl.abort(), ms);
   try {
-    const r = await fetch(`${API_BASE}${path}`, { signal: ctl.signal });
+    const r = await fetch(`${API_BASE}${withDatasetQuery(path)}`, { signal: ctl.signal });
     if (!r.ok) throw new Error(`${path.split('?')[0]} ${r.status}`);
     return (await r.json()) as T;
   } finally {

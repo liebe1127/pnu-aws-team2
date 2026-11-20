@@ -16,6 +16,8 @@ import {
   type Answer, type TwinAnomaly, type TwinRoomDetail,
 } from './twin';
 import * as api from '@/lib/api';
+import { DEFAULT_DATASET, currentDataset, siteAsset, withDatasetHref } from '@/lib/dataset';
+import { T, useProfile } from '@/lib/terms';
 import { boundedDate, buildingCode, moveHour } from '@/lib/navigation';
 import type { AskResponse, HistoryItem } from '@/lib/types';
 import Plan2D from './Plan2D';
@@ -53,6 +55,12 @@ function hasWebGL() {
 
 export default function ItgwanApp() {
   const [file, setFile] = useState<FloorsFile | null>(null);
+  // 현장 프로필: pnu는 지금 문구 그대로(IT관·호실·수업), 다른 현장은 프로필 용어와 도면 이름
+  const prof = useProfile();
+  const TM = prof.terms;
+  const pnu = currentDataset() === DEFAULT_DATASET;
+  const twin = pnu ? 'IT관' : (String(file?.meta.building ?? '') || prof.name);
+  const roomSfx = pnu ? '호' : '';
   const [usage, setUsage] = useState<Usage | null>(null);
   const [apiAnoms, setApiAnoms] = useState<TwinAnomaly[] | null>(null); // null = API·스냅샷 모두 실패 → 자체 탐지
   const [snapshot, setSnapshot] = useState(false); // API 대신 배포 시점 스냅샷(/itgwan/anomalies.json)을 쓰는 중
@@ -233,7 +241,7 @@ export default function ItgwanApp() {
     if (!name) return;
     // 브리핑 후보·지도 주의 건물이면 브리핑과 같은 기간으로 조사(달 없이 물으면 지난주로 조사돼 이상이 안 보인다)
     const q = campusQs.current.get(b.code) || `${name} 왜 많이 썼어?`;
-    location.href = `${BASE_PATH}/dashboard/?q=${encodeURIComponent(q)}`;
+    location.href = withDatasetHref(`${BASE_PATH}/dashboard/?q=${encodeURIComponent(q)}`);
   };
 
   // 첫 화면: 대표 이상(API 첫 항목)의 주. 단 NEXT_PUBLIC_ITGWAN_DATA_URL 이 있으면 그 주. API가 안 되면 오프라인 가상.
@@ -245,7 +253,7 @@ export default function ItgwanApp() {
       setFile(f);
       // API가 안 되면 배포 시점 스냅샷으로 같은 이야기(같은 이상)를 보여 준다. 그것도 없을 때만 화면 자체 탐지
       const an = await fetchAnomalies().catch(async () => {
-        const r = await fetch(`${BASE_PATH}/itgwan/anomalies.json`);
+        const r = await fetch(siteAsset('anomalies.json'));
         if (!r.ok) return null;
         const j = (await r.json()) as { anomalies?: TwinAnomaly[] };
         if (j.anomalies?.length) {
@@ -287,6 +295,8 @@ export default function ItgwanApp() {
 
   const floors = useMemo(() => file?.floors ?? [], [file]);
   const idx = useMemo(() => indexRooms(floors), [floors]);
+  // 찾기 예시: pnu는 310, 다른 현장은 첫 계량 방 번호
+  const roomExample = pnu ? '310' : ([...idx.values()].find((x) => !NON_METERED.includes(x.room.type))?.room.label ?? '');
   useEffect(() => {
     if (!usage || !file || entryHandled.current) return;
     entryHandled.current = true;
@@ -300,7 +310,7 @@ export default function ItgwanApp() {
     if (!free || !pendingRoom.current) return;
     const room = [...idx.values()].find((x) => x.room.label === pendingRoom.current);
     pendingRoom.current = null;
-    if (!room) { setRoomError('해당 호실을 찾지 못했습니다. 호실 번호를 확인해 주세요.'); return; }
+    if (!room) { setRoomError(`해당 ${TM.subunit}을 찾지 못했습니다. ${TM.subunit} 번호를 확인해 주세요.`); return; }
     setMode('interior'); setExploded(true); setSelRoom(room.room.id); setSelFloor(room.floor); setFocus({ kind: 'room', id: room.room.id });
   }, [free, idx]);
   const online = usage?.source === '팀 데이터';
@@ -413,8 +423,8 @@ export default function ItgwanApp() {
   };
   useEffect(() => () => timers.current.forEach(clearTimeout), []);
 
-  if (err) return <div className="itg-root"><div className="itg-loading" role="alert"><b>IT관 데이터를 불러오지 못했습니다.</b><p>연결을 확인한 뒤 다시 시도해 주세요.</p><button className="itg-why" onClick={() => location.reload()}>다시 불러오기</button><a href={`${BASE_PATH}/dashboard/`}>대시보드로 가기</a></div></div>;
-  if (!file || !usage) return <div className="itg-root"><div className="itg-loading" role="status" aria-busy="true"><div className="itg-loading-bars" aria-hidden="true"><i /><i /><i /></div><b>IT관을 준비하고 있습니다</b><p>도면과 호실별 사용량을 불러오는 중 · {waitingSeconds}초</p>{waitingSeconds >= 6 && <small>첫 연결에는 시간이 걸릴 수 있습니다. 연결이 지연되면 저장된 가상 데이터를 확인합니다.</small>}<a href={`${BASE_PATH}/dashboard/`}>기준일 브리핑 보기 →</a></div></div>;
+  if (err) return <div className="itg-root"><div className="itg-loading" role="alert"><b>{twin} 데이터를 불러오지 못했습니다.</b><p>연결을 확인한 뒤 다시 시도해 주세요.</p><button className="itg-why" onClick={() => location.reload()}>다시 불러오기</button><a href={`${BASE_PATH}/dashboard/`}>대시보드로 가기</a></div></div>;
+  if (!file || !usage) return <div className="itg-root"><div className="itg-loading" role="status" aria-busy="true"><div className="itg-loading-bars" aria-hidden="true"><i /><i /><i /></div><b>{twin}을 준비하고 있습니다</b><p>도면과 호실별 사용량을 불러오는 중 · {waitingSeconds}초</p>{waitingSeconds >= 6 && <small>첫 연결에는 시간이 걸릴 수 있습니다. 연결이 지연되면 저장된 가상 데이터를 확인합니다.</small>}<a href={`${BASE_PATH}/dashboard/`}>기준일 브리핑 보기 →</a></div></div>;
 
   const day = dayOf(usage, hour);
   const dowOf = (d: number) => (usage.start.getDay() + 6 + d) % 7; // 월=0
@@ -454,16 +464,16 @@ export default function ItgwanApp() {
   // 현장 확인 메모: 시설 담당자에게 그대로 붙여 넣을 텍스트(관측과 확인할 것을 분리, 원인은 단정하지 않음)
   const copyMemo = (floorLabel: string, roomLabel: string, roomName: string, a?: UiAnomaly) => {
     const lines = [
-      `[IT관 현장 확인 요청] ${roomLabel} ${roomName} (${floorLabel})`,
+      `[${twin} 현장 확인 요청] ${roomLabel} ${roomName} (${floorLabel})`,
       a?.month && a.start
         ? `기간: ${a.start.slice(0, 4)}년 ${a.month} (그 달 사용량이 가장 큰 주 ${fmtDay(a.start)}–${fmtDay(addDays(a.start, 6))})`
         : `기간: ${curDate}`,
       `근거: ${rangeMonths()} 가상 데이터(팀 생성) 사후 분석`,
       `관측: ${a ? a.detail : `${curDate} 하루 ${fmt(dayTotal(usage, sel!.room.id, day), 1)} kWh`}`,
       '확인할 것:',
-      '- 장비(PC·서버·실습 장비) 가동 기록',
-      '- 수업 외 사용 신청(방학 특강·연구) 여부',
-      '- 공조(냉난방)·조명 스케줄 설정',
+      ...(pnu
+        ? ['- 장비(PC·서버·실습 장비) 가동 기록', '- 수업 외 사용 신청(방학 특강·연구) 여부', '- 공조(냉난방)·조명 스케줄 설정']
+        : prof.checks.map((c) => `- ${c}`)),
     ];
     const text = lines.join('\n');
     const done = () => { setCopied('복사됨 ✓'); setTimeout(() => setCopied(''), 2000); };
@@ -482,14 +492,16 @@ export default function ItgwanApp() {
     try {
       // IT관 화면에서 묻는 질문은 IT관 맥락('9층에서 가장 많이 쓰는 방?'이 캠퍼스 건물 순위로 가지 않게).
       // 다른 건물·캠퍼스를 직접 말한 질문은 그대로 보낸다.
-      const scoped = /it관|캠퍼스|[가-힣]관(?:[^가-힣]|$)/i.test(s) ? s : `IT관(102동) ${s}`;
+      const scoped = pnu
+        ? (/it관|캠퍼스|[가-힣]관(?:[^가-힣]|$)/i.test(s) ? s : `IT관(102동) ${s}`)
+        : (s.includes(twin) ? s : `${twin} ${s}`);
       const res = (await api.ask(scoped, 'itgwan', hist.current)) as AskResponse & { focus?: AskFocus };
       setAi('ok');
       // 차단된 질문은 이력에 넣지 않는다(가드레일이 이력까지 검사해 뒤의 정상 질문도 막힌다)
       if (!res.blocked) hist.current = [...hist.current, { role: 'user' as const, content: s }, { role: 'assistant' as const, content: res.answer }].slice(-6);
       setAnswer(splitAnswer(res.answer || ''));
       const f = res.focus;
-      setAnswerNote(f?.date ? `화면: ${f.date.replace(/-/g, '.')} 주${f.floor != null ? ` · ${f.floor === 0 ? 'B1' : `${f.floor}F`}` : ''}${f.room_id ? ` · ${f.room_id}호` : ''}로 이동` : '');
+      setAnswerNote(f?.date ? `화면: ${f.date.replace(/-/g, '.')} 주${f.floor != null ? ` · ${f.floor === 0 ? 'B1' : `${f.floor}F`}` : ''}${f.room_id ? ` · ${f.room_id}${roomSfx}` : ''}로 이동` : '');
       if (runId !== directRun.current) return; // 대기 중 선택 해제·다른 방 이동을 했으면 화면을 빼앗지 않는다
       if (f?.date && !(await goDate(f.date, 14))) return;
       if (runId !== directRun.current) return;
@@ -523,7 +535,7 @@ export default function ItgwanApp() {
       const t = topRoom(floors, usage, day);
       const info = idx.get(t.id)!;
       pickRoom(t.id);
-      return `${D}요일 가장 많이 쓴 방은 ${info.label} ${info.room.label} ${info.room.name} — 하루 ${fmt(t.kwh)} kWh (건물 전체의 ${fmt((t.kwh / todayKwh) * 100, 1)}%)`;
+      return `${D}요일 가장 많이 쓴 방은 ${info.label} ${info.room.label} ${info.room.name} — 하루 ${fmt(t.kwh)} kWh (${TM.unit} 전체의 ${fmt((t.kwh / todayKwh) * 100, 1)}%)`;
     }
     if (room && roomOf(room[1])) {
       const id = roomOf(room[1])!;
@@ -612,8 +624,8 @@ export default function ItgwanApp() {
 
       <header className="itg-top" inert={!free}>
         <div className="itg-brand">
-          <b>부산대학교 IT관</b>
-          <span>102동 · 지하 1층–지상 10층 · 13,161 m²</span>
+          <b>{pnu ? '부산대학교 IT관' : twin}</b>
+          <span>{pnu ? '102동 · 지하 1층–지상 10층 · 13,161 m²' : `${prof.name} · ${floors.length}층 · ${idx.size}${TM.subunit}`}</span>
         </div>
         <div className="itg-week" aria-label="주 이동">
           <button onClick={() => { stopDirect(); void goDate(addDays(mondayOf(weekStart), -7), hourOf(hour)); }} disabled={!online || weekBusy || weekStart <= RANGE.min} aria-label="이전 주">
@@ -630,10 +642,10 @@ export default function ItgwanApp() {
           {weekBusy && <small role="status">선택한 주를 불러오는 중…</small>}
         </div>
         <div className="itg-top-r">
-          <a className="itg-link itg-back" href={`${BASE_PATH}/`}>← 캠퍼스 지도</a>
+          <a className="itg-link itg-back" href={withDatasetHref(`${BASE_PATH}/`)}>← {TM.site} 지도</a>
           <span className="itg-badge" title={usage.label}>{online ? (usage.label ? shortLabel(usage.label) : '가상 데이터 · 팀 생성') : '오프라인 가상'}</span>
           <ThemeToggle className="itg-link" />
-          <a className="itg-link" href={`${BASE_PATH}/dashboard/`}>대시보드 →</a>
+          <a className="itg-link" href={withDatasetHref(`${BASE_PATH}/dashboard/`)}>대시보드 →</a>
         </div>
       </header>
 
@@ -650,11 +662,11 @@ export default function ItgwanApp() {
           {!online && <p>내장된 {fmtDay(weekStart)}–{fmtDay(weekEnd)}만 조회할 수 있습니다.</p>}
           <form className="itg-room-find" onSubmit={(e) => {
             e.preventDefault();
-            const id = roomOf(roomQuery.trim().replace(/호$/, ''));
-            if (id) pickRoom(id); else setRoomError('호실 번호를 확인해 주세요. 예: 310');
+            const id = roomOf(roomQuery.trim().replace(new RegExp(`(호|${TM.subunit})$`), ''));
+            if (id) pickRoom(id); else setRoomError(`${TM.subunit} 번호를 확인해 주세요. 예: ${roomExample}`);
           }}>
-            <label htmlFor="room-find">호실 찾기</label>
-            <input id="room-find" list="room-options" onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} value={roomQuery} placeholder="예: 310" onChange={(e) => { setRoomQuery(e.target.value); setRoomError(''); }} aria-invalid={!!roomError} aria-describedby={roomError ? 'room-error' : undefined} />
+            <label htmlFor="room-find">{TM.subunit} 찾기</label>
+            <input id="room-find" list="room-options" onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} value={roomQuery} placeholder={`예: ${roomExample}`} onChange={(e) => { setRoomQuery(e.target.value); setRoomError(''); }} aria-invalid={!!roomError} aria-describedby={roomError ? 'room-error' : undefined} />
             <datalist id="room-options">{[...idx.values()].filter((x) => !NON_METERED.includes(x.room.type)).map((x) => <option key={x.room.id} value={x.room.label}>{x.room.name}</option>)}</datalist>
             <button type="submit">찾기</button>
           </form>
@@ -688,10 +700,10 @@ export default function ItgwanApp() {
       </nav>
 
       {sel && (
-        <aside className="itg-room" aria-label="선택한 호실" inert={!free}>
+        <aside className="itg-room" aria-label={`선택한 ${TM.subunit}`} inert={!free}>
           <div className="itg-room-h">
-            <span>IT관 / {sel.label} / {sel.room.use || sel.room.type}</span>
-            <button aria-label="호실 선택 해제 (Esc)" onClick={clearRoom}>×</button>
+            <span>{twin} / {sel.label} / {sel.room.use || sel.room.type}</span>
+            <button aria-label={`${TM.subunit} 선택 해제 (Esc)`} onClick={clearRoom}>×</button>
           </div>
           <h2>{sel.room.label} {sel.room.name}</h2>
           {/* 결론 1줄 → 꺾은선 → 확인할 것 1줄 → 버튼. 긴 설명·나머지 수치는 접는다 */}
@@ -702,12 +714,12 @@ export default function ItgwanApp() {
                 ? <>{fmtDay(curDate)} 하루 <b>{fmt(detail.summary.day_kwh, 1)} kWh</b> · 평소 대비 {pctTxt(detail.summary.vs_usual_pct)}</>
                 : <>{fmtDay(curDate)} 하루 <b>{fmt(dayTotal(usage, sel.room.id, day), 1)} kWh</b></>}
           </p>
-          <p className="itg-check">확인할 것: {selAnom ? '방학 중 사용 승인·장비 가동 기록' : '평소와 다른 시간대 사용 여부'}</p>
+          <p className="itg-check">확인할 것: {pnu ? (selAnom ? '방학 중 사용 승인·장비 가동 기록' : '평소와 다른 시간대 사용 여부') : prof.checks.join(' · ')}</p>
           {/* 버튼은 결론 바로 아래(1280×720에서도 스크롤 없이 보이게), 그래프는 그 아래 */}
           <div className="itg-room-actions">
             {/* 선택 날짜를 질문에 넣는다(날짜를 바꾼 뒤 물어도 그 날을 설명) */}
-            <button className="itg-why" onClick={() => ask(`IT관 ${sel.room.label}호 ${curDate} 왜 그래?`)} disabled={asking || weekBusy}>
-              {asking ? '조사 중…' : `${sel.room.label}호 원인 후보 조사`}
+            <button className="itg-why" onClick={() => ask(`${twin} ${sel.room.label}${roomSfx} ${curDate} 왜 그래?`)} disabled={asking || weekBusy}>
+              {asking ? '조사 중…' : `${sel.room.label}${roomSfx} 원인 후보 조사`}
             </button>
             <button className="itg-memo" onClick={() => copyMemo(sel.label, sel.room.label, sel.room.name, selAnom)}>{copied || '현장 확인 메모 복사'}</button>
           </div>
@@ -763,7 +775,7 @@ export default function ItgwanApp() {
           </div>
         </div>
         <form className="itg-ask" onSubmit={(e) => { e.preventDefault(); ask(q); }}>
-          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder='예: 310호 왜 그래? · 가장 많이 쓰는 방' onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} aria-label="IT관 자유 질문" />
+          <input value={q} onChange={(e) => setQ(e.target.value)} placeholder={pnu ? '예: 310호 왜 그래? · 가장 많이 쓰는 방' : `예: ${roomExample} 왜 그래? · 가장 많이 쓰는 ${TM.subunit}`} onKeyDown={(e) => { if (e.key === 'Enter' && e.nativeEvent.isComposing) e.preventDefault(); }} aria-label={`${twin} 자유 질문`} />
           <button type="submit" disabled={asking || weekBusy || !q.trim()}>{asking ? '분석 중' : '질문하기'}</button>
         </form>
         {asking && <div className="itg-ask-status" role="status">AI 응답 대기 · {waitingSeconds}초{waitingSeconds >= 8 ? ' · 첫 연결에는 서버 준비 시간이 필요할 수 있습니다.' : ''}</div>}
@@ -786,7 +798,7 @@ export default function ItgwanApp() {
         <div className="ticks">
           {[0, 0.25, 0.5, 0.75, 1].map((t) => <span key={t} style={{ left: `${t * 100}%` }}>{fmt(norm * t, norm < 10 ? 1 : 0)}{t === 1 ? '+' : ''}</span>)}
         </div>
-        <div className="keys"><span className="k-al">◆ 이상 후보</span><span className="k-sel">□ 선택</span><small>호실별 시간 평균 전력 (kW)</small></div>
+        <div className="keys"><span className="k-al">◆ 이상 후보</span><span className="k-sel">□ 선택</span><small>{TM.subunit}별 시간 평균 전력 (kW)</small></div>
       </div>
 
       {/* 방위계: 바깥 링은 회전, 안쪽 방위는 카메라 방위를 따라 돈다 */}
@@ -806,12 +818,12 @@ export default function ItgwanApp() {
           <div className="cmp-head-r">
             <span className="itg-badge">가상 데이터 · 실시간 계량 아님</span>
             <ThemeToggle className="itg-link" />
-            <a className="itg-link" href={`${BASE_PATH}/dashboard/`}>기준일 브리핑 →</a>
+            <a className="itg-link" href={withDatasetHref(`${BASE_PATH}/dashboard/`)}>기준일 브리핑 →</a>
           </div>
         </header>
       )}
       {!free && campusMonthly.length > 1 && (
-        <CampusTrend data={campusMonthly} lead={briefLead} onLead={() => { if (briefLead) location.href = `${BASE_PATH}/dashboard/?q=${encodeURIComponent(briefLead.q)}`; }} />
+        <CampusTrend data={campusMonthly} lead={briefLead} onLead={() => { if (briefLead) location.href = withDatasetHref(`${BASE_PATH}/dashboard/?q=${encodeURIComponent(briefLead.q)}`); }} />
       )}
       <div className="cmp-caption" aria-hidden={free}><span className="cmp-badge me">102</span><b>IT관</b></div>
       <p className="cmp-credit">{campus?.source ?? '© OpenStreetMap contributors · 건물 번호: 부산대학교 캠퍼스맵'}</p>
@@ -835,7 +847,7 @@ function DaySpark({ usage, day, hour }: { usage: Usage; day: number; hour: numbe
   const Y = (v: number) => 34 - ((v - lo) / Math.max(1e-6, hi - lo)) * 30;
   const cur = hour - day * 24;
   return (
-    <svg className="itg-spark" viewBox="0 0 240 38" role="img" aria-label={`그날 24시간 IT관 전력: ${fmt(lo)}~${fmt(hi)} kW`}>
+    <svg className="itg-spark" viewBox="0 0 240 38" role="img" aria-label={`그날 24시간 ${currentDataset() === DEFAULT_DATASET ? 'IT관' : T().unit} 전력: ${fmt(lo)}~${fmt(hi)} kW`}>
       <path d={kws.map((v, h) => `${h ? 'L' : 'M'}${X(h).toFixed(1)},${Y(v).toFixed(1)}`).join('')} fill="none" style={{ stroke: 'var(--hud-accent)' }} strokeWidth={1.6} />
       {cur >= 0 && cur < 24 && <circle cx={X(cur)} cy={Y(kws[cur])} r={3} style={{ fill: 'var(--hud-mark)' }} />}
     </svg>
@@ -854,7 +866,7 @@ function CampusTrend({ data, lead, onLead }: { data: { month: string; kwh: numbe
   const mo = (m: string) => `${Number(m.slice(5))}월`;
   return (
     <section className="cmp-trend hud" aria-label="캠퍼스 월별 전기 사용량">
-      <h3>캠퍼스 전기 · 월별 <small>가상 · {mo(data[0].month)}–{mo(data[data.length - 1].month)}</small></h3>
+      <h3>{T().site} 전기 · 월별 <small>가상 · {mo(data[0].month)}–{mo(data[data.length - 1].month)}</small></h3>
       <svg viewBox={`0 0 ${W} ${H}`} width="100%" height={H} role="img" aria-label={`최고 ${mo(data[vs.indexOf(hi)].month)} ${Math.round(hi / 1000).toLocaleString('ko-KR')} MWh`}>
         <path d={path} fill="none" stroke="var(--hud-accent)" strokeWidth="2" />
         {li >= 0 && <circle cx={X(li)} cy={Y(data[li].kwh)} r="4.5" fill="var(--hud-alert)" />}
@@ -925,7 +937,7 @@ function RoomDetail({ d, hour, note }: { d: TwinRoomDetail; hour: number; note?:
           <div><span>하루 합계 ({fmtDay(d.date)})</span><b>{fmt(s.day_kwh, 1)}<i>kWh</i></b></div>
           <div><span>평소 대비</span><b className={(s.vs_usual_pct ?? 0) > 20 ? 'up' : ''}>{pctTxt(s.vs_usual_pct)}</b><small>평소 {fmt(s.usual_kwh, 1)} kWh</small></div>
           {m && <div><span>{mon(m.month)} 전체 vs 학기 최고 달</span><b className={m.vs_term_max_pct > 0 ? 'up' : ''}>{pctTxt(m.vs_term_max_pct)}</b><small>{mon(m.month)} vs {mon(m.term_max_month)}</small></div>}
-          <div><span>수업 시간</span><b>{fmt(s.class_hours ?? 0)}<i>시간</i></b><small>{[s.term, s.day_type].filter(Boolean).join(' · ')}{m ? ` · 이 달 ${fmt(m.class_hours)}시간` : ''}</small></div>
+          <div><span>{T().occupied} 시간</span><b>{fmt(s.class_hours ?? 0)}<i>시간</i></b><small>{[s.term, s.day_type].filter(Boolean).join(' · ')}{m ? ` · 이 달 ${fmt(m.class_hours)}시간` : ''}</small></div>
         </div>
         {note && <p className="itg-warn">{note}</p>}
         <small className="itg-area">{d.label ?? '가상 데이터'} · {rangeMonths()} 사후 분석{m?.peers_use ? ` · 같은 용도 = ${m.peers_use} ${m.peers_n ?? ''}곳` : ''}</small>

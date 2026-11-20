@@ -262,3 +262,23 @@ export function askMock(question: string): AskResponse {
 export const dashboards = new Map<string, Dashboard[]>([
   ['u1', [{ dashboardId: 'd1', name: '월요일 아침 점검', questions: ['최근 달 전기 사용량 Top 5 건물', `${top.name} 왜 많이 썼어?`], createdAt: 1763604000 }]],
 ]);
+
+/** 현장 목록(mock). '?dataset=farm-demo'로 축사 용어 프로필을 시험한다 */
+export const datasets = [
+  { id: 'pnu', name: '부산대 장전캠퍼스', domain: 'campus' },
+  { id: 'farm-demo', name: '○○ 축사 (시험용 가짜 프로필)', domain: 'livestock' },
+];
+
+export function metaFor(ds: string): MetaResponse {
+  if (ds !== 'farm-demo') return meta;
+  return {
+    ...meta,
+    profile: {
+      id: 'farm-demo', name: '○○ 축사 (시험용)', domain: 'livestock',
+      terms: { site: '농장', unit: '동', subunit: '칸', schedule: '사육 일정', occupied: '입식' },
+      meters: { electricity: { label: '전기', unit: 'kWh' }, water: { label: '물', unit: 'm³' } },
+      checks: ['환기팬·보온등 가동 기록', '급수 누수'],
+      data_label: '시험용 가짜 프로필',
+    },
+  };
+}

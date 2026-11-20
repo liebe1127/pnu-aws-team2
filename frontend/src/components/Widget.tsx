@@ -1,5 +1,6 @@
 'use client';
 import { Bar, BarChart, CartesianGrid, Cell, LabelList, Line, LineChart, ReferenceArea, Tooltip, XAxis, YAxis } from 'recharts';
+import { T, getProfile, roomSuffix, twinName } from '@/lib/terms';
 import { Badge } from '@/components/ui/badge';
 import { Card } from '@/components/ui/card';
 import { ChartContainer, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
@@ -264,6 +265,13 @@ export function LineWidget({ w, height = 260 }: { w: WidgetSpec; height?: number
   );
 }
 
+/** 표 머리글: 현장 용어(건물 → 동 등)를 반영. 부산대는 COL_KO 그대로 */
+export function colLabel(c: string): string {
+  const u = T().unit;
+  const own: Record<string, string> = { building: u, n: `${u} 수`, building_name: `${u}명`, buildings: `${u} 수` };
+  return own[c] ?? COL_KO[c] ?? getProfile().meters[c]?.label ?? c;
+}
+
 // 표 머리글 한국어 이름 (없으면 원래 열 이름)
 export const COL_KO: Record<string, string> = {
   building: '건물', value: '값', use: '용도', cluster: '패턴 묶음', meter: '미터', anomaly_days: '이상 일수',
@@ -286,7 +294,7 @@ export function TableWidget({ w, onRow, selected }: { w: WidgetSpec; onRow?: (ro
           <TableRow className="border-0 hover:bg-transparent">
             {cols.map((c) => (
               <TableHead key={c} className={cn('h-9 px-2.5 text-[13px] font-semibold text-muted-foreground', typeof w.data[0]?.[c] === 'number' && 'text-right')}>
-                {COL_KO[c] ?? c}
+                {colLabel(c)}
               </TableHead>
             ))}
           </TableRow>
@@ -433,7 +441,7 @@ function FloorplanWidget({ w, onAsk }: { w: WidgetSpec; onAsk: (q: string) => vo
             key={id}
             type="button"
             title={`${id} ${d.name ?? ''} · ${d.value ?? '-'} kWh`}
-            onClick={() => onAsk(`IT관 ${id}호 왜 그래?`)}
+            onClick={() => onAsk(`${twinName()} ${id}${roomSuffix()} 왜 그래?`)}
             style={{
               position: 'absolute', left: `${Number(d.x) * 100}%`, top: `${Number(d.y) * 100}%`,
               width: `${Number(d.w) * 100}%`, height: `${Number(d.h) * 100}%`,
