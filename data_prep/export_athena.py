@@ -1,6 +1,7 @@
 """data/*.parquet → data/athena/<테이블>/part-0.parquet (Athena용: 타임스탬프 ms) + infra/athena/<테이블>.sql
 
 사용: python data_prep/export_athena.py → (B 권한) ./infra/06_data_tables.sh data/athena --replace --recreate
+부산대 월별 가상 데이터(data/pnu/, build_pnu.py)가 있으면 pnu_* · it_* 테이블도 같이 만든다.
 """
 from pathlib import Path
 
@@ -11,7 +12,8 @@ ROOT = Path(__file__).resolve().parent.parent
 SRC = ROOT / "data"
 DST = SRC / "athena"
 SQL = ROOT / "infra" / "athena"
-TABLES = ["energy_hourly", "energy_daily", "buildings", "load_shape", "model_coefs"]
+TABLES = {t: SRC for t in ["energy_hourly", "energy_daily", "buildings", "load_shape", "model_coefs"]}
+TABLES |= {t: SRC / "pnu" for t in ["pnu_buildings", "pnu_monthly", "it_rooms", "it_room_monthly"]}
 HIVE_RESERVED = {"date", "timestamp", "hour", "value", "floor", "store", "month", "order", "user"}
 
 
@@ -31,8 +33,8 @@ def athena_type(t: pa.DataType) -> str:
 
 def main() -> None:
     SQL.mkdir(parents=True, exist_ok=True)
-    for t in TABLES:
-        f = SRC / f"{t}.parquet"
+    for t, src in TABLES.items():
+        f = src / f"{t}.parquet"
         if not f.exists():
             print("건너뜀(없음):", t)
             continue

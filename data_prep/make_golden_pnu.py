@@ -1,0 +1,66 @@
+"""부산대 월별 가상 데이터 정답지 → tests/golden/golden_pnu.jsonl
+
+    python data_prep/make_golden_pnu.py   (build_pnu.py 다음에 실행)
+
+정답은 data/pnu/*.parquet 를 pandas로 직접 계산한다 (backend 코드를 쓰지 않음).
+"""
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pandas as pd
+
+ROOT = Path(__file__).resolve().parent.parent
+P = ROOT / "data" / "pnu"
+OUT = ROOT / "tests" / "golden" / "golden_pnu.jsonl"
+
+B = pd.read_parquet(P / "pnu_buildings.parquet")
+M = pd.read_parquet(P / "pnu_monthly.parquet").merge(B[["building_code", "name", "sqm"]], on="building_code")
+R = pd.read_parquet(P / "it_rooms.parquet")
+RM = pd.read_parquet(P / "it_room_monthly.parquet").merge(R[["room_id", "name", "use"]], on="room_id")
+ANOM = {a["id"]: a for a in json.loads((P / "anomalies.json").read_text())}
+LAST = M.month.max()
+
+
+def top(df, by, n=5, name="name"):
+    t = df.nlargest(n, by)
+    return {"names": t[name].tolist(), "values": t[by].round(1).tolist()}
+
+
+def main():
+    q = []
+    cur = M[M.month == LAST]
+    q.append(("p01", f"{LAST[5:].lstrip('0')}월 전기 사용량 Top 5 건물", "ranking", top(cur, "kwh"), True))
+    cur = cur.assign(kwh_sqm=cur.kwh / cur.sqm)
+    q.append(("p02", f"{LAST[5:].lstrip('0')}월 면적당 사용량 상위 5개 건물", "ranking", top(cur, "kwh_sqm"), False))
+    camp = M.groupby("month").kwh.sum().round(1)
+    q.append(("p03", "캠퍼스 월별 전기 사용량 추이", "trend",
+              {"months": camp.index.tolist(), "values": camp.tolist(), "max_month": camp.idxmax(), "min_month": camp.idxmin()}, True))
+    it = M[M.name == "IT관"].set_index("month").kwh
+    q.append(("p04", "IT관 10월 사용량 9월 대비", "compare",
+              {"values": [round(it["2026-09"], 1), round(it[LAST], 1)], "delta_pct": round((it[LAST] / it["2026-09"] - 1) * 100, 1)}, False))
+    q.append(("p05", "IT관에서 지난달 전기 제일 많이 쓴 방 Top 5", "ranking", top(RM[RM.month == LAST], "kwh", name="room_id"), True))  # 방 이름은 겹쳐서 room_id
+    # 심은 이상: 방학인데 수업 0시간 + 연중 최대인 방 / 평소 대비 급증한 건물
+    a1, a2 = ANOM["A1"], ANOM["A2"]
+    s = RM[RM.room_id == a1["room_id"]].set_index("month")
+    q.append(("p06", "IT관 방학(8월)에 이상하게 전기 많이 쓴 방", "anomaly",
+              {"room_id": a1["room_id"], "month": a1["month"], "kwh": round(s.kwh[a1["month"]], 1),
+               "class_hours": float(s.class_hours[a1["month"]]), "is_room_max_month": s.kwh.idxmax() == a1["month"]}, True))
+    s = M[M.building_code == a2["building_code"]].set_index("month").kwh
+    q.append(("p07", f"{a2['month'][5:].lstrip('0')}월에 평소보다 급증한 건물", "anomaly",
+              {"building_code": a2["building_code"], "name": M.loc[M.building_code == a2["building_code"], "name"].iloc[0],
+               "month": a2["month"], "kwh": round(s[a2["month"]], 1),
+               "ratio_vs_other_months_median": round(s[a2["month"]] / s.drop(a2["month"]).median(), 2)}, True))
+    use = RM[RM.month == LAST].groupby("use").kwh.sum().round(1).sort_values(ascending=False)
+    q.append(("p08", "IT관 지난달 방 용도별 사용량", "breakdown", {"names": use.index.tolist(), "values": use.tolist()}, False))
+    OUT.parent.mkdir(parents=True, exist_ok=True)
+    with OUT.open("w", encoding="utf-8") as f:
+        for i, text, intent, expect, demo in q:
+            f.write(json.dumps({"id": i, "question": text, "intent": intent, "expect": expect, "demo": demo,
+                                "data": "pnu_virtual"}, ensure_ascii=False) + "\n")
+    print(f"{len(q)}문항 → {OUT.relative_to(ROOT)}")
+
+
+if __name__ == "__main__":
+    main()

@@ -26,5 +26,21 @@ SQL은 Athena(Trino)·DuckDB 공통 문법만: `USING` 대신 `ON`, `ANY_VALUE` 
 - 패턴 묶음 = 24시간 곡선 + 주말/평일 비 + 야간/주간 비 + 기온 민감도 K-means 4개.
 - 캠퍼스 맵 핀 위치는 가상 배치(BDG2 좌표가 site 하나뿐).
 
+## 부산대 장전캠 월별 가상 데이터 (2026-01~10, 기준 달 = 2026-10)
+
+생성: `python data_prep/build_pnu.py --src <자료 폴더>` → `data/pnu/` (근거·가정은 `.kiro/specs/pnu-synthetic-data/design.md`). 모든 값은 **가상 데이터**, 답변·화면에 "가상 데이터 (전남대 실측 월 사용량 + 부산대 학사일정 기반)" 표시.
+`month`는 문자열 `'2026-01'` 형식 (Athena 예약어라 SQL에서는 `"month"`로 감싼다). 단위 kWh/월, 전기만.
+
+| 테이블 | 단위 | 주요 열 |
+|---|---|---|
+| `pnu_buildings` | 건물 (64) | building_code('102' = IT관), name, sqm, cnu_group, cnu_member, match_basis, assumed, k, floors, built_year |
+| `pnu_monthly` | 건물×월 | building_code, month, kwh |
+| `it_rooms` | IT관 방 (176) | room_id, floor, name, use, x, y, w, h (층 외곽 기준 비율 0~1), area_sqm |
+| `it_room_monthly` | 방×월 | room_id, month, kwh, class_hours (그 달 수업 시간, 논문연구 0.3 가중) |
+
+- 매월 `it_room_monthly` 합계 = `pnu_monthly`의 IT관(102) 값.
+- 심은 이상 정답: `data/pnu/anomalies.json` (A1 IT관 310호 8월, A2 제2공학관 5월). 정답지 `tests/golden/golden_pnu.jsonl`.
+- 시간·일 단위는 없다 (필요하면 C에게 요청).
+
 ## DynamoDB
 `team2-dashboards`: PK userId, SK dashboardId(대시보드) 또는 `q#<ts>`(질문 이력, 고정 제안용). 대시보드는 질문만 저장.

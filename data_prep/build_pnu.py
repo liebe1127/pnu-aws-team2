@@ -289,7 +289,9 @@ def main():
 
     cols = ["building_code", "name", "sqm", "cnu_group", "cnu_member", "match_basis", "assumed", "k"]
     b[cols].to_csv(src / "csv/부산대_전남대_짝표.csv", index=False, encoding="utf-8-sig")
-    tables = {"pnu_buildings": b[cols + ["층수_지하/지상", "준공연도"]], "pnu_monthly": bm,
+    info = b[cols + ["층수_지하/지상", "준공연도"]].rename(columns={"층수_지하/지상": "floors", "준공연도": "built_year"})
+    info["built_year"] = info.built_year.astype("Int64")
+    tables = {"pnu_buildings": info, "pnu_monthly": bm,
               "it_rooms": rooms, "it_room_monthly": rm,
               "factors": pd.DataFrame({"month": MONTHS, "temp_factor": t.values,
                                        **{f"covid_{g}": a.loc[g].values for g in a.index}})}
