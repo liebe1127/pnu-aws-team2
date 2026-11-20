@@ -1,0 +1,16 @@
+# 시험용 작은 축사 현장 (CSV는 tests/test_site_profile.py 가 만든다)
+id: mini
+name: 미니 축사 (시험)
+domain: livestock
+terms: {site: 농장, unit: 동, subunit: 칸, schedule: 사육 일정, occupied: 입식, break: 공사}
+meters:
+  electricity: {label: 전기, unit: kWh}
+  water: {label: 물, unit: m³}
+calendar:
+  - {label: 출하 후 공사, from: 06-01, to: 06-03}
+weekend: false
+min_days: 21          # 시험용 짧은 데이터(30일). 실제 현장은 기본 60일 권장
+anomaly: {z: 3, sudden_pct: 20, primary_meter: electricity}
+cluster_names: {night: 야간 가동형}
+checks: [환기팬 가동 기록, 급수 누수]
+data_label: 시험용 가상 데이터

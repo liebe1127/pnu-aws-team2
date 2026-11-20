@@ -114,8 +114,9 @@ def calendar(buildings: pd.DataFrame, days: pd.DatetimeIndex, cfg: dict) -> pd.D
         except NotImplementedError:
             hol = set()
         d = pd.DataFrame({"site_id": site, "date": days})
-        d["is_weekend"] = d.date.dt.day_of_week >= 5
-        d["is_holiday"] = d.date.dt.date.isin(hol) | _in_ranges(md, cfg.get("closures"))
+        # 현장 프로필이 주말·공휴일 보정을 끌 수 있다(온실·축사엔 의미 없음): dataset.json weekend/holiday = false
+        d["is_weekend"] = (d.date.dt.day_of_week >= 5) & bool(cfg.get("weekend", True))
+        d["is_holiday"] = (d.date.dt.date.isin(hol) & bool(cfg.get("holiday", True))) | _in_ranges(md, cfg.get("closures"))
         d["is_break"] = _in_ranges(md, cfg.get("breaks"))
         parts.append(d)
     return pd.concat(parts, ignore_index=True)
@@ -144,12 +145,15 @@ MIN_DAYS = 60  # 건물×미터 모델에 필요한 최소 측정일
 HAS_WEATHER = True  # main()에서 입력에 맞춰 바꾼다
 
 
+MIN_DAYS_CUR = MIN_DAYS  # main()이 dataset.json min_days 로 바꾼다
+
+
 def fit_expected(d: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
     rows, coefs = [], []
     for (bid, meter), g in d.groupby(["building_id", "meter"]):
         g = g.copy()
         ok = g.kwh.notna()
-        if ok.sum() < MIN_DAYS or g.loc[ok, "kwh"].sum() <= 0:
+        if ok.sum() < MIN_DAYS_CUR or g.loc[ok, "kwh"].sum() <= 0:
             continue
         # 계량기가 멈춰 0 근처만 찍힌 기간이 길면 회귀가 엉뚱한 이상을 만든다.
         # 단, 난방(증기·온수·가스)은 겨울에만, 냉방은 여름에만 쓰는 게 정상이라 '쓰는 계절' 날짜에서만 본다
@@ -180,6 +184,9 @@ def fit_expected(d: pd.DataFrame) -> tuple[pd.DataFrame, pd.DataFrame]:
              "coef_weekend": model.coef_[2], "coef_holiday": model.coef_[3], "coef_break": model.coef_[4],
              "resid_scale": scale}
         )
+    if not rows:
+        raise SystemExit(f"예상 사용량 모델을 만들 수 있는 건물·미터가 없습니다 — 건물·미터마다 측정 일수가 {MIN_DAYS_CUR}일 이상이어야 합니다"
+                         f" (짧은 데이터면 dataset.json/site.yaml 의 min_days 로 낮출 수 있음, 단 정확도는 떨어짐)")
     return pd.concat(rows, ignore_index=True), pd.DataFrame(coefs)
 
 
@@ -197,8 +204,9 @@ def profiles(long: pd.DataFrame, d: pd.DataFrame, coefs: pd.DataFrame, b: pd.Dat
 
     wkday = wk.groupby("building_id").value.mean()
     wkend = e[e.is_weekend].groupby("building_id").value.mean()
+    # 주말 구분을 끈 현장(온실·축사)은 주말 행이 없다 → 주말 비율은 중립값 1 (NaN이면 모든 건물이 묶음에서 빠진다)
     feat = pd.DataFrame({
-        "weekend_ratio": wkend / wkday,
+        "weekend_ratio": (wkend / wkday) if len(wkend) else pd.Series(1.0, index=wkday.index),
         "night_ratio": prof[[f"h{h:02d}" for h in range(0, 5)]].mean(axis=1)
         / prof[[f"h{h:02d}" for h in range(10, 16)]].mean(axis=1),
     })
@@ -232,20 +240,58 @@ def profiles(long: pd.DataFrame, d: pd.DataFrame, coefs: pd.DataFrame, b: pd.Dat
     return out.reset_index(), prof.loc[prof.index.isin(feat.index)].reset_index()
 
 
+# 묶음(패턴) 이름 규칙. 키 = 묶음을 고르는 기준, 값 = 기본(캠퍼스) 이름. 현장 프로필 cluster_names로 바꿔 끼운다.
+CLUSTER_RULES = {
+    "always_on": "24시간 가동형",    # 야간 비중이 가장 큰 묶음
+    "daytime": "주간 강의형",        # 주말+야간 비중이 가장 작은 묶음
+    "cooling": "냉방 민감형",        # 냉방 민감도 최대 (기온 있을 때만)
+    "heating": None,                 # 난방 민감도 최대 (프로필이 이름을 줄 때만 — 캠퍼스 기본엔 없음)
+    "weekend": "주말 사용형",        # 남은 묶음 중 주말 비중 최대
+    "night_standby": "야간 대기형",  # 남은 묶음 중 야간 비중이 중앙값 이상
+    "weekday": "평일 중심형",        # 나머지
+}
+CLUSTER_FEATURE_DESC = {  # 중립 이름(패턴 A/B…)일 때 붙이는 특징 설명
+    "always_on": "밤에도 낮과 비슷하게 씀", "daytime": "낮에 몰리고 밤·주말엔 줄어듦", "cooling": "더울수록 많이 씀",
+    "heating": "추울수록 많이 씀", "weekend": "주말에도 평일과 비슷하게 씀", "night_standby": "밤 사용 비중이 큼",
+    "weekday": "주말·밤 사용이 적은 편",
+}
+CLUSTER_CFG: dict = {}  # main()이 dataset.json의 cluster_names·cluster_neutral로 채운다
+
+
 def name_clusters(feat: pd.DataFrame) -> pd.Series:
-    c = feat.groupby("cluster_id")[["weekend_ratio", "night_ratio", "cool_sens"]].mean()
+    """묶음 이름. 기본(설정 없음)은 캠퍼스 이름 그대로. dataset.json(현장 프로필)이
+    cluster_names {규칙 키: 이름}를 주면 그 이름, cluster_neutral이면 이름 없는 규칙은 '패턴 A/B…(특징)'."""
+    alias = {"night": "always_on", "day": "daytime", "temp": "heating", "heat": "heating", "cool": "cooling",
+             "flat": "weekend", "standby": "night_standby"}  # 프로필에서 쓰기 쉬운 짧은 키
+    names_cfg = {alias.get(k, k): v for k, v in (CLUSTER_CFG.get("cluster_names") or {}).items()}
+    neutral = bool(CLUSTER_CFG.get("cluster_neutral"))
+    letters = iter("ABCDEFGH")
+
+    def label(key: str) -> str | None:
+        if key in names_cfg:
+            return names_cfg[key]
+        if neutral:
+            return f"패턴 {next(letters)}({CLUSTER_FEATURE_DESC[key]})"
+        return CLUSTER_RULES[key]
+
+    c = feat.groupby("cluster_id")[["weekend_ratio", "night_ratio", "cool_sens", "heat_sens"]].mean()
     names: dict[int, str] = {}
     left = list(c.index)
-    for label, pick in (("24시간 가동형", lambda x: x.night_ratio.idxmax()),
-                        ("주간 강의형", lambda x: (x.weekend_ratio + x.night_ratio).idxmin()),
-                        *((("냉방 민감형", lambda x: x.cool_sens.idxmax()),) if HAS_WEATHER else ())):  # 기온이 없으면 기온 이름을 붙이지 않는다
+    picks = [("always_on", lambda x: x.night_ratio.idxmax()),
+             ("daytime", lambda x: (x.weekend_ratio + x.night_ratio).idxmin())]
+    if HAS_WEATHER:  # 기온이 없으면 기온 이름을 붙이지 않는다
+        picks.append(("cooling", lambda x: x.cool_sens.idxmax()))
+        if "heating" in names_cfg:
+            picks.append(("heating", lambda x: x.heat_sens.idxmax()))
+    for key, pick in picks:
         if not left:
             break
-        k = pick(c.loc[left]); names[k] = label; left.remove(k)
+        k = pick(c.loc[left]); names[k] = label(key); left.remove(k)
     # 남은 묶음은 서로 '상대' 비교로 이름을 붙인다(절대 기준이면 모든 건물이 한 이름이 될 수 있다)
     rest = c.loc[left].sort_values("weekend_ratio", ascending=False)
     for i, k in enumerate(rest.index):
-        names[k] = "주말 사용형" if i == 0 else ("야간 대기형" if rest.loc[k, "night_ratio"] >= c.night_ratio.median() else "평일 중심형")
+        key = "weekend" if i == 0 else ("night_standby" if rest.loc[k, "night_ratio"] >= c.night_ratio.median() else "weekday")
+        names[k] = label(key)
     if len(set(names.values())) < len(names):  # 이름이 겹치면 번호로 구분
         seen: dict[str, int] = {}
         for k in sorted(names):
@@ -304,6 +350,10 @@ def main() -> None:
     cfg, b, long = ds.config, ds.buildings, ds.long
     global HAS_WEATHER
     HAS_WEATHER = bool(cfg.get("has_weather", True))
+    global MIN_DAYS_CUR
+    MIN_DAYS_CUR = int(cfg.get("min_days", MIN_DAYS))
+    CLUSTER_CFG.clear()
+    CLUSTER_CFG.update({k: cfg[k] for k in ("cluster_names", "cluster_neutral") if k in cfg})
     if long.empty:
         raise SystemExit("미터 데이터가 없습니다 (buildings.csv의 building_id와 meters.csv가 맞는지 확인)")
     print(f"입력: {ds.source} · 건물 {len(b)} · 미터 {sorted(long.meter.unique())}")
@@ -343,6 +393,7 @@ def main() -> None:
         "unit_note": cfg.get("unit_note", "kWh(증기·냉수·온수·가스는 열량 환산값으로 가정). 단위가 다른 건물×미터는 제외"),
         "data_quality": {"rows": int(len(long)), "buildings": int(len(keep)), **quality},
         "clusters": prof.cluster.dropna().value_counts().to_dict(),
+        **({k: cfg[k] for k in ("domain", "break_label", "weekend", "holiday") if k in cfg}),
     }
     (out_dir / "meta.json").write_text(json.dumps(meta, ensure_ascii=False, indent=2))
     print(json.dumps({k: v for k, v in meta.items() if k != "sites"}, ensure_ascii=False, indent=2))

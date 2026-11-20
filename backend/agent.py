@@ -15,7 +15,7 @@ from copy import deepcopy
 from functools import lru_cache
 from threading import Lock
 
-from . import config, db
+from . import config, db, profile
 from .limits import QUESTION_CHARS, clean_history
 from .llm import GuardrailBlocked, LLMError, complete_json
 from .tools import analytics as A
@@ -142,9 +142,9 @@ def understand(state: State) -> State:
         plan = fast_plan(q, state.get("history"), state.get("site"))
     if plan is None and config.LLM_PROVIDER in ("bedrock", "claude_cli"):
         site = state.get("site") or A.default_site()
-        sys = UNDERSTAND_SYS.format(meters=", ".join(config.META.get("meters", ["electricity"])), today=config.TODAY, dataset=config.DATASET_NAME, period="~".join(config.PERIOD), buildings=_building_list(site, q, state.get("history")), site=site,
+        sys = profile.localize(UNDERSTAND_SYS).format(meters=", ".join(config.META.get("meters", ["electricity"])), today=config.TODAY, dataset=config.DATASET_NAME, period="~".join(config.PERIOD), buildings=_building_list(site, q, state.get("history")), site=site,
                                     sites=", ".join(sorted(A.buildings().site.unique())),
-                                    tools="\n".join(f"- {k}: {v}" for k, v in INTENTS.items()), periods=PERIODS)
+                                    tools="\n".join(f"- {k}: {profile.localize(v)}" for k, v in INTENTS.items()), periods=PERIODS)
         try:
             plan = complete_json(sys, f"이전 대화:\n{_history_text(state.get('history'))}\n\n질문: {q}", name="understand")
             src = "llm"
@@ -371,6 +371,8 @@ def _run_tools_serial(state: State) -> State:
             summ = f"결과 {len(json.dumps(r.facts, ensure_ascii=False, default=str))}자, 위젯 {len(r.widgets)}개" if k == n else "중간 조회"
             _t(state, "tool", c["tool"], sql, f"SQL {k}/{n} · {summ}" if n > 1 else summ, t0)
             t0 = time.time()
+        # 현장 용어로(사실 문장·위젯 제목). 이름·ID·SQL은 그대로. pnu면 아무것도 바꾸지 않는다
+        r.facts, r.widgets = profile.localize_obj(r.facts), profile.localize_obj(r.widgets)
         results.append({"tool": c["tool"], "facts": r.facts})
         widgets.extend(r.widgets)
         if getattr(r, "focus", None):
@@ -389,8 +391,8 @@ def run_tools(state: State) -> State:
         # Workers never mutate shared graph state. Merge in plan order, not completion order.
         return _run_tools_serial({"plan": {"calls": [call]}, "trace": []})
 
-    with ThreadPoolExecutor(max_workers=min(3, len(calls))) as pool:
-        outputs = list(pool.map(run, calls))
+    with ThreadPoolExecutor(max_workers=min(3, len(calls))) as pool:  # 현재 현장(컨텍스트)을 작업 스레드로 넘긴다
+        outputs = [f.result() for f in [profile.submit(pool, run, c) for c in calls]]
     for out in outputs:
         for key in ("results", "widgets", "trace"):
             state.setdefault(key, []).extend(out.get(key, []))
@@ -434,7 +436,7 @@ def run_sql(state: State) -> State:
             user = f"이전 대화:\n{_history_text(state.get('history'))}\n질문: {q}"
             if err:
                 user += f"\n\n이전 SQL 오류: {err}\n고쳐서 다시 작성."
-            out = complete_json(SQL_SYS.format(today=config.TODAY, schema=db.schema_doc(), site=state.get("site") or A.default_site()),
+            out = complete_json(profile.localize(SQL_SYS).format(today=config.TODAY, schema=db.schema_doc(), site=state.get("site") or A.default_site()),
                                 user, name="write_sql")
             df, safe = db.run_user_sql(out["sql"])
             _t(state, "sql", "run_query", safe, f"{len(df)}행", t0)
@@ -536,7 +538,7 @@ def _llm_cache_key() -> tuple:
 
 
 @lru_cache(maxsize=128)
-def _compose_cached(system: str, payload: str, model: tuple, site: str | None) -> dict:
+def _compose_cached(system: str, payload: str, model: tuple, site: str | None, dataset: str = "pnu") -> dict:
     # The key uses the FULL input, even though the existing prompt budget is 12k chars.
     out = complete_json(system, payload[:12000], name="compose")
     if not tidy_answer(str(out.get("answer") or "")):
@@ -555,13 +557,15 @@ def compose(state: State) -> State:
         state["answer"] = ("캠퍼스 건물 에너지 데이터를 물어보세요. 예: \"지난주 전기 가장 많이 쓴 건물 5개\", "
                            f"\"지난주 이상한 건물 있어?\", \"{A.buildings().name.iloc[0]} 왜 많이 썼어?\", \"비슷한 건물이랑 비교해 줘\", \"어디서 아낄 수 있어?\"")
         state["suggestions"] = ["지난주 이상한 건물 있어?", "지난주 전기 사용량 Top 5", "소비 패턴 묶음 보여줘"]
+        state["answer"] = profile.localize(state["answer"])
+        state["suggestions"] = [profile.localize(x) for x in state["suggestions"]]
         _t(state, "compose", "template", "chat", "안내 문구", t0)
         return state
     payload = json.dumps({"question": state["question"], "assumption": plan.get("assumption"), "results": results},
                          ensure_ascii=False, default=str)
     if config.LLM_PROVIDER in ("bedrock", "claude_cli"):
         try:
-            out = deepcopy(_compose_cached(COMPOSE_SYS, payload, _llm_cache_key(), state.get("site")))
+            out = deepcopy(_compose_cached(profile.localize(COMPOSE_SYS), payload, _llm_cache_key(), state.get("site"), profile.cur_id()))
             state["answer"] = tidy_answer(str(out.get("answer", "")))
             state["suggestions"] = [str(s) for s in (out.get("suggestions") or [])][:3]
             _t(state, "compose", "llm", f"도구 결과 {len(payload)}자", f"답변 {len(state['answer'])}자", t0)
@@ -575,6 +579,8 @@ def compose(state: State) -> State:
             _t(state, "compose", "llm", "", f"{LLM_FAIL} → 템플릿", t0)
             t0 = time.time()
     state["answer"], state["suggestions"] = template_answer(plan, results)
+    state["answer"] = profile.localize(state["answer"])  # 템플릿 문장도 현장 용어로(pnu면 그대로)
+    state["suggestions"] = [profile.localize(x) for x in state["suggestions"]]
     _t(state, "compose", "template", "", f"답변 {len(state['answer'])}자", t0)
     return state
 
@@ -753,6 +759,7 @@ def briefing(site: str | None = None) -> dict:
             return deepcopy(_briefing_cache[key])
         t0 = time.time()
         r = A.briefing(site)
+        r.facts, r.widgets = profile.localize_obj(r.facts), profile.localize_obj(r.widgets)
         state: State = {"question": "오늘 볼 이상 3건 브리핑", "site": site,
                         "plan": {"intent": "briefing", "calls": [], "assumption": None},
                         "results": [{"tool": "briefing", "facts": r.facts}], "widgets": r.widgets, "trace": []}
