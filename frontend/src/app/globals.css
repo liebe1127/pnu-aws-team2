@@ -739,3 +739,6 @@ body { background: var(--hud-bg); color: var(--hud-text); }
   .with-map .nav { order: 3; }
 }
 .campus-pane.full { position: fixed; inset: 0; z-index: 100; min-height: 0; }
+/* 지도 창: 번호 배지에 마우스 → 건물 이름 툴팁, 클릭 → 그 건물 분석 */
+.campus-pane .cmp-badge { pointer-events: auto; cursor: pointer; }
+.campus-pane .cmp-badge:hover { opacity: 1; border-color: var(--accent); color: var(--accent); z-index: 2; }
