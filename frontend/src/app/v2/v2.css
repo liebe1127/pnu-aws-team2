@@ -283,3 +283,29 @@
 .v2-mic.on { background: #ef4444; border-color: #ef4444; color: #fff; animation: v2-mic 1.2s ease-out infinite; }
 @keyframes v2-mic { 0% { box-shadow: 0 0 0 0 rgba(239, 68, 68, 0.55); } 100% { box-shadow: 0 0 0 10px rgba(239, 68, 68, 0); } }
 @media (prefers-reduced-motion: reduce) { .v2-mic.on { animation: none; } }
+
+/* ---------- 배경 빛 번짐(오로라): 가장자리에만, 아주 천천히 ---------- */
+.v2-aurora { position: absolute; inset: 0; z-index: 1; pointer-events: none; overflow: hidden;
+  -webkit-mask-image: radial-gradient(ellipse 46% 48% at 52% 50%, transparent 55%, #000 100%);
+  mask-image: radial-gradient(ellipse 46% 48% at 52% 50%, transparent 55%, #000 100%);
+  mix-blend-mode: screen; opacity: 1; }
+.v2-aurora i { position: absolute; width: 70vmax; height: 70vmax; border-radius: 50%; filter: blur(60px); will-change: transform; }
+.v2-aurora .a1 { left: -22vmax; top: -26vmax; background: radial-gradient(circle, rgba(14, 165, 233, 0.75), transparent 62%); animation: v2-drift1 38s ease-in-out infinite alternate; }
+.v2-aurora .a2 { right: -26vmax; top: -10vmax; background: radial-gradient(circle, rgba(129, 140, 248, 0.6), transparent 62%); animation: v2-drift2 46s ease-in-out infinite alternate; }
+.v2-aurora .a3 { left: 18vmax; bottom: -34vmax; background: radial-gradient(circle, rgba(45, 212, 191, 0.55), transparent 62%); animation: v2-drift3 52s ease-in-out infinite alternate; }
+@keyframes v2-drift1 { from { transform: translate(0, 0) scale(1); } to { transform: translate(8vmax, 6vmax) scale(1.12); } }
+@keyframes v2-drift2 { from { transform: translate(0, 0) scale(1.05); } to { transform: translate(-7vmax, 9vmax) scale(0.95); } }
+@keyframes v2-drift3 { from { transform: translate(0, 0) scale(0.95); } to { transform: translate(9vmax, -6vmax) scale(1.1); } }
+/* 라이트: 흰 배경 위라 화면 혼합 대신 옅게 겹친다 */
+.v2.light .v2-aurora { mix-blend-mode: multiply; opacity: 0.6; }
+.v2.light .v2-aurora .a1 { background: radial-gradient(circle, rgba(56, 189, 248, 0.5), transparent 62%); }
+.v2.light .v2-aurora .a2 { background: radial-gradient(circle, rgba(165, 180, 252, 0.45), transparent 62%); }
+.v2.light .v2-aurora .a3 { background: radial-gradient(circle, rgba(94, 234, 212, 0.4), transparent 62%); }
+@media (prefers-reduced-motion: reduce) { .v2-aurora i { animation: none; } }
+@media (max-width: 1000px) { .v2-aurora { display: none; } }
+
+/* 새로고침 깜빡임 방지: 테마를 읽기 전에는 숨겨 두고(사이트 배경색만 보임) 준비되면 살짝 나타난다 */
+.v2:not(.ready) { visibility: hidden; }
+.v2.ready { animation: v2-in 0.18s ease-out; }
+@keyframes v2-in { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .v2.ready { animation: none; } }

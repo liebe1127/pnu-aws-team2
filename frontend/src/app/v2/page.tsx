@@ -63,14 +63,22 @@ export default function V2Page() {
   const say = (text: string, ok = false) => { setToast({ text, ok }); setTimeout(() => setToast(null), ok ? 2500 : 5000); };
 
   // 테마: 다크(기본) / 라이트(연보라·흰색). 밀어서 바꾸는 스위치, 고른 값은 이 화면에만 저장. 지도 장면 색도 같이 바뀐다(data-theme)
+  // 새로고침 깜빡임 방지: 저장된 테마를 읽기 전(ready 전)에는 화면을 숨기고(배경색만), 사이트 공통 저장값('theme')에도 같이 써서
+  // 다음 새로고침 때 <head>의 테마 스크립트가 그리기 전에 같은 색을 고르게 한다
   const [mode, setMode] = useState<'dark' | 'light'>('dark');
-  useEffect(() => { try { const t = localStorage.getItem('v2.theme'); if (t === 'light' || t === 'dark') setMode(t); } catch { /* 저장 불가 */ } }, []);
+  const [ready, setReady] = useState(false);
   useEffect(() => {
-    const el = document.documentElement, prev = el.dataset.theme;
-    el.dataset.theme = mode; dispatchEvent(new Event('themechange'));
-    try { localStorage.setItem('v2.theme', mode); } catch { /* 저장 불가 */ }
-    return () => { if (prev) el.dataset.theme = prev; dispatchEvent(new Event('themechange')); };
-  }, [mode]);
+    let t: string | null = null;
+    try { t = localStorage.getItem('v2.theme'); } catch { /* 저장 불가 */ }
+    setMode(t === 'light' || t === 'dark' ? t : document.documentElement.dataset.theme === 'light' ? 'light' : 'dark');
+    setReady(true);
+  }, []);
+  useEffect(() => {
+    if (!ready) return;
+    const el = document.documentElement;
+    if (el.dataset.theme !== mode) { el.dataset.theme = mode; dispatchEvent(new Event('themechange')); }
+    try { localStorage.setItem('v2.theme', mode); localStorage.setItem('theme', mode); } catch { /* 저장 불가 */ }
+  }, [mode, ready]);
   // 패널 최소화: 카드 id 묶음(헤더만 남김). 이 화면에만 저장
   const [mins, setMins] = useState<string[]>([]);
   useEffect(() => { try { setMins(JSON.parse(localStorage.getItem('v2.min') || '[]')); } catch { /* 저장 불가 */ } }, []);
@@ -344,11 +352,13 @@ export default function V2Page() {
   useEffect(() => () => recRef.current?.stop(), []);
 
   return (
-    <div className={`v2 ${mode}${detail ? ' detail' : ''}`} data-accent="sky">
+    <div className={`v2 ${mode}${detail ? ' detail' : ''}${ready ? ' ready' : ''}`} data-accent="sky">
       <div className="v2-map">
         <CampusMapPane rows={(mRows.length ? mRows : rows) as never} dataCodes={dataCodes} selected={picked} onPick={(name, code) => { if (code && (dataCodes.has(code) || rows.some((r) => String(r.building_code) === code))) pick(name); }}
           bare onStep={step} onDetail={setDetail} focus={focusReq} onFocusMiss={(code, near) => say(`${code}동은 지도에 위치가 없어 주변(${[...near].sort().join('·')}동)으로 옮겼어요`, true)} />
       </div>
+      {/* 배경 빛 번짐: 지도 가장자리에 하늘·청록·보라 빛이 아주 천천히 흐른다(가운데 지도는 비워 둠) */}
+      <div className="v2-aurora" aria-hidden="true"><i className="a1" /><i className="a2" /><i className="a3" /></div>
       <div className="v2-shade" aria-hidden="true" />
 
       {/* 상단 */}
@@ -387,7 +397,8 @@ export default function V2Page() {
 
       {/* 제목 + 건물 번호 */}
       <section className="v2-title" aria-live="polite">
-        <h1>{picked ?? '부산대 장전캠퍼스'}<small>{selMeta ? `${selCode}동 · ${selMeta.use ?? ''}${selMeta.sqm ? ` · ${fmt(selMeta.sqm)} m²` : ''}` : `건물 ${total}개 · 전기`}</small></h1>
+        {/* 브리핑이 오기 전에는 제목 자리만 비워 둔다(잠깐 '부산대 장전캠퍼스'가 보였다가 바뀌던 깜빡임 방지) */}
+        <h1 style={!picked && !brief ? { visibility: 'hidden' } : undefined}>{picked ?? '부산대 장전캠퍼스'}<small>{selMeta ? `${selCode}동 · ${selMeta.use ?? ''}${selMeta.sqm ? ` · ${fmt(selMeta.sqm)} m²` : ''}` : `건물 ${total}개 · 전기`}</small></h1>
       </section>
 
       {/* 왼쪽: 건물 분석 · 캠퍼스 (LLM 없이 브리핑·meta 값으로) */}
