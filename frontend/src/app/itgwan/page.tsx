@@ -9,6 +9,8 @@ export default function Page() {
   useEffect(() => {
     const room = new URLSearchParams(window.location.search).get('room');
     const ds = new URLSearchParams(window.location.search).get('dataset'); // 현장(dataset)은 유지
+    // IT관 3D는 부산대 전용 → 다른 현장은 그 현장 첫 화면으로
+    if (ds && ds !== 'pnu') { window.location.replace(`${BASE_PATH}/?dataset=${encodeURIComponent(ds)}`); return; }
     const q = new URLSearchParams({ building: '102', view: '3d', ...(room ? { room } : {}), ...(ds ? { dataset: ds } : {}) });
     window.location.replace(`${BASE_PATH}/dashboard/?${q}`);
   }, []);
