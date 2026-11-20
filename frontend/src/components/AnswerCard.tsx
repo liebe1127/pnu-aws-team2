@@ -3,6 +3,7 @@
 import type { AskResponse, WidgetSpec } from '@/lib/types';
 import Widget, { deltaTone, fmt, LineWidget } from './Widget';
 import { IconBookmark } from './Icons';
+import { MOCK } from '@/lib/api';
 
 export interface Entry {
   id: string;
@@ -85,7 +86,7 @@ function Investigation({ entry, onAsk, onPin, selected, onSelect }: CardProps) {
   const facts: string[] = [];
   if (m) facts.push(`분석 기간 ${m[2]} ~ ${m[3]}`);
   if (main?.highlight && main.highlight.label === '이상 구간') facts.push(`이상 구간 ${main.highlight.from} ~ ${main.highlight.to}`);
-  if (expected) facts.push('예상 = 기준 사용량 (mock: 앞뒤 달 평균)');
+  if (expected) facts.push(MOCK ? '예상 = 기준 사용량 (mock: 앞뒤 달 평균)' : '예상 = 기온·주말·휴일·방학을 반영한 회귀 예상 사용량');
   return (
     <article className={`card investigate ${selected ? 'is-selected' : ''}`} onClick={onSelect}>
       <header className="card-head">

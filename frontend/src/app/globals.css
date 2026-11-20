@@ -318,7 +318,7 @@ hr { border: 0; border-top: 1px solid var(--line); margin: 16px 0; }
 .composer {
   position: sticky; bottom: 0; z-index: 5;
   display: flex; align-items: center; gap: 12px; margin-top: auto;
-  padding: 12px 0 20px; background: linear-gradient(to bottom, #f5f7fa00, var(--bg) 30%);
+  padding: 12px 0 20px; background: var(--bg); box-shadow: 0 -12px 12px -4px var(--bg); /* 뒤 카드 글자가 칩·입력창 사이로 비치지 않게 */
 }
 .composer .ctx {
   flex: none; font-size: 13px; color: var(--accent); background: var(--accent-soft); padding: 4px 10px; border-radius: 6px;
