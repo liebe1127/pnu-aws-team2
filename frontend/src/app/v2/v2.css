@@ -198,7 +198,8 @@
 }
 .v2.light .campus-pane.bare { background: var(--bg); }
 .v2.light .v2-shade { background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 85%, transparent) 0, transparent 22%, transparent 70%, color-mix(in srgb, var(--bg) 60%, transparent) 100%), color-mix(in srgb, var(--lime) 5%, transparent); }
-.v2.light .v2-card, .v2.light .v2-center { box-shadow: 0 8px 24px color-mix(in srgb, var(--lime) 8%, #241a3d); }
+/* 라이트 그림자는 반투명(불투명 색이면 패널 둘레가 진한 보라 띠로 보였다) */
+.v2.light .v2-card, .v2.light .v2-center { box-shadow: 0 6px 20px color-mix(in srgb, #241a3d 10%, transparent), 0 1px 3px color-mix(in srgb, #241a3d 6%, transparent); }
 .v2.light .v2-pills a, .v2.light .v2-tabs button, .v2.light .v2-bars span, .v2.light .v2-grid td { color: rgba(36, 26, 61, 0.78); }
 .v2.light .v2-pills a.on, .v2.light .v2-tabs button.on { color: #fff; }
 .v2.light .v2-chips .pill { background: rgba(255, 255, 255, 0.86); }
