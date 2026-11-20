@@ -28,6 +28,9 @@ const ACCENTS: { id: Accent; label: string; color?: string }[] = [
 const num = (v: unknown) => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const pct = (v: number | null) => (v === null ? '–' : `${v > 0 ? '+' : ''}${v.toFixed(1)}%`);
 const codeOf = (b: BMeta) => String(b.building_code ?? b.building_id ?? '');
+/** 알림 기준: 예상(예측) 대비 이만큼(%) 이상 더 쓴 건물. 처음 펼침에는 미터마다 많이 쓴 순 ALERT_PER곳(한 미터가 다 차지하지 않게), '외 n곳'으로 전부 */
+const ALERT_PCT = 10;
+const ALERT_PER = 3;
 const md = (s?: string) => (s ? `${s.slice(5, 7)}.${s.slice(8, 10)}` : '');
 
 /** 유리 카드: 머리글 오른쪽 − 버튼으로 최소화(머리글만 남음) */
@@ -100,6 +103,13 @@ export default function V2Page() {
     api.getMeta().then((m) => setMeta(m as Meta)).catch(() => {});
     api.getBriefing(userId).then(setBrief).catch(() => say('브리핑을 불러오지 못했습니다'));
   }, [userId]);
+  // 알림용: 기준 미터(전기) 말고 다른 미터(가스 …) 브리핑도 받아 둔다
+  const [otherBriefs, setOtherBriefs] = useState<Record<string, AskResponse>>({});
+  useEffect(() => {
+    (meta?.meters ?? []).filter((m) => m !== 'electricity').forEach((m) => {
+      api.getBriefing(userId, m).then((b) => setOtherBriefs((o) => ({ ...o, [m]: b }))).catch(() => {});
+    });
+  }, [meta, userId]);
 
   const rows: Row[] = useMemo(() => (brief?.widgets.find((w) => w.type === 'campus_map')?.data ?? []) as Row[], [brief]);
   const buildings = useMemo(() => (meta?.buildings ?? []) as BMeta[], [meta]);
@@ -109,23 +119,34 @@ export default function V2Page() {
   }, [brief]);
   const warn = useMemo(() => rows.filter((r) => r.level === 'warn' || r.level === 'alert').sort((a, b) => (num(b.value) ?? 0) - (num(a.value) ?? 0)), [rows]);
   const dataCodes = useMemo(() => new Set(buildings.map(codeOf).filter(Boolean)), [buildings]);
-  // 알림 = 우선 조사 후보 + 주의 건물(번호 중복 없이). 지운 알림은 이 화면에만 저장
+  // 알림 = 미터별(전기·가스 …) 브리핑 지도에서 예상보다 ALERT_PCT% 이상 더 쓴 건물, 많이 쓴 순.
+  // 기간은 미터마다 브리핑이 고른 달(campus_map 제목의 기간). 지운 알림(미터:번호)은 이 화면에만 저장
   const alerts = useMemo(() => {
-    const mo = (m: string) => (m ? `${Number(m.slice(5))}월 ` : '');
-    const list = [
-      ...candidates.map((c) => ({ code: c.code, name: c.name, kind: '우선 조사', text: `${mo(c.month)}예상보다 ${c.excess != null ? `${fmt(c.excess)} kWh ` : ''}더 씀` })),
-      ...warn.map((w) => ({ code: String(w.building_code), name: String(w.name), kind: '주의', text: `예상 대비 ${pct(num(w.value))}` })),
-    ];
-    return list.filter((v, i, a) => v.code && a.findIndex((x) => x.code === v.code) === i);
-  }, [candidates, warn]);
+    const briefs: [string, AskResponse | null][] = [['electricity', brief], ...Object.entries(otherBriefs)];
+    const info = (m: string) => meta?.meters_info?.find((x) => x.key === m);
+    return briefs.flatMap(([m, b]) => {
+      const w = b?.widgets.find((x) => x.type === 'campus_map');
+      if (!w) return [];
+      const mon = w.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
+      const label = info(m)?.label ?? (m === 'gas' ? '가스' : '전기');
+      return (w.data as Row[]).filter((r) => (num(r.value) ?? -Infinity) >= ALERT_PCT).map((r) => {
+        const code = String(r.building_code), v = num(r.value)!;
+        const ex = m === 'electricity' ? candidates.find((c) => c.code === code)?.excess : null;
+        return { key: `${m}:${code}`, meter: m, label, code, name: String(r.name), value: v, ref: info(m)?.reliability === 'reference',
+          when: mon ? `${Number(mon)}월` : '', text: `예상보다 ${v.toFixed(1)}% 더 씀${ex != null ? ` (${fmt(ex)} kWh)` : ''}` };
+      });
+    }).sort((a, b) => b.value - a.value);
+  }, [brief, otherBriefs, meta, candidates]);
   const [dismissed, setDismissed] = useState<string[]>([]);
   useEffect(() => { try { setDismissed(JSON.parse(localStorage.getItem('v2.dismissed') || '[]')); } catch { /* 저장 불가 */ } }, []);
   const saveDismissed = (d: string[]) => { setDismissed(d); try { localStorage.setItem('v2.dismissed', JSON.stringify(d)); } catch { /* 저장 불가 */ } };
-  const live = alerts.filter((a) => !dismissed.includes(a.code));
+  const live = alerts.filter((a) => !dismissed.includes(a.key));
+  const [allAlerts, setAllAlerts] = useState(false);
+  const shown = allAlerts ? live : live.filter((a) => live.filter((x) => x.meter === a.meter).indexOf(a) < ALERT_PER);
   const [bellOpen, setBellOpen] = useState(false);
   const bellRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    if (!bellOpen) return;
+    if (!bellOpen) { setAllAlerts(false); return; }
     const out = (e: PointerEvent) => { if (!bellRef.current?.contains(e.target as Node)) setBellOpen(false); };
     const esc = (e: KeyboardEvent) => { if (e.key === 'Escape') setBellOpen(false); };
     addEventListener('pointerdown', out); addEventListener('keydown', esc);
@@ -136,14 +157,21 @@ export default function V2Page() {
   const pick = useCallback((name: string) => setPicked(name), []);
   // 지도 밖(알림·화살표)에서 고르면 지도도 그 건물로 옮긴다
   const [focusReq, setFocusReq] = useState<{ code: string; seq: number } | null>(null);
-  const goTo = (name: string, code: string) => { pick(name); setFocusReq({ code, seq: Date.now() }); };
+  const goTo = (name: string, code: string, m?: string) => { pick(name); if (m) setMeter(m); setFocusReq({ code, seq: Date.now() }); };
   // 처음엔 1순위 후보 건물을 골라 둔다
   useEffect(() => { if (!picked && candidates[0]) setPicked(candidates[0].name); }, [candidates, picked]);
 
-  const sel = picked ? rows.find((r) => String(r.name) === picked) : undefined;
-  const selCode = sel ? String(sel.building_code) : candidates.find((c) => c.name === picked)?.code ?? '';
+  // 건물 분석의 미터: 알림을 누르면 그 알림의 미터, 카드 머리의 전기·가스 버튼으로도 바꾼다. 미터마다 브리핑 기간(달)이 다르다
+  const [meter, setMeter] = useState('electricity');
+  const meterInfo = (m: string) => meta?.meters_info?.find((x) => x.key === m);
+  const meterLabel = (m: string) => meterInfo(m)?.label ?? (m === 'gas' ? '가스' : '전기');
+  const mMap = (meter === 'electricity' ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map');
+  const mRows = (mMap?.data ?? []) as Row[];
+  const mMonth = mMap?.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
+  const sel = picked ? mRows.find((r) => String(r.name) === picked) : undefined;
+  const selCode = String(sel?.building_code ?? rows.find((r) => String(r.name) === picked)?.building_code ?? candidates.find((c) => c.name === picked)?.code ?? '');
   const selMeta = buildings.find((b) => codeOf(b) === selCode);
-  const selCand = candidates.find((c) => c.code === selCode);
+  const selCand = meter === 'electricity' ? candidates.find((c) => c.code === selCode) : undefined;
   const selPct = num(sel?.value);
   const total = rows.length || buildings.length;
   const normal = rows.filter((r) => r.level === 'normal').length;
@@ -151,8 +179,10 @@ export default function V2Page() {
   const leadMonth = candidates[0]?.month;
   // 화살표 = 남은 알림 건물을 차례로
   const ci = live.findIndex((c) => c.name === picked);
-  const step = (k: number) => { if (live.length) { const a = live[(Math.max(0, ci) + k + live.length) % live.length]; goTo(a.name, a.code); } };
-  const whyQ = (name: string) => candidates.find((c) => c.name === name)?.q || `${name}${leadMonth ? ` ${Number(leadMonth.slice(5))}월` : ''} 왜 많이 썼어?`;
+  const step = (k: number) => { if (live.length) { const a = live[(Math.max(0, ci) + k + live.length) % live.length]; goTo(a.name, a.code, a.meter); } };
+  const whyQ = (name: string) => meter !== 'electricity'
+    ? `${name}${mMonth ? ` ${Number(mMonth)}월` : ''} ${meterLabel(meter)} 왜 많이 썼어?`
+    : candidates.find((c) => c.name === name)?.q || `${name}${leadMonth ? ` ${Number(leadMonth.slice(5))}월` : ''} 왜 많이 썼어?`;
 
   // 예상 대비 % 분포(10%p 구간)
   const vals = rows.map((r) => num(r.value)).filter((v): v is number => v !== null);
@@ -161,7 +191,7 @@ export default function V2Page() {
   const selBin = selPct === null ? -1 : bins.findIndex((b, i) => (i === 0 ? selPct < b + 10 : i === bins.length - 1 ? selPct >= b : selPct >= b && selPct < b + 10));
   const hiMax = Math.max(1, ...hist9);
   // 같은 용도 건물 비교
-  const peers = rows.filter((r) => selMeta?.use && buildings.find((b) => codeOf(b) === String(r.building_code))?.use === selMeta.use && num(r.value) !== null)
+  const peers = mRows.filter((r) => selMeta?.use && buildings.find((b) => codeOf(b) === String(r.building_code))?.use === selMeta.use && num(r.value) !== null)
     .sort((a, b) => (num(b.value) ?? 0) - (num(a.value) ?? 0));
   const peerVals = peers.map((r) => num(r.value)!).sort((a, b) => a - b);
   const median = peerVals.length ? peerVals[Math.floor(peerVals.length / 2)] : null;
@@ -192,12 +222,15 @@ export default function V2Page() {
         {/* 알림: 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
         <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
           {bellOpen && (
-            <ul className="v2-alert-list" aria-label="알림 건물">
-              {live.map((a, i) => (
-                <li key={a.code} style={{ '--i': live.length - 1 - i } as React.CSSProperties} className={`${a.kind === '우선 조사' ? 'hot' : ''}${a.name === picked ? ' on' : ''}`}>
-                  <button className="go" onClick={() => goTo(a.name, a.code)} aria-describedby={`al-${a.code}`}>{a.code}</button>
-                  <button className="x" onClick={() => saveDismissed([...dismissed, a.code])} aria-label={`${a.name} 알림 지우기`} title="알림 지우기">×</button>
-                  <span className="tip" role="tooltip" id={`al-${a.code}`}><b>{a.name}</b><em>{a.kind}</em>{a.text}</span>
+            <ul className={`v2-alert-list${allAlerts ? ' all' : ''}`} aria-label="알림 건물">
+              {live.length > shown.length && <li className="more" style={{ '--i': shown.length } as React.CSSProperties}><button onClick={() => setAllAlerts(true)}>외 {live.length - shown.length}곳</button></li>}
+              {shown.map((a, i) => (
+                <li key={a.key} style={{ '--i': shown.length - 1 - i } as React.CSSProperties} className={`${a.meter}${a.name === picked && a.meter === meter ? ' on' : ''}`}>
+                  <button className="go" onClick={() => goTo(a.name, a.code, a.meter)} aria-describedby={`al-${a.key}`}>
+                    <i>{a.label}</i>{a.code}<b style={{ color: a.name === picked && a.meter === meter ? undefined : pctColor(a.value) }}>+{Math.round(a.value)}%</b>
+                  </button>
+                  <button className="x" onClick={() => saveDismissed([...dismissed, a.key])} aria-label={`${a.name} ${a.label} 알림 지우기`} title="알림 지우기">×</button>
+                  <span className="tip" role="tooltip" id={`al-${a.key}`}><b>{a.name}</b><em>{a.label} · {a.when}{a.ref ? ' · 참고용' : ''}</em>{a.text}</span>
                 </li>
               ))}
               {!live.length && (
@@ -233,7 +266,13 @@ export default function V2Page() {
 
       {/* 왼쪽: 건물 분석 · 캠퍼스 (LLM 없이 브리핑·meta 값으로) */}
       <aside className="v2-left">
-        <Card id="b" head={<><b>건물 분석</b><small>{leadMonth ? `${Number(leadMonth.slice(5))}월 · 가상 데이터` : '가상 데이터'}</small></>} min={mins.includes('b')} onMin={toggleMin}>
+        <Card id="b" head={<><b>건물 분석</b>
+          {(meta?.meters?.length ?? 0) > 1 && (
+            <span className="v2-meters" role="radiogroup" aria-label="미터">
+              {meta!.meters!.map((m) => <button key={m} role="radio" aria-checked={meter === m} className={meter === m ? 'on' : ''} onClick={() => setMeter(m)}>{meterLabel(m)}</button>)}
+            </span>
+          )}
+          <small>{mMonth ? `${Number(mMonth)}월 · ` : ''}{meterInfo(meter)?.reliability === 'reference' ? '참고용' : '가상 데이터'}</small></>} min={mins.includes('b')} onMin={toggleMin}>
           {!picked ? <p className="v2-empty">지도에서 건물을 고르세요</p> : (
             <>
               <div className="v2-stat">
