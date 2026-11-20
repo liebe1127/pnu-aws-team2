@@ -3,7 +3,8 @@
 월 합계는 그대로 두고, 날·시간 모양은 BDG2 실제 건물의 실제 하루 기록을 가져온다 (무작위 값 없음).
 1) 부산과 기후가 비슷한 BDG2 사이트: 1~10월 월평균 기온 차이(RMSE)가 CLIMATE_RMSE_MAX ℃ 이하
 2) 부산대 건물마다 같은 종류(실험·강의·학생회관)이고 면적이 가까운 BDG2 대학 건물 1개를 짝짓는다
-3) 2026년 하루마다 그 건물의 실제 하루(같은 요일, 같은 학기/방학 상태, 가장 가까운 날짜)를 붙인다. 공휴일 = 일요일 기록
+3) 2026년 하루마다 그 건물의 실제 하루를 붙인다: 같은 요일 종류·학기/방학 상태 중 그날 부산 기온과 BDG2 그날 기온이
+   가장 가까운 날 (계절이 너무 멀면 감점). 공휴일 = 일요일 기록. 부산 기온 = <src>/csv/부산대_장전_2026_시간별기온.csv
 4) 그 달 합계가 월 값과 같도록 배율만 맞춘다
 IT관 방: 상시 몫은 IT관 짝 건물의 실제 시간 모양, 수업 몫은 실제 시간표 30분 슬롯, 서버실 고정 몫은 균등.
 심은 이상: A1은 8월 내내 24시간 켜짐, A2는 5월 중 12일 동안 24시간 추가 가동.
@@ -27,6 +28,8 @@ LAB_GROUPS = {"공대", "자연대", "약대", "생활과학대학", "공동실�
 STUDENT_NAMES = ("학생회관", "문창회관")
 MIN_OK_DAYS = 0.9  # 짝 후보: 2016~2017 중 24시간 다 있고 이상값 없는 날이 90% 이상
 REUSE_PENALTY = 0.5  # 같은 BDG2 건물을 또 쓰면 점수에 더함 (되도록 다른 건물)
+# 날 고르기 점수 (℃ 단위): |기온 차| + 날짜 차/15일 + 학기·방학 다르면 4 + 다른 해면 0.2. 요일 종류는 반드시 같게
+DOY_PER_C, BREAK_MISMATCH_C, OTHER_YEAR_C = 15.0, 4.0, 0.2
 A2_WINDOW = ("2026-05-11", "2026-05-22")  # 제2공학관 추가 가동 기간 — 가정
 DAY = {"월": 0, "화": 1, "수": 2, "목": 3, "금": 4, "토": 5}
 
@@ -42,6 +45,12 @@ def calendar_days(terms) -> pd.DataFrame:
         d.loc[d.date.between(s, e), "term"] = term
     d["day_type"] = np.where(d.is_holiday, "공휴일", np.where(d.weekday >= 5, "주말", "평일"))
     return d
+
+
+def busan_weather(src: Path) -> pd.Series:
+    """부산대 장전 2026 시간별 기온 (ERA5 시간값을 기상청 부울경 월평균에 맞춘 것)."""
+    w = pd.read_csv(src / "csv/부산대_장전_2026_시간별기온.csv")
+    return pd.Series(w.air_temp_c.values, index=pd.to_datetime(w.ts), name="air_temp")
 
 
 def busan_rmse(src: Path) -> pd.Series:
@@ -90,13 +99,17 @@ def pick_templates(b: pd.DataFrame, rmse: pd.Series) -> tuple[pd.DataFrame, pd.D
     tm = pd.DataFrame(rows)
     hv = h[h.building_id.isin(tm.bdg2_building) & h.set_index(["building_id", "day"]).index.isin(good)]
     prof = hv.pivot_table(index=["building_id", "day"], columns="hour", values="value")
+    t = pd.read_parquet(BDG2 / "energy_daily.parquet", columns=["building_id", "meter", "date", "avg_temp"],
+                        filters=[("meter", "==", "electricity"), ("building_id", "in", tm.bdg2_building.unique().tolist())])
+    prof["avg_temp"] = t.set_index(["building_id", pd.to_datetime(t.date)]).avg_temp.reindex(prof.index).to_numpy()
+    prof = prof.dropna(subset=["avg_temp"])
     return tm, prof
 
 
 def map_days(days: pd.DataFrame, bid: str, prof: pd.DataFrame, reuse: int) -> pd.DataFrame:
-    """2026년 하루마다 BDG2 건물 bid의 실제 하루 하나: 같은 요일 종류·학기/방학, 가장 가까운 날짜.
+    """2026년 하루마다 BDG2 건물 bid의 실제 하루 하나: 같은 요일 종류, 그날 기온이 가장 가깝고 계절·학기 상태가 맞는 날.
     같은 BDG2 건물을 두 번째로 쓰는 부산대 건물은 다른 해(2016 ↔ 2017)를 먼저 고른다."""
-    cd = pd.DataFrame({"day": prof.loc[bid].index})
+    cd = pd.DataFrame({"day": prof.loc[bid].index, "temp": prof.loc[bid].avg_temp.to_numpy()})
     us = holidays.US(years=[2016, 2017])
     md = cd.day.dt.strftime("%m-%d")
     cd["brk"] = ((md >= "05-15") & (md <= "08-20")) | (md >= "12-16") | (md <= "01-15")  # build.py와 같은 BDG2 방학 정의
@@ -105,17 +118,19 @@ def map_days(days: pd.DataFrame, bid: str, prof: pd.DataFrame, reuse: int) -> pd
     pref_year = 2017 if reuse % 2 == 0 else 2016
     k = days.assign(dowc=np.where(days.is_holiday, 6, days.weekday), brk=days.term == "방학",
                     doy=days.date.dt.day_of_year)
-    dd = np.abs(k.doy.to_numpy()[:, None] - cd.doy.to_numpy()[None, :])
-    dd = np.minimum(dd, 365 - dd).astype(float)
+    doy = np.abs(k.doy.to_numpy()[:, None] - cd.doy.to_numpy()[None, :])
+    doy = np.minimum(doy, 365 - doy)
+    dd = np.abs(k.temp.to_numpy()[:, None] - cd.temp.to_numpy()[None, :]) + doy / DOY_PER_C
     dd += 1000 * (k.dowc.to_numpy()[:, None] != cd.dowc.to_numpy()[None, :])  # 요일 종류는 꼭 맞춘다
-    dd += 60 * (k.brk.to_numpy()[:, None] != cd.brk.to_numpy()[None, :])  # 학기/방학은 60일 안에 맞는 날이 있으면 맞춘다
-    dd += 3 * (cd.day.dt.year.to_numpy()[None, :] != pref_year)
+    dd += BREAK_MISMATCH_C * (k.brk.to_numpy()[:, None] != cd.brk.to_numpy()[None, :])
+    dd += OTHER_YEAR_C * (cd.day.dt.year.to_numpy()[None, :] != pref_year)
     pick = []
     for row in dd:  # 같은 BDG2 하루를 두 번 쓰지 않는다 (똑같은 날이 반복되면 티가 난다)
         row = row.copy()
         row[pick] = np.inf
         pick.append(int(row.argmin()))
-    return pd.DataFrame({"date": k.date.to_numpy(), "bdg2_date": cd.day.to_numpy()[pick]})
+    return pd.DataFrame({"date": k.date.to_numpy(), "busan_temp": k.temp.round(1).to_numpy(),
+                         "bdg2_date": cd.day.to_numpy()[pick], "bdg2_temp": cd.temp.round(1).to_numpy()[pick]})
 
 
 def _flat(units: pd.DataFrame, key: str, col: str, start=None, end=None) -> pd.DataFrame:
@@ -144,6 +159,8 @@ def class_slots(src: Path, terms, thesis_weight: float, days: pd.DataFrame) -> p
 def split_time(src: Path, b: pd.DataFrame, bm: pd.DataFrame, rm: pd.DataFrame, terms, thesis_weight: float,
                it_code: str) -> tuple[dict[str, pd.DataFrame], pd.DataFrame]:
     days = calendar_days(terms)
+    wx = busan_weather(src)
+    days["temp"] = wx.groupby(wx.index.normalize()).mean().reindex(days.date).to_numpy()
     rmse = busan_rmse(src)
     tm, prof = pick_templates(b, rmse)
     hours = pd.date_range("2026-01-01", "2026-10-31 23:00", freq="h")
@@ -152,7 +169,7 @@ def split_time(src: Path, b: pd.DataFrame, bm: pd.DataFrame, rm: pd.DataFrame, t
     shape, day_rows = {}, []
     for r in tm.itertuples():
         mp = map_days(days, r.bdg2_building, prof, r.reuse)
-        v = prof.loc[r.bdg2_building].loc[mp.bdg2_date].to_numpy().ravel()
+        v = prof.loc[r.bdg2_building].loc[mp.bdg2_date, list(range(24))].to_numpy().ravel()
         shape[r.building_code] = pd.Series(v, index=hours)
         day_rows.append(mp.assign(building_code=r.building_code, bdg2_building=r.bdg2_building))
     sh = pd.DataFrame(shape)
@@ -183,7 +200,9 @@ def split_time(src: Path, b: pd.DataFrame, bm: pd.DataFrame, rm: pd.DataFrame, t
     h = pd.concat([h, it_h]).groupby(["building_code", "ts"], as_index=False).kwh.sum()
 
     # 일 단위 = 시간 합계
-    dinfo = days.set_index("date")[["day_type", "term"]]
+    dinfo = days.set_index("date")[["day_type", "term", "temp"]].rename(columns={"temp": "avg_temp"})
+    dinfo["avg_temp"] = dinfo.avg_temp.round(1)
+    h["air_temp"] = h.ts.map(wx)
     ch = class_slots(src, terms, thesis_weight, days).assign(hours=lambda x: x.w * 0.5)
     ch = ch.groupby(["room_id", "date"]).hours.sum()
 
@@ -199,8 +218,8 @@ def split_time(src: Path, b: pd.DataFrame, bm: pd.DataFrame, rm: pd.DataFrame, t
     for df in (pd_, rd_):
         df["kwh"] = df.kwh.round(2)
         df["date"] = df.date.dt.date
-    tables = {"pnu_daily": pd_, "pnu_hourly": h[["building_code", "ts", "kwh"]],
-              "it_room_daily": rd_[["room_id", "date", "kwh", "class_hours", "day_type", "term"]],
+    tables = {"pnu_daily": pd_, "pnu_hourly": h[["building_code", "ts", "kwh", "air_temp"]],
+              "it_room_daily": rd_[["room_id", "date", "kwh", "class_hours", "day_type", "term", "avg_temp"]],
               "it_room_hourly": rh[["room_id", "ts", "kwh"]]}
     tm["site_climate_rmse_c"] = tm.bdg2_site.map(rmse)
     return tables, tm, pd.concat(day_rows, ignore_index=True)
