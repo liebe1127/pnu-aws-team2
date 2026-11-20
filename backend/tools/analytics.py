@@ -695,8 +695,9 @@ def _saving_one(r) -> dict:
 def campus(start=None, end=None, period_name=None, meter=None, site=None) -> ToolResult:
     s, e = period(period_name, start, end)
     site = site_of(site)
-    mfilt = f"AND d.meter = '{meter}'" if meter in METERS else ""
-    label = _mk(meter) if meter in METERS else "전체 미터"
+    meter = meter if meter in METERS else PRIMARY_METER  # 이상 목록·브리핑과 같은 기준(가스 모델 오탐을 지도에 섞지 않는다)
+    mfilt = f"AND d.meter = '{meter}'"
+    label = _mk(meter)
     sql = f"""WITH m AS (
   SELECT d.building_id, d.meter, MAX(d.residual_z) AS max_z,
     SUM(d.kwh) FILTER (WHERE d.kwh IS NOT NULL) AS act,
