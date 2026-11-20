@@ -18,6 +18,8 @@ interface Candidate {
   code: string;
   month: string;
   excess: number;
+  /** 백엔드가 만든 조사 질문(기간 포함, 예: "제2공학관(재료관) 5월 왜 많이 썼어?"). 없으면 빈 문자열 */
+  q: string;
 }
 
 /** 저장본 다시 열기 결과 */
@@ -140,6 +142,7 @@ export default function DashboardPage() {
     const bar = brief?.widgets.find((w) => w.type === 'bar' && w.y === 'excess_kwh');
     return (bar?.data || []).slice(0, 3).map((d) => ({
       name: String(d.label), code: String(d.code ?? ''), month: String(d.month ?? ''), excess: Number(d.excess_kwh),
+      q: typeof d.q === 'string' ? d.q.trim() : '',
     }));
   }, [brief]);
   const campusRows = useMemo(() => brief?.widgets.find((w) => w.type === 'campus_map')?.data ?? [], [brief]);
@@ -151,9 +154,14 @@ export default function DashboardPage() {
   }, [brief]);
   const basisLabel = meta?.expected_basis || FALLBACK_BASIS;
 
+  // 순서: 추천 질문(배포 때 미리 답해 둔 문장과 같음) → 후보 행의 q(기간 포함) → 건물 이름만.
+  // 예전에는 추천 질문이 없으면 기간 없는 "<건물> 왜 많이 썼어?"를 보내 브리핑 기간이 아닌 기간을 조사했다.
   const questionFor = useCallback(
-    (name: string) => brief?.suggestions?.find((s) => s.startsWith(`${name} `) && s.endsWith('왜 많이 썼어?')) ?? `${name} 왜 많이 썼어?`,
-    [brief],
+    (name: string) =>
+      brief?.suggestions?.find((s) => s.startsWith(`${name} `) && s.endsWith('왜 많이 썼어?'))
+      || candidates.find((c) => c.name === name)?.q
+      || `${name} 왜 많이 썼어?`,
+    [brief, candidates],
   );
   const pick = useCallback(
     (name: string) => {
