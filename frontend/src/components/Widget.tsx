@@ -231,6 +231,7 @@ function CampusMapWidget({ w, onAsk }: { w: WidgetSpec; onAsk: (q: string) => vo
           });
         })()}
       </svg>
+      {!String(w.note ?? '').includes('가상') && <div className="note">핀 위치는 가상 배치입니다 (BDG2에는 site당 좌표 하나뿐).</div>}
     </div>
   );
 }

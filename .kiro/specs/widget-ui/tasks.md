@@ -27,14 +27,14 @@
   - _Requirements: 9.2_
 
 ## 2. 백엔드와 이름 맞추기 (A 담당, 작은 수정)
-- [ ] 2.1 `AnswerBlock.tsx`의 `INTENT_LABEL`을 백엔드 intent에 맞추기
+- [x] 2.1 `AnswerBlock.tsx`의 `INTENT_LABEL`을 백엔드 intent에 맞추기
   - 추가: trend=추이, compare_period=기간 비교, anomalies=이상 징후, explain=원인 분석, clusters=패턴 분류, campus=캠퍼스 지도, overview=데이터 현황, chat=안내
   - 정리: timeseries·anomaly·compare·clarify (백엔드에 없음)
   - _Requirements: 1.6_
-- [ ] 2.2 `page.tsx`의 `DQ_LABEL`에 missing_raw=원본 결측, outliers_spike=급등값 표시, outliers_zero_run=연속 0 구간 표시 추가 (outliers_flagged는 백엔드에 없음)
+- [x] 2.2 `page.tsx`의 `DQ_LABEL`에 missing_raw=원본 결측, outliers_spike=급등값 표시, outliers_zero_run=연속 0 구간 표시 추가 (outliers_flagged는 백엔드에 없음)
   - _Requirements: 6.2_
-- [ ] 2.3 `types.ts`의 `Dashboard.createdAt`을 `number`로 (백엔드는 epoch 초)
-- [ ] 2.4 `mock/data.ts`의 intent 값(`anomaly`)을 백엔드 이름(`explain`)으로, mock `createdAt`도 숫자로 (2.3과 함께, `api.ts`의 mock 저장 값도)
+- [x] 2.3 `types.ts`의 `Dashboard.createdAt`을 `number`로 (백엔드는 epoch 초)
+- [x] 2.4 `mock/data.ts`의 intent 값(`anomaly`)을 백엔드 이름(`explain`)으로, mock `createdAt`도 숫자로 (2.3과 함께, `api.ts`의 mock 저장 값도)
 - 참고: 입력창 예시 "Luke관"은 실제 BDG2 Bull 건물이라 고칠 필요 없음 (B 확인)
 
 ## 3. 빌드·배포 (B)
@@ -50,8 +50,8 @@
 ## 4. 데모 품질 (H+18 전)
 - [ ] 4.1 1920×1080에서 데모 질문별 위젯 배치 확인, 넘치면 size 조정 요청(백엔드 layout)
   - _Requirements: 9.3_
-- [ ] 4.2 대시보드 열기가 질문 수 × 최대 18초 → 질문별 결과를 도착하는 대로 보여 주는지 확인, 느리면 병렬 호출 검토
-- [ ] 4.3 지도 핀이 가상 배치라는 안내 문구(위젯 note 또는 발표 자료)
+- [x] 4.2 대시보드 열기: 저장 질문을 병렬로 보내고 도착하는 대로 저장 순서에 맞춰 표시 (history 없이 독립 실행). 빌드만 확인, 실제 화면 미확인
+- [x] 4.3 지도 핀이 가상 배치라는 안내 문구 (백엔드 note에 "가상"이 없으면 프론트가 기본 문구 표시). 빌드만 확인
   - _Requirements: 3.5_
 - [ ] 4.4 데모 녹화 시 "AI가 한 일"을 펼쳐 SQL·시간이 보이게 (발표 시나리오와 맞추기)
 
