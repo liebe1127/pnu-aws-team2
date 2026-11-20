@@ -123,7 +123,9 @@
 .itg-kpi4 b.up, .itg-vs b.up { color: var(--hud-alert-text); }
 .itg-vs { color: var(--hud-muted); font-size: 12px; margin: 8px 0; }
 .itg-vs b { color: var(--hud-text); }
-.itg-line, .itg-bars { width: 100%; height: 76px; display: block; }
+.itg-bars { width: 100%; height: 76px; display: block; }
+.itg-line { width: 100%; height: 124px; display: block; }
+.itg-spark { width: 100%; height: 38px; display: block; margin: 4px 0 2px; }
 .itg-bars-x { display: flex; justify-content: space-between; color: var(--hud-muted); font-size: 10px; }
 .itg-line-key { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; font-size: 10px; color: var(--hud-muted); margin: 6px 0 12px; }
 .itg-line-key i { width: 14px; height: 0; border-top: 2px solid var(--hud-cyan); }
@@ -168,7 +170,13 @@
 .itg-answer .x { position: absolute; right: 8px; top: 8px; }
 .itg-retry { margin-top: 10px; min-height: 32px; border: 1px solid var(--hud-line); background: transparent; color: var(--hud-cyan); padding: 4px 10px; }
 .itg-ask-status { color: var(--hud-muted); font-size: 12px; background: var(--hud-panel); padding: 8px 12px; border-left: 2px solid var(--hud-cyan); }
-.itg-root:is(.answering, .asking) .itg-room { max-height: calc(100dvh - var(--panel-top) - var(--controls-height) - 32px); }
+/* 호실 패널이 열린 채 질문하면: 하단(조작 바·질문·답)을 호실 패널 왼쪽으로 좁혀 서로 덮지 않게(1280×720에서 버튼 가림 방지).
+   호실 패널은 화면 높이를 그대로 쓴다 */
+@media (min-width: 901px) {
+  .itg-root.room-open:is(.answering, .asking) .itg-bottom { right: calc(var(--rail-right) + var(--room-width) + 12px); }
+  .itg-root.room-open:is(.answering, .asking) .itg-room { max-height: calc(100dvh - var(--panel-top) - 24px); }
+  .itg-root.room-open:is(.answering, .asking) .itg-legend { display: none; }
+}
 
 /* Legend is separate from anomaly and selection status. */
 .itg-legend.hud-scale { position: absolute; right: var(--rail-right); bottom: calc(var(--controls-height) + 32px); width: var(--room-width); padding: 12px; z-index: 30; }
@@ -321,7 +329,7 @@
 .itg-root :is(.cmp-head, .cmp-skip, .cmp-cta, .cmp-credit) { opacity: clamp(0, calc(1 - var(--enter) * 3), 1); }
 .itg-root .cmp-head { translate: 0 calc(var(--enter) * -60px); }
 .itg-root :is(.cmp-skip, .cmp-cta) { translate: 0 calc(var(--enter) * 60px); }
-.itg-root.cmp-off :is(.cmp-head, .cmp-skip, .cmp-cta, .cmp-credit) { visibility: hidden; pointer-events: none; }
+.itg-root.cmp-off :is(.cmp-head, .cmp-skip, .cmp-cta, .cmp-credit, .cmp-trend) { visibility: hidden; pointer-events: none; }
 
 /* UX: 화면 전환과 패널 내부 스크롤을 구분하고 기존 HUD 토큰을 사용한다. */
 .itg-root :is(.itg-left, .itg-room, .itg-answer, .itg-floors) { overscroll-behavior: contain; }
@@ -378,3 +386,13 @@
 .cmp-head-r { display: flex; align-items: center; gap: 10px; }
 .theme-toggle { cursor: pointer; background: none; border: 1px solid var(--hud-line); color: var(--hud-text); padding: 4px 10px; font-size: 13px; }
 .theme-toggle:hover { border-color: var(--hud-cyan); color: var(--hud-cyan); }
+
+/* 캠퍼스 첫 화면 카드: 월별 캠퍼스 전기 꺾은선 + 기준일 브리핑 1순위 (그래프 우선) */
+.cmp-trend { position: absolute; left: 20px; top: 76px; width: 320px; z-index: 31; padding: 12px 14px 10px; background: var(--hud-surface); border: 1px solid var(--hud-line); opacity: var(--map); }
+.cmp-trend h3 { margin: 0 0 4px; font-size: 14px; color: var(--hud-accent); font-weight: 700; }
+.cmp-trend h3 small { margin-left: 6px; font-size: 12px; font-weight: 400; color: var(--hud-sub); }
+.cmp-trend-axis { display: flex; justify-content: space-between; font-size: 11px; color: var(--hud-sub); margin-top: 2px; }
+.cmp-trend-lead { display: block; width: 100%; margin-top: 8px; padding: 8px 10px; text-align: left; font-size: 13px; font-weight: 700; background: transparent; color: var(--hud-alert); border: 1px solid var(--hud-alert); cursor: pointer; }
+.cmp-trend-lead:hover { background: color-mix(in srgb, var(--hud-alert) 12%, transparent); }
+.cmp-trend-lead:focus-visible { outline: 2px solid var(--hud-accent); outline-offset: 2px; }
+@media (max-width: 900px) { .cmp-trend { width: calc(100% - 24px); left: 12px; top: 64px; } }

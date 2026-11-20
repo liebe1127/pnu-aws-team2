@@ -549,7 +549,7 @@ h1, h2, h3, .verdict-head, .cand .nm { word-break: keep-all; overflow-wrap: anyw
   *, *::before, *::after { scroll-behavior: auto !important; animation: none !important; transition: none !important; }
 }
 
-/* 오늘의 브리핑: 왼쪽 = 우선 조사(결론), 오른쪽 = 주의 건물 목록 (3D 지도 대신) */
+/* 기준일 브리핑: 왼쪽 = 우선 조사(결론), 오른쪽 = 주의 건물 목록 (3D 지도 대신) */
 .brief-hero { grid-template-columns: minmax(0, 1.25fr) minmax(280px, 1fr); align-items: start; }
 .brief-hero .side { order: 1; }
 .brief-hero .watch { order: 2; }

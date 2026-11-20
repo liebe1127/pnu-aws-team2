@@ -43,12 +43,15 @@ def twin_weeks(first: date, last: date) -> list[tuple[str, int]]:
 
 
 def briefing_questions(briefing: dict) -> list[str]:
-    """화면(page.tsx pick())이 보내는 문장 그대로: 후보마다 추천 질문 중 '<이름> …왜 많이 썼어?', 없으면 '<이름> 왜 많이 썼어?'."""
+    """화면이 보내는 문장 그대로: 후보 행의 q(기간 포함), 없으면 추천 질문 중 '<이름> …왜 많이 썼어?', 그것도 없으면 '<이름> 왜 많이 썼어?'."""
     sug = [str(s).strip() for s in briefing.get("suggestions") or [] if str(s).strip()]
     bar = next((w for w in briefing.get("widgets") or [] if w.get("type") == "bar" and w.get("y") == "excess_kwh"), None)
     qs = []
     for row in (bar or {}).get("data", [])[:3]:
         name = str(row.get("label"))
+        if row.get("q"):  # 백엔드가 준 질문(기간 포함) = 화면이 그대로 보내는 문장
+            qs.append(str(row["q"]))
+            continue
         qs.append(next((s for s in sug if s.startswith(f"{name} ") and s.endswith("왜 많이 썼어?")), f"{name} 왜 많이 썼어?"))
     return list(dict.fromkeys(qs + sug))
 
