@@ -126,13 +126,22 @@ export default function Home() {
     setOpenDash(d.name);
     setEntries([]);
     setHistory([]);
-    for (const q of d.questions) {
-      // 순서대로 다시 실행 → 항상 최신 결과
-      // eslint-disable-next-line no-await-in-loop
-      await runAsk(q, { record: false });
-    }
+    setBusy(true);
+    // 저장된 질문은 서로 독립이므로 동시에 보내고, 도착하는 대로 저장 순서에 맞춰 보여 준다.
+    const slots: (Entry | null)[] = d.questions.map(() => null);
+    await Promise.all(
+      d.questions.map(async (q, i) => {
+        try {
+          const res = await api.ask(q, userId, []);
+          slots[i] = { id: `${Date.now()}-${i}`, question: q, res, kind: 'ask' };
+          setEntries(slots.filter((x): x is Entry => x !== null));
+        } catch (e) {
+          showError(e);
+        }
+      }),
+    );
+    setBusy(false);
   };
-
   const onDelete = async (d: Dashboard) => {
     try {
       await api.deleteDashboard(userId, d.dashboardId);
