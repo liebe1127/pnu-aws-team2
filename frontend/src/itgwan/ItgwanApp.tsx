@@ -12,7 +12,7 @@ import { C, heatColor, heatGradient, type Mode } from './tokens';
 import ThemeToggle, { useTheme } from '@/components/ThemeToggle';
 import type { SceneProps } from './Building3D';
 import {
-  RANGE, addDays, fetchAnomalies, fetchRoom, hourIndex, mondayOf, splitAnswer, weekSpan, ymd,
+  RANGE, addDays, fetchAnomalies, fetchRoom, hourIndex, loadRange, mondayOf, rangeMonths, splitAnswer, weekSpan, ymd,
   type Answer, type TwinAnomaly, type TwinRoomDetail,
 } from './twin';
 import * as api from '@/lib/api';
@@ -213,6 +213,7 @@ export default function ItgwanApp() {
   // 첫 화면: 대표 이상(API 첫 항목)의 주. 단 NEXT_PUBLIC_ITGWAN_DATA_URL 이 있으면 그 주. API가 안 되면 오프라인 가상.
   useEffect(() => {
     { const gl = hasWebGL(); setWebgl(gl); setCanGL(gl); }
+    const rangeP = loadRange(); // 이상 목록과 함께 받아 두고, 첫 주를 고르기 전에 기다린다
     (async () => {
       const f = await loadFloors();
       setFile(f);
@@ -237,6 +238,7 @@ export default function ItgwanApp() {
       }).catch(() => null);
       setApiAnoms(an && an.length ? an : null);
       let u: Usage | null = null;
+      await rangeP;
       if (!DATA_URL_SET && an?.[0]) {
         const sp = weekSpan(an[0].start);
         u = await loadWeek(sp.start, sp.days).catch(() => null);
@@ -430,7 +432,7 @@ export default function ItgwanApp() {
       a?.month && a.start
         ? `기간: 2026년 ${a.month} (그 달 사용량이 가장 큰 주 ${fmtDay(a.start)}–${fmtDay(addDays(a.start, 6))})`
         : `기간: ${curDate}`,
-      '근거: 1~10월 가상 데이터(팀 생성) 사후 분석',
+      `근거: ${rangeMonths()} 가상 데이터(팀 생성) 사후 분석`,
       `관측: ${a ? a.detail : `${curDate} 하루 ${fmt(dayTotal(usage, sel!.room.id, day), 1)} kWh`}`,
       '확인할 것:',
       '- 장비(PC·서버·실습 장비) 가동 기록',
@@ -615,7 +617,7 @@ export default function ItgwanApp() {
           <p className="big"><span>{ymd(now).slice(5).replace('-', '.')}({DOW[dowOf(day)]}) {hourOf(hour)}–{hourOf(hour) + 1}시 평균</span><b>{fmt(nowKw)}</b><i>kW</i></p>
           <p>하루 <b>{fmt(todayKwh)} kWh</b> · 최대 <b>{hourOf(peak.k)}시 {fmt(peak.kw)} kW</b></p>
           <p className="hud-status" title={`이상 목록: ${apiAnoms ? (snapshot ? '저장본' : '서버 조회') : '화면 계산'} · AI 질문: ${{ idle: '질문 전', asking: '분석 중', ok: '응답 완료', fail: '연결 실패' }[ai]}`}>
-            가상 데이터 · {online ? '1~10월 사후 분석' : <b className="warn">화면 내장 주</b>}
+            가상 데이터 · {online ? `${rangeMonths()} 사후 분석` : <b className="warn">화면 내장 주</b>}
             {' · '}<b className={apiAnoms && !snapshot ? 'ok' : 'warn'}>{apiAnoms ? (snapshot ? '저장본' : '실시간') : '화면 계산'}</b>
             {' · '}AI <b className={ai === 'ok' ? 'ok' : ai === 'fail' ? 'warn' : ''}>{{ idle: '대기', asking: '분석 중', ok: '응답', fail: '실패' }[ai]}</b></p>
           {!online && <p>내장된 {fmtDay(weekStart)}–{fmtDay(weekEnd)}만 조회할 수 있습니다.</p>}
@@ -850,7 +852,7 @@ function RoomDetail({ d, hour, note }: { d: TwinRoomDetail; hour: number; note?:
           <div><span>수업 시간</span><b>{fmt(s.class_hours ?? 0)}<i>시간</i></b><small>{[s.term, s.day_type].filter(Boolean).join(' · ')}{m ? ` · 이 달 ${fmt(m.class_hours)}시간` : ''}</small></div>
         </div>
         {note && <p className="itg-warn">{note}</p>}
-        <small className="itg-area">{d.label ?? '가상 데이터'} · 1~10월 사후 분석{m?.peers_use ? ` · 같은 용도 = ${m.peers_use} ${m.peers_n ?? ''}곳` : ''}</small>
+        <small className="itg-area">{d.label ?? '가상 데이터'} · {rangeMonths()} 사후 분석{m?.peers_use ? ` · 같은 용도 = ${m.peers_use} ${m.peers_n ?? ''}곳` : ''}</small>
       </details>
     </>
   );

@@ -20,7 +20,25 @@ from .analytics import ToolResult, _pct, _r
 _q = partial(db.static_q, tables=db.TWIN_TABLES)
 
 MAX_DAYS = 7
-PERIOD = (date(2026, 1, 1), date(2026, 10, 31))  # meta_pnu.json period
+
+
+@lru_cache(maxsize=1)  # 데이터는 배포 사이에 바뀌지 않는다
+def period() -> tuple[date, date]:
+    """트윈 데이터 기간 = it_room_hourly에 실제로 있는 첫날~마지막 날. 표를 못 읽으면 data/meta.json period."""
+    try:
+        r = _q("SELECT MIN(ts) AS a, MAX(ts) AS b FROM it_room_hourly")
+        a, b = r.a.iloc[0], r.b.iloc[0]
+        if pd.notna(a) and pd.notna(b):
+            return pd.Timestamp(a).date(), pd.Timestamp(b).date()
+    except db.QueryError:
+        pass
+    return date.fromisoformat(config.PERIOD[0]), date.fromisoformat(config.PERIOD[1])
+
+
+def default_week_start() -> date:
+    """start 없이 부르면 데이터의 마지막 주(월요일 시작, 기간 첫날보다 앞서지 않게)."""
+    first, last = period()
+    return max(first, last - timedelta(days=last.weekday()))
 
 
 class TwinError(ValueError):
@@ -30,21 +48,22 @@ class TwinError(ValueError):
 def week(start: str | None, days: int | str | None = 7) -> dict:
     """start(YYYY-MM-DD)부터 days일(1~7) 동안 방별 시간 사용량."""
     try:
-        d0 = date.fromisoformat(start) if start else date(2026, 8, 3)
+        d0 = date.fromisoformat(start) if start else default_week_start()
     except ValueError as e:
         raise TwinError("start는 YYYY-MM-DD 형식이어야 합니다") from e
     try:
         n = max(1, min(MAX_DAYS, int(days or MAX_DAYS)))
     except (TypeError, ValueError) as e:
         raise TwinError("days는 1~7 사이 숫자여야 합니다") from e
-    if d0 < PERIOD[0] or d0 > PERIOD[1]:
-        raise TwinError(f"데이터 기간은 {PERIOD[0]} ~ {PERIOD[1]} 입니다")
+    first, last = period()
+    if d0 < first or d0 > last:
+        raise TwinError(f"데이터 기간은 {first} ~ {last} 입니다")
     return deepcopy(_week(d0, n))
 
 
 @lru_cache(maxsize=32)  # 데이터가 바뀌지 않으므로 Lambda가 살아 있는 동안 같은 주는 다시 조회하지 않음
 def _week(d0: date, n: int) -> dict:
-    d1 = min(d0 + timedelta(days=n), PERIOD[1] + timedelta(days=1))
+    d1 = min(d0 + timedelta(days=n), period()[1] + timedelta(days=1))
     hours = int((d1 - d0).days * 24)
 
     # 날짜는 위에서 date로 검증한 값만 SQL에 들어간다
@@ -92,8 +111,9 @@ def _d(s) -> date:
 def _day_in(s) -> date:
     """조회용 날짜: 형식 오류 = TwinError(400), 데이터 기간 밖 = ValueError(404)."""
     d = _d(s)
-    if d < PERIOD[0] or d > PERIOD[1]:
-        raise ValueError(f"{d} 데이터가 없습니다 (기간 {PERIOD[0]} ~ {PERIOD[1]})")
+    first, last = period()
+    if d < first or d > last:
+        raise ValueError(f"{d} 데이터가 없습니다 (기간 {first} ~ {last})")
     return d
 
 

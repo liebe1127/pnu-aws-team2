@@ -61,7 +61,7 @@ def main() -> None:
 
     keys = ["/meta", "/briefing", "/twin/anomalies?top=8"]
     if (Path(handler.config.DATA_DIR) / "it_room_hourly.parquet").exists():
-        keys += [f"/twin?start={s}&days={n}" for s, n in twin_weeks(*twin.PERIOD)]
+        keys += [f"/twin?start={s}&days={n}" for s, n in twin_weeks(*twin.period())]
     index: dict[str, str] = {}
 
     def save(key: str, body) -> None:

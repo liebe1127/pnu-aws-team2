@@ -33,3 +33,19 @@ def test_bad_input(start, days):
 
     with pytest.raises(twin.TwinError):
         twin.week(start, days)
+
+
+def test_period_comes_from_data():
+    """기간을 코드에 박지 않는다: it_room_hourly의 첫날·마지막 날과 같아야 한다 (데이터를 바꾸면 따라 바뀜)."""
+    from datetime import timedelta
+
+    from backend import db
+    from backend.tools import twin
+
+    r = db.static_q("SELECT MIN(ts) AS a, MAX(ts) AS b FROM it_room_hourly", db.TWIN_TABLES)
+    first, last = twin.period()
+    assert (str(first), str(last)) == (str(r.a.iloc[0])[:10], str(r.b.iloc[0])[:10])
+    d = twin.default_week_start()
+    assert first <= d <= last and (d.weekday() == 0 or d == first) and last - d < timedelta(days=7)
+    with pytest.raises(twin.TwinError):
+        twin.week(str(last + timedelta(days=1)), 7)

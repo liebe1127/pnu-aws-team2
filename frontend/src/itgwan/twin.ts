@@ -1,7 +1,20 @@
 // IT관 트윈 API(LLM 없음) — 이상 목록·방 상세. 숫자는 전부 백엔드가 계산한 값을 그대로 쓴다.
 import { apiGet } from './data';
 
-export const RANGE = { min: '2026-01-01', max: '2026-10-31' }; // 팀 데이터 기간
+/** 데이터 기간. 값은 /meta의 period로 바꾼다(loadRange). 아래 기본값은 /meta를 못 읽을 때만 쓴다 */
+export const RANGE = { min: '2026-01-01', max: '2026-10-31' };
+const YMD = /^\d{4}-\d{2}-\d{2}$/;
+let rangeLoad: Promise<void> | null = null;
+/** 화면 문구용 기간(예: '1~10월') */
+export const rangeMonths = () => `${Number(RANGE.min.slice(5, 7))}~${Number(RANGE.max.slice(5, 7))}월`;
+/** /meta period → RANGE (한 번만 부른다). 실패하면 기본값 유지 */
+export function loadRange(): Promise<void> {
+  rangeLoad ??= apiGet<{ period?: [string, string] }>('/meta').then((m) => {
+    const [a, b] = m.period ?? [];
+    if (a && b && YMD.test(a) && YMD.test(b) && a <= b) { RANGE.min = a; RANGE.max = b; }
+  }).catch(() => undefined);
+  return rangeLoad;
+}
 
 export interface TwinAnomaly {
   room_id: string; floor: number; name: string; use: string; month: string; title: string; story: string;
