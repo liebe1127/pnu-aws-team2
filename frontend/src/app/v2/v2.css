@@ -349,3 +349,11 @@
   .v2-result { max-height: 70vh; }
   .v2-chat { height: 60vh; margin: 0; }
 }
+/* 지도 파일이 없는 현장(예: 온실): 동 목록 격자를 좌우 패널 사이 가운데 지도 자리로 (제목·패널과 겹치지 않게) */
+.v2 .campus-pane.bare .campus-grid {
+  inset: 130px calc(var(--chat) + var(--gap) * 2) 110px calc(var(--side) + var(--gap) * 2);
+  grid-template-columns: repeat(auto-fill, minmax(170px, 1fr)); align-content: center;
+}
+@media (max-width: 1100px) { .v2 .campus-pane.bare .campus-grid { position: static; margin: 12px; } }
+.v2-navlink { font-size: 13px; color: var(--dim); text-decoration: none; padding: 6px 10px; border-radius: 999px; }
+.v2-navlink:hover, .v2-navlink:focus-visible { color: inherit; background: var(--tile); outline: none; }

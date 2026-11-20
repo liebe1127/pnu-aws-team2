@@ -842,3 +842,6 @@ body { background: var(--hud-bg); color: var(--hud-text); }
   @keyframes intro-fade { to { opacity: 0; } }
 }
 html[data-intro-seen='1'] .intro-splash { display: none; }
+
+/* 대시보드 브랜드 = 첫 화면 링크(글자 모양은 그대로) */
+a.brand { color: inherit; text-decoration: none; }

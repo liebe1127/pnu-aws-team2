@@ -10,6 +10,8 @@ import { pctColor } from '@/lib/campus-status';
 import * as api from '@/lib/api';
 import type { AskResponse, CampusSeries, HistoryItem, MetaResponse } from '@/lib/types';
 import { BatteryLogo, IntroSplash } from '@/components/Brand';
+import { EU, T, dataKind, meterDef, unitSuffix, useProfile } from '@/lib/terms';
+import { DEFAULT_DATASET, withDatasetHref } from '@/lib/dataset';
 import './v2.css';
 
 const CampusMapPane = dynamic(() => import('@/components/CampusMapPane'), {
@@ -49,6 +51,11 @@ function Card({ id, head, min, onMin, children }: { id: string; head: React.Reac
 
 export default function V2Page() {
   const [userId] = useState('u1');
+  const prof = useProfile(); // 현장 프로필(용어·단위). 부산대는 지금 문구 그대로
+  const isPnu = prof.id === DEFAULT_DATASET;
+  const primaryLabel = meterDef(prof.primary_meter ?? 'electricity').label;
+  // 브리핑(기본 호출)의 미터 = 현장 기준 미터. 부산대 = 전기
+  const baseMeter = isPnu ? 'electricity' : (prof.primary_meter ?? 'electricity');
   const [meta, setMeta] = useState<Meta | null>(null);
   const [brief, setBrief] = useState<AskResponse | null>(null);
   const [chat, setChat] = useState<Entry[]>([]); // AI 분석 대화(오래된 것부터)
@@ -139,7 +146,7 @@ export default function V2Page() {
   // 알림용: 기준 미터(전기) 말고 다른 미터(가스 …) 브리핑도 받아 둔다
   const [otherBriefs, setOtherBriefs] = useState<Record<string, AskResponse>>({});
   useEffect(() => {
-    (meta?.meters ?? []).filter((m) => m !== 'electricity').forEach((m) => {
+    (meta?.meters ?? []).filter((m) => m !== baseMeter).forEach((m) => {
       api.getBriefing(userId, m).then((b) => setOtherBriefs((o) => ({ ...o, [m]: b }))).catch(() => {});
     });
   }, [meta, userId]);
@@ -156,7 +163,7 @@ export default function V2Page() {
   // 예상 모델은 달마다 캠퍼스 전체가 같이 틀려서(예: 9월 전기 +21%) 예상 대비 %만 보면 모두가 뜬다
   // 기간은 미터마다 브리핑이 고른 달(campus_map 제목의 기간). 지운 알림(미터:번호)은 이 화면에만 저장
   const alerts = useMemo(() => {
-    const briefs: [string, AskResponse | null][] = [['electricity', brief], ...Object.entries(otherBriefs)];
+    const briefs: [string, AskResponse | null][] = [[baseMeter, brief], ...Object.entries(otherBriefs)];
     const info = (m: string) => meta?.meters_info?.find((x) => x.key === m);
     return briefs.flatMap(([m, b]) => {
       const w = b?.widgets.find((x) => x.type === 'campus_map');
@@ -167,9 +174,9 @@ export default function V2Page() {
       const relOf = (r: Row) => num(r.rel) ?? num(r.value);
       return (w.data as Row[]).filter((r) => (relOf(r) ?? -Infinity) >= (ref ? ALERT_PP_REF : ALERT_PP)).map((r) => {
         const code = String(r.building_code), v = relOf(r)!, raw = num(r.value);
-        const ex = m === 'electricity' ? candidates.find((c) => c.code === code)?.excess : null;
+        const ex = m === baseMeter ? candidates.find((c) => c.code === code)?.excess : null;
         return { key: `${m}:${code}`, meter: m, label, code, name: String(r.name), value: v, ref,
-          when: mon ? `${Number(mon)}월` : '', text: `캠퍼스보다 +${v.toFixed(1)}%p${raw != null ? ` · 예상 대비 ${pct(raw)}` : ''}${ex != null ? ` (${fmt(ex)} kWh)` : ''}` };
+          when: mon ? `${Number(mon)}월` : '', text: `캠퍼스보다 +${v.toFixed(1)}%p${raw != null ? ` · 예상 대비 ${pct(raw)}` : ''}${ex != null ? ` (${fmt(ex)} ${EU()})` : ''}` };
       });
     }).sort((a, b) => b.value - a.value);
   }, [brief, otherBriefs, meta, candidates]);
@@ -177,7 +184,7 @@ export default function V2Page() {
   useEffect(() => { try { setDismissed(JSON.parse(localStorage.getItem('v2.dismissed') || '[]')); } catch { /* 저장 불가 */ } }, []);
   const saveDismissed = (d: string[]) => { setDismissed(d); try { localStorage.setItem('v2.dismissed', JSON.stringify(d)); } catch { /* 저장 불가 */ } };
   const live = alerts.filter((a) => !dismissed.includes(a.key));
-  const nElec = live.filter((a) => a.meter === 'electricity').length;
+  const nElec = live.filter((a) => a.meter === baseMeter).length;
   const nGas = live.filter((a) => a.meter === 'gas').length;
   const [allAlerts, setAllAlerts] = useState(false);
   const shown = allAlerts ? live : live.filter((a) => live.filter((x) => x.meter === a.meter).indexOf(a) < ALERT_PER);
@@ -201,11 +208,13 @@ export default function V2Page() {
 
   // 건물 분석의 미터: 알림을 누르면 그 알림의 미터, 카드 머리의 전기·가스 버튼으로도 바꾼다. 미터마다 브리핑 기간(달)이 다르다
   const [meter, setMeter] = useState('electricity');
+  // 현장의 기준 미터(온실 = 난방(온수))로 시작. 부산대는 전기 그대로
+  useEffect(() => { if (prof.primary_meter && prof.id !== DEFAULT_DATASET) setMeter(prof.primary_meter); }, [prof.id, prof.primary_meter]);
   const meterInfo = (m: string) => meta?.meters_info?.find((x) => x.key === m);
   const meterLabel = (m: string) => meterInfo(m)?.label ?? (m === 'gas' ? '가스' : '전기');
-  const mMap = useMemo(() => (meter === 'electricity' ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map'), [meter, brief, otherBriefs]);
+  const mMap = useMemo(() => (meter === baseMeter ? brief : otherBriefs[meter])?.widgets.find((w) => w.type === 'campus_map'), [meter, brief, otherBriefs, baseMeter]);
   // 방별 데이터는 전기뿐(가스는 건물 단위만): 다른 미터를 보다가 3D 자세히 보기를 열면 알린다
-  useEffect(() => { if (detail && meter !== 'electricity') say(`방별 ${meterLabel(meter)} 데이터는 없어 전기로 보여요`, true); }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { if (detail && meter !== baseMeter) say(`방별 ${meterLabel(meter)} 데이터는 없어 전기로 보여요`, true); }, [detail]); // eslint-disable-line react-hooks/exhaustive-deps
   const briefRows = useMemo(() => (mMap?.data ?? []) as Row[], [mMap]);
   const briefMonth = mMap?.title.match(/\d{4}-(\d{2})-\d{2}\s*~/)?.[1];
   const briefStart = mMap?.title.match(/(\d{4}-\d{2}-\d{2})\s*~/)?.[1];
@@ -272,7 +281,7 @@ export default function V2Page() {
   const sel = picked ? mRows.find((r) => String(r.name) === picked) : undefined;
   const selCode = String(sel?.building_code ?? rows.find((r) => String(r.name) === picked)?.building_code ?? candidates.find((c) => c.name === picked)?.code ?? '');
   const selMeta = buildings.find((b) => codeOf(b) === selCode);
-  const selCand = meter === 'electricity' && !tlRows ? candidates.find((c) => c.code === selCode) : undefined;
+  const selCand = meter === baseMeter && !tlRows ? candidates.find((c) => c.code === selCode) : undefined;
   const selPct = num(sel?.value);
   const selRel = num(sel?.rel);
   const total = rows.length || buildings.length;
@@ -294,7 +303,7 @@ export default function V2Page() {
     goTo(String(b.name), codeOf(b));
   };
   const whyQ = (name: string) => tlRows
-    ? `${name} ${perLabel(cur, true)}${meter !== 'electricity' ? ` ${meterLabel(meter)}` : ''} 왜 많이 썼어?`
+    ? `${name} ${perLabel(cur, true)}${meter !== baseMeter ? ` ${meterLabel(meter)}` : ''} 왜 많이 썼어?`
     : meter !== 'electricity'
     ? `${name}${mMonth ? ` ${Number(mMonth)}월` : ''} ${meterLabel(meter)} 왜 많이 썼어?`
     : candidates.find((c) => c.name === name)?.q || `${name}${leadMonth ? ` ${Number(leadMonth.slice(5))}월` : ''} 왜 많이 썼어?`;
@@ -330,9 +339,9 @@ export default function V2Page() {
     원인: bName ? [whyQ(bName), `${bName} 새벽·주말 사용이 늘었어?`, '지난주 이상한 건물 있어?'] : ['지난주 이상한 건물 있어?'],
     비교: bName ? [`${bName} 비슷한 건물이랑 비교해 줘`, '면적당 전기 사용량 Top 5 건물'] : ['면적당 전기 사용량 Top 5 건물'],
     순위: ['최근 달 전기 사용량 Top 5 건물', '면적당 전기 사용량 Top 5 건물', '지난주 이상한 건물 있어?'],
-    추이: bName ? [`${bName} 최근 4주 전기 추이는?`, '캠퍼스 월별 전기 추이는?'] : ['캠퍼스 월별 전기 추이는?'],
+    추이: bName ? [`${bName} 최근 4주 ${primaryLabel} 추이는?`, `${T().site} 월별 ${primaryLabel} 추이는?`] : [`${T().site} 월별 ${primaryLabel} 추이는?`],
     절약: bName ? [`${bName} 어디서 아낄 수 있어?`, `${bName} 어떻게 해야 해?`] : [],
-    IT관: ['IT관에서 가장 많이 쓰는 방은?', '310호 8월 왜 많이 썼어?'],
+    ...(isPnu ? { IT관: ['IT관에서 가장 많이 쓰는 방은?', '310호 8월 왜 많이 썼어?'] } : {}), // 호실 데이터가 있는 현장만
     데이터: ['데이터 통합 현황'],
   };
   const chips = (TOPICS[topic] ?? sugg).filter((v, i, a) => v && a.indexOf(v) === i);
@@ -372,8 +381,9 @@ export default function V2Page() {
 
       {/* 상단 */}
       <header className="v2-nav">
-        <a className="v2-brand" href={`${BASE_PATH}/v2/`} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
+        <a className="v2-brand" href={withDatasetHref(`${BASE_PATH}/`)} aria-label="건전지 — 건강한 전기 지키미"><BatteryLogo className="v2-logo" />건전지<small>건강한 전기 지키미</small></a>
         <span className="v2-spacer" />
+        <a className="v2-navlink" href={withDatasetHref(`${BASE_PATH}/dashboard/`)} title="브리핑·조사 카드·저장이 있는 분석 대시보드">분석 대시보드 →</a>
         {/* 알림: 종을 누르면 알림 건물 번호가 왼쪽으로 펼쳐진다. 올리면 설명, 누르면 그 건물로, × = 알림 지우기 */}
         <div className={`v2-alerts${bellOpen ? ' open' : ''}`} ref={bellRef}>
           {bellOpen && (
@@ -410,18 +420,18 @@ export default function V2Page() {
       {/* 제목 + 건물 번호 */}
       <section className="v2-title" aria-live="polite">
         {/* 브리핑이 오기 전에는 제목 자리만 비워 둔다(잠깐 '부산대 장전캠퍼스'가 보였다가 바뀌던 깜빡임 방지) */}
-        <h1 style={!picked && !brief ? { visibility: 'hidden' } : undefined}>{picked ?? '부산대 장전캠퍼스'}<small>{selMeta ? `${selCode}동 · ${selMeta.use ?? ''}${selMeta.sqm ? ` · ${fmt(selMeta.sqm)} m²` : ''}` : `건물 ${total}개 · 전기`}</small></h1>
+        <h1 style={!picked && !brief ? { visibility: 'hidden' } : undefined}>{picked ?? (meta?.name || (isPnu ? '부산대 장전캠퍼스' : ''))}<small>{selMeta ? `${selCode}${unitSuffix()} · ${selMeta.use ?? ''}${selMeta.sqm ? ` · ${fmt(selMeta.sqm)} m²` : ''}` : `${T().unit} ${total}개 · ${primaryLabel}`}</small></h1>
       </section>
 
       {/* 왼쪽: 건물 분석 · 캠퍼스 (LLM 없이 브리핑·meta 값으로) */}
       <aside className="v2-left">
-        <Card id="b" head={<><b>건물 분석</b>
+        <Card id="b" head={<><b>{T().unit} 분석</b>
           {(meta?.meters?.length ?? 0) > 1 && (
             <span className="v2-meters" role="radiogroup" aria-label="미터">
               {meta!.meters!.map((m) => <button key={m} role="radio" aria-checked={meter === m} className={meter === m ? 'on' : ''} onClick={() => setMeter(m)}>{meterLabel(m)}</button>)}
             </span>
           )}
-          <small>{perText ? `${perText} · ` : ''}{meterInfo(meter)?.reliability === 'reference' ? '참고용' : tlRows ? '가상' : '가상 데이터'}</small></>} min={mins.includes('b')} onMin={toggleMin}>
+          <small>{perText ? `${perText} · ` : ''}{meterInfo(meter)?.reliability === 'reference' ? '참고용' : isPnu ? (tlRows ? '가상' : '가상 데이터') : dataKind()}</small></>} min={mins.includes('b')} onMin={toggleMin}>
           {!picked ? <p className="v2-empty">지도에서 건물을 고르세요</p> : (
             <>
               <div className="v2-stat">
@@ -429,8 +439,8 @@ export default function V2Page() {
                 <div className="r"><b>{sel ? (sel.level === 'normal' ? '정상' : '주의') : '–'}</b><span>{selCand ? '우선 조사' : '상태'}</span></div>
               </div>
               <div className="v2-tiles">
-                <div><small>초과 사용</small><b>{selCand?.excess != null ? `${fmt(selCand.excess)}` : '–'}<em>{selCand?.excess != null ? ' kWh' : ''}</em></b></div>
-                <div><small>사용 패턴</small><b className="sm">{sel?.cluster ? String(sel.cluster) : '–'}</b></div>
+                <div><small>초과 사용</small><b>{selCand?.excess != null ? `${fmt(selCand.excess)}` : '–'}<em>{selCand?.excess != null ? ` ${EU()}` : ''}</em></b></div>
+                {sel?.cluster ? <div><small>사용 패턴</small><b className="sm">{String(sel.cluster)}</b></div> : null}
                 <div><small>{selMeta?.use ?? '같은 용도'} 순위</small><b>{rank >= 0 ? `${rank + 1}/${peers.length}` : '–'}</b></div>
                 <div><small>용도 중앙값</small><b>{pct(median)}</b></div>
               </div>
@@ -450,20 +460,20 @@ export default function V2Page() {
             </>
           )}
         </Card>
-        <Card id="c" head={<><b>캠퍼스</b><small>{meta?.period ? `${md(meta.period[0])}–${md(meta.period[1])}` : ''}</small></>} min={mins.includes('c')} onMin={toggleMin}>
+        <Card id="c" head={<><b>{T().site}</b><small>{meta?.period ? `${md(meta.period[0])}–${md(meta.period[1])}` : ''}</small></>} min={mins.includes('c')} onMin={toggleMin}>
           <div className="v2-tiles three">
             <div><small>정상</small><b>{normal}</b></div>
             <div><small>주의</small><b className="lime">{warn.length}</b></div>
             <div><small>우선 조사</small><b>{candidates.length}</b></div>
           </div>
           <div className="v2-histo">
-            <small>건물별 예상 대비 분포{selBin >= 0 ? ' · 강조 = 고른 건물' : ''}</small>
+            <small>{T().unit}별 예상 대비 분포{selBin >= 0 ? ' · 강조 = 고른 건물' : ''}</small>
             <div>{hist9.map((h, i) => <i key={i} className={i === selBin ? 'on' : ''} style={{ height: `${(h / hiMax) * 100}%` }} title={`${bins[i]}%~ · ${h}곳`} />)}</div>
           </div>
           {monthly.length > 0 && (
-            <div className="v2-months" aria-label="캠퍼스 월별 전기 사용량(MWh)">
-              <small>월별 전기 · 합계 {fmt(Math.round(monthly.reduce((a, m) => a + m.kwh, 0) / 1000))} MWh</small>
-              <div>{monthly.map((m) => <i key={m.month} className={m.month === (tlRows ? ser?.periods[cur]?.start.slice(0, 7) : leadMonth) ? 'on' : ''} title={`${Number(m.month.slice(5))}월 ${fmt(Math.round(m.kwh / 1000))} MWh · 누르면 지도를 이 달로`}
+            <div className="v2-months" aria-label={`${T().site} 월별 ${primaryLabel} 사용량`}>
+              <small>월별 {primaryLabel} · 합계 {isPnu ? `${fmt(Math.round(monthly.reduce((a, m) => a + m.kwh, 0) / 1000))} MWh` : `${fmt(Math.round(monthly.reduce((a, m) => a + m.kwh, 0)))} ${EU()}`}</small>
+              <div>{monthly.map((m) => <i key={m.month} className={m.month === (tlRows ? ser?.periods[cur]?.start.slice(0, 7) : leadMonth) ? 'on' : ''} title={`${Number(m.month.slice(5))}월 ${isPnu ? `${fmt(Math.round(m.kwh / 1000))} MWh` : `${fmt(Math.round(m.kwh))} ${EU()}`} · 누르면 지도를 이 달로`}
                 onClick={() => { setPlaying(false); setUnit('month'); const k = series[`${meter}:month`]?.periods.findIndex((p) => p.start.startsWith(m.month)); setTi(k != null && k >= 0 ? k : Number(m.month.slice(5)) - 1); }}><b style={{ height: `${(m.kwh / mMax) * 100}%` }} /><span>{Number(m.month.slice(5))}</span></i>)}</div>
             </div>
           )}
