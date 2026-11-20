@@ -15,6 +15,10 @@ class LLMError(Exception):
     pass
 
 
+class GuardrailBlocked(LLMError):
+    """Bedrock Guardrail이 입력 또는 출력을 막음. str(e) = 가드레일에 설정한 차단 문구(사용자에게 그대로 보여 줌)."""
+
+
 def _callbacks() -> list:
     from .observability import langfuse_handler
 
@@ -28,16 +32,22 @@ class BedrockLLM:
             raise LLMError("BEDROCK_MODEL_ID 환경변수가 필요합니다 (Bedrock 콘솔에서 확인한 모델/추론 프로필 ID)")
         from langchain_aws import ChatBedrockConverse
 
+        # 가드레일은 messages(질문·대화 이력·도구 결과)와 모델 출력을 검사한다. system 프롬프트는 검사하지 않는다.
+        guard = ({"guardrailIdentifier": config.GUARDRAIL_ID, "guardrailVersion": config.GUARDRAIL_VERSION}
+                 if config.GUARDRAIL_ID and config.GUARDRAIL_VERSION else None)
         self.model = ChatBedrockConverse(model=config.BEDROCK_MODEL_ID, region_name=config.AWS_REGION,
-                                         temperature=0, max_tokens=2000)
+                                         temperature=0, max_tokens=2000, guardrail_config=guard)
 
     def complete(self, system: str, user: str, name: str = "llm") -> str:
         from langchain_core.messages import HumanMessage, SystemMessage
 
         msg = self.model.invoke([SystemMessage(system), HumanMessage(user)],
                                 config={"callbacks": _callbacks(), "run_name": name})
-        return msg.content if isinstance(msg.content, str) else "".join(
+        text = msg.content if isinstance(msg.content, str) else "".join(
             p.get("text", "") for p in msg.content if isinstance(p, dict))
+        if (msg.response_metadata or {}).get("stopReason") == "guardrail_intervened":
+            raise GuardrailBlocked(text.strip() or "요청을 처리할 수 없습니다.")
+        return text
 
 
 class ClaudeCLILLM:

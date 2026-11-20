@@ -18,6 +18,9 @@ PERIOD = META.get("period") or ["", ""]
 LLM_PROVIDER = os.environ.get("LLM_PROVIDER", "bedrock")
 BEDROCK_MODEL_ID = os.environ.get("BEDROCK_MODEL_ID") or os.environ.get("MODEL_ID", "")  # 콘솔에서 확인한 모델 또는 추론 프로필 ID
 AWS_REGION = os.environ.get("AWS_REGION", "ap-northeast-2")
+# Bedrock Guardrail (infra/07_guardrail.sh → 04_lambda_create.sh가 넣는 값). 둘 다 있을 때만 Bedrock 호출에 적용
+GUARDRAIL_ID = os.environ.get("GUARDRAIL_ID", "")
+GUARDRAIL_VERSION = os.environ.get("GUARDRAIL_VERSION", "")
 CLI_MODEL = os.environ.get("CLI_MODEL", "claude-sonnet-5-5")
 
 # 조회 엔진: duckdb(로컬 Parquet, Lambda 이미지에 포함) | athena
