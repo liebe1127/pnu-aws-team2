@@ -12,6 +12,7 @@ inclusion: always
 - Frontend: Next.js 정적 export(out/) + Recharts(shadcn/ui 차트), S3 + CloudFront로 배포. API 주소 = NEXT_PUBLIC_API_URL
 - 관측: Langfuse Cloud (LANGFUSE_PUBLIC_KEY/SECRET_KEY 있을 때만)
 - 로컬 개발: DuckDB(Parquet) + Claude CLI(`LLM_PROVIDER=claude_cli`), `python -m backend.server`. Lambda에서는 Athena·Bedrock·DynamoDB 자동 선택
+- 속도(2026-11-20): 고정 도구(분석·트윈)는 Lambda 패키지에 넣은 정적 Parquet을 DuckDB로 조회하고 결과를 메모리 캐시한다. LLM이 쓴 자유 SQL(sql 도구)은 Athena로 실행한다. 데이터를 바꾸면 백엔드를 다시 배포해야 반영된다
 
 ## 규칙
 - Athena 쿼리는 SELECT만, LIMIT 강제

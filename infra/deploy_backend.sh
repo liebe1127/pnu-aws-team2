@@ -7,11 +7,11 @@ ZIP="$ROOT_DIR/.build/backend.zip"
 rm -rf "$BUILD" "$ZIP"
 mkdir -p "$BUILD"
 
-# Lambda(Linux x86_64, Python 3.12)용 바이너리로 설치. Mac에서 그냥 pip install 하면 import 에러 남
+# Lambda Python 3.12 = AL2023(glibc 2.34). DuckDB 검증 버전의 manylinux_2_28 wheel과 기존 wheel 모두 허용.
 if [ -f "$ROOT_DIR/backend/requirements.txt" ]; then
   echo "의존성 설치 중..."
   python3 -m pip install -r "$ROOT_DIR/backend/requirements.txt" -t "$BUILD" \
-    --platform manylinux2014_x86_64 --implementation cp --python-version 3.12 \
+    --platform manylinux_2_28_x86_64 --platform manylinux2014_x86_64 --implementation cp --python-version 3.12 \
     --only-binary=:all: --upgrade --quiet
 fi
 
@@ -19,13 +19,32 @@ fi
 rsync -a --exclude '__pycache__' --exclude '.gitkeep' --exclude 'requirements.txt' --exclude 'meta/' \
   "$ROOT_DIR/backend/" "$BUILD/backend/"
 printf 'from backend.handler import lambda_handler as handler  # noqa: F401\n' > "$BUILD/handler.py"
-# 기준일·데이터 품질 등 메타 JSON (분석 데이터 자체는 Athena)
+# 기준일·메타와 동일 snapshot의 정적 조회 표. 자유 SQL은 Athena를 계속 사용한다.
 mkdir -p "$BUILD/backend/meta"
 cp "$ROOT_DIR/data/meta.json" "$BUILD/backend/meta/"
 [ -f "$ROOT_DIR/data/twin_anomalies.json" ] && cp "$ROOT_DIR/data/twin_anomalies.json" "$BUILD/backend/meta/"  # IT관 트윈: 팀이 심은 이상·기준일
+# 필수 파일 누락 시 오래된 Athena 경로로 조용히 배포하지 않고 중단한다.
+for table in buildings energy_daily energy_hourly load_shape model_coefs it_rooms it_room_hourly it_room_daily it_room_monthly; do
+  if [ ! -f "$ROOT_DIR/data/$table.parquet" ]; then
+    echo "Missing static data: data/$table.parquet" >&2
+    exit 1
+  fi
+  cp "$ROOT_DIR/data/$table.parquet" "$BUILD/backend/meta/"
+done
+
 if [ -d "$ROOT_DIR/prompts" ]; then
   rsync -a --exclude '.gitkeep' "$ROOT_DIR/prompts/" "$BUILD/prompts/"
 fi
+
+# Lambda zip의 압축 해제 크기 제한(250 MiB). 업로드 전에 검사한다.
+python3 - "$BUILD" <<'PY_SIZE'
+from pathlib import Path
+import sys
+size = sum(p.stat().st_size for p in Path(sys.argv[1]).rglob("*")
+           if p.is_file() and p.suffix != ".pyc" and "__pycache__" not in p.parts)
+if size >= 250 * 1024 * 1024:
+    raise SystemExit(f"Lambda package exceeds 250 MiB: {size / 1024**2:.1f} MiB")
+PY_SIZE
 
 if command -v zip >/dev/null; then
   (cd "$BUILD" && zip -qr "$ZIP" . -x '*.pyc' -x '*/__pycache__/*')
