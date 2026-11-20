@@ -44,7 +44,8 @@ else
 fi
 
 # Function URL (인증 NONE, CORS 허용)
-CORS='{"AllowOrigins":["*"],"AllowMethods":["GET","POST"],"AllowHeaders":["content-type"],"MaxAge":3600}'
+# api-contract v2: DELETE /dashboard, x-api-key 헤더(TEAM2_API_KEY 설정 시)
+CORS='{"AllowOrigins":["*"],"AllowMethods":["GET","POST","DELETE"],"AllowHeaders":["content-type","x-api-key"],"MaxAge":3600}'
 if aws lambda get-function-url-config --function-name "$FUNC_NAME" >/dev/null 2>&1; then
   aws lambda update-function-url-config --function-name "$FUNC_NAME" --cors "$CORS" >/dev/null
 else
