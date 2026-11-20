@@ -53,3 +53,38 @@ CREATE EXTERNAL TABLE IF NOT EXISTS team2.team2_building (
 )
 STORED AS PARQUET
 LOCATION 's3://team2-data-<ACCOUNT_ID>/data/team2_building/';
+
+CREATE EXTERNAL TABLE IF NOT EXISTS team2.team2_daily_model (
+  building_id   string,
+  site_id       string,
+  meter         string,
+  `date`        date,
+  actual_kwh    double,
+  expected_kwh  double,
+  residual      double,
+  residual_z    double,
+  avg_temp      double,
+  is_holiday    boolean,
+  is_weekend    boolean
+)
+STORED AS PARQUET
+LOCATION 's3://team2-data-<ACCOUNT_ID>/data/team2_daily_model/';
+
+CREATE EXTERNAL TABLE IF NOT EXISTS team2.team2_building_profile (
+  building_id     string,
+  site_id         string,
+  primary_use     string,
+  sub_use         string,
+  sqm             double,
+  cluster_id      int,
+  avg_daily_kwh   double,
+  kwh_per_sqm     double,
+  usage_pctl      double,
+  base_load       double,
+  peak_load       double,
+  weekend_ratio   double,
+  slope_per_degc  double,
+  heating_slope   double
+)
+STORED AS PARQUET
+LOCATION 's3://team2-data-<ACCOUNT_ID>/data/team2_building_profile/';
