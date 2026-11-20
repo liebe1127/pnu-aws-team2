@@ -23,8 +23,6 @@ import CampusPlan from './CampusPlan';
 import { FREE_AT, campusOpacity } from './Building3D';
 import type { CampusBuilding, CampusFile, CampusStatus } from './Campus';
 
-// 캠퍼스 이상 강조: 건물별 상태 API가 생기면 그 값으로 채운다. 근거 없는 고정 강조는 두지 않는다(IT관만 강조).
-const CAMPUS_ALERTS = new Map<string, string>();
 const BASE_PATH = process.env.NEXT_PUBLIC_BASE_PATH || '';
 
 const Building3D = dynamic(() => import('./Building3D'), { ssr: false, loading: () => <div className="itg-loading" role="status">3D 장면을 불러오는 중…</div> });
@@ -111,7 +109,7 @@ export default function ItgwanApp() {
   const pendingLead = useRef<UiAnomaly | null>(null); // 캠퍼스 버튼: IT관에 도착하면 이 이상으로 이동
   const goLeadRef = useRef<((a: UiAnomaly) => void) | null>(null);
 
-  // ---- 첫 화면 스크롤 서사: 캠퍼스(0) → IT관 하강(0.35) → 3/4 외관(0.7) → 대시보드(1). 캔버스는 고정, 스크롤 진행도가 카메라를 이끈다 ----
+  // ---- 첫 화면 서사: 캠퍼스(0) → IT관 하강(0.35) → 3/4 외관(0.7) → 대시보드(1). 페이지 스크롤 없음: IT관을 누르면 진행도가 시간에 따라 움직여 카메라를 이끈다 ----
   const [campus, setCampus] = useState<CampusFile | null>(null);
   const [campusRetry, setCampusRetry] = useState(0);
   const [campusMetaState, setCampusMetaState] = useState<'loading' | 'ready' | 'failed'>('loading');
@@ -121,7 +119,9 @@ export default function ItgwanApp() {
   const [campusMapFailed, setCampusMapFailed] = useState(false);
   const [campusData, setCampusData] = useState<Set<string>>(new Set());
   const campusNames = useRef<Map<string, string>>(new Map()); // 건물 번호 → 백엔드 건물 이름(질문용)
-  const campusStatus: CampusStatus = useMemo(() => ({ data: campusData, alerts: CAMPUS_ALERTS }), [campusData]);
+  // 캠퍼스 이상 강조 = 브리핑 campus_map의 '주의'(level warn) 건물. 태그가 아니라 건물 자체를 칠한다(Campus.tsx)
+  const [campusAlerts, setCampusAlerts] = useState<Map<string, string>>(new Map());
+  const campusStatus: CampusStatus = useMemo(() => ({ data: campusData, alerts: campusAlerts }), [campusData, campusAlerts]);
   const scroll = useRef(0);
   const rootRef = useRef<HTMLDivElement>(null);
   const overlay = useRef<HTMLDivElement>(null);
@@ -157,6 +157,11 @@ export default function ItgwanApp() {
       setCampusMetaState('ready');
     }).catch(() => setCampusMetaState('failed'));
     apiGet<AskResponse>('/briefing?userId=campus').then((b) => {
+      const rows = b.widgets?.find((w) => w.type === 'campus_map')?.data ?? [];
+      setCampusAlerts(new Map(rows.filter((r) => r.level === 'warn' || r.level === 'alert').map((r) => {
+        const v = typeof r.value === 'number' ? r.value : null;
+        return [String(r.building_code), `주의 · 예상 대비 ${v !== null ? `${v > 0 ? '+' : ''}${v.toFixed(1)}%` : '증가'}`] as [string, string];
+      })));
       const row = b.widgets?.find((w) => w.type === 'bar' && w.y === 'excess_kwh')?.data?.[0];
       if (!row?.q) return;
       const name = String(row.label);
@@ -164,43 +169,52 @@ export default function ItgwanApp() {
       setBriefLead({ name, q: String(row.q), month: String(row.month ?? ''), pct: typeof map?.value === 'number' ? (map.value as number) : null });
     }).catch(() => setBriefLead(null));
   }, [campusRetry]);
-  useEffect(() => {
-    let snap: ReturnType<typeof setTimeout> | undefined;
-    let lastY = scrollY;
-    const on = () => {
-      const downward = scrollY > lastY;
-      lastY = scrollY;
-      const max = document.documentElement.scrollHeight - innerHeight;
-      const p = max > 0 ? Math.min(1, Math.max(0, scrollY / max)) : 1;
-      scroll.current = p;
-      const el = rootRef.current;
-      if (el) {
-        const cap = Math.min(1, Math.max(0, (p - 0.22) / 0.12)) * (1 - Math.min(1, Math.max(0, (p - 0.6) / 0.12)));
-        el.style.setProperty('--cap', cap.toFixed(3));
-        el.style.setProperty('--map', campusOpacity(p).toFixed(3));
-        // 패널 등장: 캠퍼스가 사라지기 시작할 때(0.6)부터 끝(0.97)까지. 끝에서는 완전히 고정(1)
-        const enter = p >= FREE_AT ? 1 : Math.min(1, Math.max(0, (p - 0.6) / 0.37));
-        el.style.setProperty('--enter', enter.toFixed(3));
-        el.classList.toggle('hud-off', enter < 0.02);
-        el.classList.toggle('cmp-off', enter > 0.35); // 캠퍼스 단계 버튼·머리글은 패널이 들어오면 비켜 준다
-      }
-      setFree(p >= FREE_AT);
-      document.body.style.cursor = '';
-      // 거의 다 내려왔으면 끝까지 붙여 준다(스냅)
-      clearTimeout(snap);
-      if (downward && p > 0.8 && p < FREE_AT) snap = setTimeout(() => scrollTo({ top: max, behavior: 'smooth' }), 200);
+  // 진행도 p(0 = 캠퍼스, 1 = IT관)를 화면에 반영한다. 페이지 스크롤은 없고, IT관 클릭·버튼이 p를 시간에 따라 움직인다(animateTo)
+  const applyProgress = useCallback((p: number) => {
+    scroll.current = p;
+    const el = rootRef.current;
+    if (el) {
+      const cap = Math.min(1, Math.max(0, (p - 0.22) / 0.12)) * (1 - Math.min(1, Math.max(0, (p - 0.6) / 0.12)));
+      el.style.setProperty('--cap', cap.toFixed(3));
+      el.style.setProperty('--map', campusOpacity(p).toFixed(3));
+      // 패널 등장: 캠퍼스가 사라지기 시작할 때(0.6)부터 끝(0.97)까지. 끝에서는 완전히 고정(1)
+      const enter = p >= FREE_AT ? 1 : Math.min(1, Math.max(0, (p - 0.6) / 0.37));
+      el.style.setProperty('--enter', enter.toFixed(3));
+      el.classList.toggle('hud-off', enter < 0.02);
+      el.classList.toggle('cmp-off', enter > 0.35); // 캠퍼스 단계 버튼·머리글은 패널이 들어오면 비켜 준다
+    }
+    setFree(p >= FREE_AT);
+    document.body.style.cursor = '';
+  }, []);
+  const anim = useRef<number | null>(null);
+  /** 진행도를 target까지 예전 스크롤 하강과 같은 길로 움직인다. 전체(0↔1) 약 3.2초, ease-in-out. 모션 줄이기 설정이면 바로 이동 */
+  const animateTo = useCallback((target: number) => {
+    if (anim.current != null) cancelAnimationFrame(anim.current);
+    anim.current = null;
+    const from = scroll.current;
+    if (matchMedia('(prefers-reduced-motion: reduce)').matches || Math.abs(target - from) < 1e-3) { applyProgress(target); return; }
+    const dur = 3200 * Math.abs(target - from);
+    const t0 = performance.now();
+    const ease = (t: number) => (t < 0.5 ? 4 * t * t * t : 1 - (-2 * t + 2) ** 3 / 2);
+    const step = (now: number) => {
+      const t = Math.min(1, (now - t0) / dur);
+      applyProgress(from + (target - from) * ease(t));
+      anim.current = t < 1 ? requestAnimationFrame(step) : null;
     };
-    on();
-    addEventListener('scroll', on, { passive: true });
+    anim.current = requestAnimationFrame(step);
+  }, [applyProgress]);
+  useEffect(() => {
+    applyProgress(scroll.current);
+    const on = () => applyProgress(scroll.current);
     addEventListener('resize', on);
-    return () => { removeEventListener('scroll', on); removeEventListener('resize', on); clearTimeout(snap); };
-  }, [file, usage]);
-  const skip = () => scrollTo({ top: document.documentElement.scrollHeight, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    return () => { removeEventListener('resize', on); if (anim.current != null) cancelAnimationFrame(anim.current); };
+  }, [file, usage, applyProgress]);
+  const skip = () => animateTo(1);
   const backToCampus = () => {
     stopDirect(); setPlaying(false); setAnswer(null); pendingLead.current = null;
     const url = new URL(location.href); url.searchParams.delete('room'); url.hash = '';
     history.replaceState(null, '', `${url.pathname}${url.search}`);
-    scrollTo({ top: 0, behavior: matchMedia('(prefers-reduced-motion: reduce)').matches ? 'instant' : 'smooth' });
+    animateTo(0);
   };
   // 캠퍼스로 돌아가면 IT관은 외관 첫 구도로 되돌려 둔다(다시 내려왔을 때 이어지게)
   useEffect(() => {
@@ -280,7 +294,7 @@ export default function ItgwanApp() {
     const room = new URLSearchParams(location.search).get('room');
     if (room || location.hash === '#it') {
       pendingRoom.current = room;
-      requestAnimationFrame(() => scrollTo({ top: document.documentElement.scrollHeight, behavior: 'instant' }));
+      requestAnimationFrame(() => applyProgress(1)); // 링크로 바로 들어오면 하강 없이 IT관
     }
   }, [usage, file]);
   useEffect(() => {
@@ -581,7 +595,6 @@ export default function ItgwanApp() {
 
   return (
     <>
-    <div className="itg-scrollspace" aria-hidden="true" />
     <div className={`itg-root ${free ? 'free' : 'story'}${answer ? ' answering' : ''}${asking ? ' asking' : ''}${selRoom ? ' room-open' : ''}`} ref={rootRef}>
       <div className="itg-canvas">
         {webgl ? (
@@ -706,7 +719,7 @@ export default function ItgwanApp() {
       )}
 
       <footer className="itg-bottom" ref={bottomRef} inert={!free}>
-        <div className="itg-help">{webgl ? '드래그: 회전 · 휠: 캠퍼스 이동 · ' : ''}← →: 1시간 · Shift + ← →: 1주 · Esc: 닫기</div>
+        <div className="itg-help">{webgl ? '드래그: 회전 · ' : ''}← →: 1시간 · Shift + ← →: 1주 · Esc: 닫기</div>
         {weekError && <div className="itg-ask-status" role="alert">{fmtDay(weekError.date)} 주를 불러오지 못했습니다. 현재 날짜는 유지됩니다. <button className="itg-retry" disabled={weekBusy} onClick={() => goDate(weekError.date, weekError.h)}>주 다시 불러오기</button></div>}
         <div className="itg-time">
           <button className="itg-play" disabled={weekBusy} onClick={() => { stopDirect(); setPlaying((p) => !p); }} aria-label={playing ? '일시정지' : '재생'}>
@@ -779,11 +792,11 @@ export default function ItgwanApp() {
         <div className="rose" ref={rose}><b className="dir-n">N</b><b className="dir-e">E</b><b className="dir-s">S</b><b className="dir-w">W</b><i className="needle" /></div>
       </div>
 
-      {/* 스크롤 단계 겹침: 배지·툴팁(Campus가 직접 그림), IT관 캡션, 출처, 건너뛰기 */}
+      {/* 캠퍼스 단계 겹침: 배지·툴팁(Campus가 직접 그림), IT관 캡션, 출처, 건너뛰기 */}
       <div className="cmp-overlay" ref={overlay}><div className="cmp-tip" /></div>
       {!free && (
         <header className="cmp-head">
-          <div><b>부산대학교 캠퍼스 에너지</b><span>휠: IT관 진입 · 건물 클릭: 원인 조사</span>
+          <div><b>부산대학교 캠퍼스 에너지</b><span>IT관(102) 클릭: 안으로 이동 · 다른 건물 클릭: 원인 조사</span>
             {campusMetaState === 'loading' && <p className="cmp-status" role="status">건물 목록 연결 중…</p>}
             {(campusMetaState === 'failed' || campusMapFailed) && <p className="cmp-status" role="status">{campusMapFailed ? '캠퍼스 지도' : '건물 목록'}를 불러오지 못했습니다. <button onClick={() => setCampusRetry((n) => n + 1)}>다시 불러오기</button></p>}
           </div>

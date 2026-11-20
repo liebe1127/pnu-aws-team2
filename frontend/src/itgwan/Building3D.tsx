@@ -48,6 +48,8 @@ const sstep = (e0: number, e1: number, x: number) => { const t = Math.min(1, Mat
 /** 스크롤 진행도 → 캠퍼스 불투명도(0.42~0.68 사이에 사라짐) */
 export const campusOpacity = (p: number) => 1 - 0.5 * sstep(0.2, 0.36, p) - 0.5 * sstep(0.45, 0.66, p); // 하강하며 반투명 → 사라짐
 export const FREE_AT = 0.985;
+/** 호실 클릭은 IT관까지 다 내려온 뒤에만(캠퍼스 단계 클릭은 캠퍼스 지도가 받는다) */
+const canPickRooms = (p: { scroll?: React.MutableRefObject<number> }) => !p.scroll || p.scroll.current >= FREE_AT;
 
 function shapeOf(poly: number[][]) {
   const s = new THREE.Shape();
@@ -166,8 +168,9 @@ function RoomBlock({ room, props, dim }: { room: Room; props: SceneProps; dim: b
       position={[(room.x + room.w / 2) * S - CX, 0.1, (room.y + room.h / 2) * S - CZ]}
       scale={[Math.max(0.01, (room.w - pad) * S * 1.02), 0.05, Math.max(0.01, (room.h - pad) * S * 1.02)]}
       castShadow={props.shadows}
-      onClick={(e) => { if (!metered || dim) return; e.stopPropagation(); props.onPickRoom(room.id); }}
-      onPointerOver={(e) => { if (metered && !dim) { e.stopPropagation(); document.body.style.cursor = 'pointer'; } }}
+      // 캠퍼스 단계(하강 전)에는 호실을 고르지 않고 클릭을 캠퍼스 지도(IT관 → 하강)로 넘긴다
+      onClick={(e) => { if (!metered || dim || !canPickRooms(props)) return; e.stopPropagation(); props.onPickRoom(room.id); }}
+      onPointerOver={(e) => { if (metered && !dim && canPickRooms(props)) { e.stopPropagation(); document.body.style.cursor = 'pointer'; } }}
       onPointerOut={() => { document.body.style.cursor = ''; }}
     >
       <boxGeometry args={[1, 1, 1]} />
@@ -309,8 +312,10 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
   const keys = useMemo(() => {
     const front = { pos: new THREE.Vector3(10.5, 0.45, -13.2), tgt: new THREE.Vector3(1.4, 3.5, -0.6) };
     if (!frame) return [front];
-    const d = Math.max(frame.size.z / 0.72, frame.size.x / (0.72 * 1.6)) * 0.86;
-    const c0 = frame.center.clone();
+    // 넓은 화면: 오른쪽 사이드 패널(캠퍼스 전기·먼저 확인) 자리를 비우고 지도를 남은 영역 가운데에 둔다(조금 멀리, 오른쪽을 겨냥 = 지도는 왼쪽으로)
+    const side = typeof window !== 'undefined' && window.innerWidth > 900;
+    const d = Math.max(frame.size.z / 0.72, frame.size.x / (0.72 * 1.6)) * (side ? 0.98 : 0.86);
+    const c0 = frame.center.clone().add(new THREE.Vector3(side ? frame.size.x * 0.11 : 0, 0, 0));
     return [
       { pos: c0.clone().add(new THREE.Vector3(0, d * 0.94, d * 0.34)), tgt: c0 },
       { pos: new THREE.Vector3(22, 34, -46), tgt: new THREE.Vector3(0, 2, 0) },
@@ -319,7 +324,7 @@ function CameraRig({ props, explode }: { props: SceneProps; explode: React.Mutab
   }, [frame]);
   const cur = useRef<{ pos: THREE.Vector3; tgt: THREE.Vector3 } | null>(null);
   const wasFree = useRef(true);
-  useEffect(() => { if (cc.current) cc.current.mouseButtons.wheel = 0; }, []); // 휠 = 페이지 스크롤(위로 굴리면 캠퍼스로 복귀)
+  useEffect(() => { if (cc.current) cc.current.mouseButtons.wheel = 0; }, []); // 휠은 쓰지 않음(캠퍼스 ↔ IT관 이동은 클릭·버튼)
   useFrame((_, dt) => {
     const c = cc.current;
     if (c && props.onAzimuth) props.onAzimuth(((-c.azimuthAngle * 180) / Math.PI + 360) % 360); // 카메라가 +Z(남)에서 볼 때 azimuth 0 = 북쪽을 봄
@@ -388,11 +393,22 @@ function Scene(props: SceneProps) {
           <pointLight position={[0, 9, -8]} color="#ff7300" intensity={pal.point / 2} distance={16} decay={2} />
         </>
       )}
-      <group>
-        {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={fade} />)}
+      {/* 캠퍼스 지도에서 IT관 자리는 이 3D 모델이 차지한다 → 캠퍼스 단계에서 모델을 누르면 IT관(102) 클릭 = 하강 */}
+      <group
+        onClick={(e) => {
+          if (canPickRooms(props) || !props.onCampusPick) return;
+          const me = props.campus?.buildings.find((b) => b.code === '102');
+          if (!me) return;
+          e.stopPropagation(); props.onCampusPick(me);
+        }}
+        onPointerOver={(e) => { if (!canPickRooms(props) && props.onCampusPick) { e.stopPropagation(); document.body.style.cursor = 'pointer'; } }}
+        onPointerOut={() => { if (!canPickRooms(props)) document.body.style.cursor = ''; }}>
+        <group>
+          {shown.map((f) => <FloorGroup key={f.level} floor={f} props={props} explode={explode} fade={fade} />)}
+        </group>
+        <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
+          sky={sky} fade={fade} onPickRoom={props.onPickRoom} canPick={() => canPickRooms(props)} mode={pal.mode} />
       </group>
-      <Exterior floors={props.floors} usage={props.usage} hour={props.hour} norm={props.norm} alertRooms={props.activeAlerts}
-        sky={sky} fade={fade} onPickRoom={props.onPickRoom} mode={pal.mode} />
       {/* 지면: 검정 원판 + 희미한 격자(계측 무대) + 바닥 조준 원 */}
       <mesh rotation-x={-Math.PI / 2} position={[0, -0.02, 0]} onClick={(e) => { if ((!props.scroll || props.scroll.current >= FREE_AT) && e.delta <= 4) { e.stopPropagation(); props.onClearSelection?.(); } }}>
         <circleGeometry args={[60, 64]} />

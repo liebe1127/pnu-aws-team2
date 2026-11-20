@@ -132,7 +132,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
     els.current = badges.map(({ b }) => {
       const e = document.createElement('span');
       const z = b.zone ?? 1;
-      e.className = `cmp-badge${b.code === '102' ? ' me' : ''}${status.alerts.has(b.code!) ? ' alert' : ''}`;
+      e.className = `cmp-badge${b.code === '102' ? ' me' : ''}`; // 주의 건물은 태그가 아니라 건물 색으로 표시
       e.style.setProperty('--zone', MAP.zone[z] ?? PM.ink); // 구역 색은 배지 왼쪽 띠로만
       e.textContent = b.code!;
       box.appendChild(e);
@@ -149,7 +149,7 @@ export default function Campus({ campus, status, visible, overlay, onPick, mode 
   useFrame(({ clock }) => {
     const o = visible.current;
     if (grp.current) grp.current.visible = o > 0.01;
-    mats.b.forEach((m, i) => { m.opacity = o * (groups[i].color === 'alert' ? 0.55 : mode === 'light' ? 0.85 : 0.4); });
+    mats.b.forEach((m, i) => { m.opacity = o * (groups[i].color === 'alert' ? 0.9 : mode === 'light' ? 0.85 : 0.4); });
     mats.e.forEach((m, i) => { m.opacity = o * (groups[i].color === 'plain' ? (mode === 'light' ? 0.5 : 0.35) : 0.75); });
     mats.road.opacity = o; mats.casing.opacity = o; mats.ground.opacity = o;
     const t = clock.elapsedTime;
