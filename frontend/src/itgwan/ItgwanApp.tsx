@@ -430,7 +430,7 @@ export default function ItgwanApp() {
     const lines = [
       `[IT관 현장 확인 요청] ${roomLabel} ${roomName} (${floorLabel})`,
       a?.month && a.start
-        ? `기간: 2026년 ${a.month} (그 달 사용량이 가장 큰 주 ${fmtDay(a.start)}–${fmtDay(addDays(a.start, 6))})`
+        ? `기간: ${a.start.slice(0, 4)}년 ${a.month} (그 달 사용량이 가장 큰 주 ${fmtDay(a.start)}–${fmtDay(addDays(a.start, 6))})`
         : `기간: ${curDate}`,
       `근거: ${rangeMonths()} 가상 데이터(팀 생성) 사후 분석`,
       `관측: ${a ? a.detail : `${curDate} 하루 ${fmt(dayTotal(usage, sel!.room.id, day), 1)} kWh`}`,
