@@ -202,12 +202,6 @@ export default function V2Page() {
       {/* 상단 내비 */}
       <header className="v2-nav">
         <a className="v2-brand" href={`${BASE_PATH}/v2/`}><i aria-hidden="true">⚡</i>캠퍼스 에너지</a>
-        <nav className="v2-pills" aria-label="화면">
-          <a className="on" href={`${BASE_PATH}/v2/`}>개요</a>
-          <a href={`${BASE_PATH}/dashboard/`}>분석</a>
-          <a href={`${BASE_PATH}/itgwan/`}>IT관 3D</a>
-          <a href={`${BASE_PATH}/dashboard/#saved`}>저장</a>
-        </nav>
         <span className="v2-spacer" />
         <form className="v2-search" onSubmit={(e) => { e.preventDefault(); if (input.trim()) { setTab('summary'); void runAsk(input); setInput(''); } }}>
           <input value={input} onChange={(e) => setInput(e.target.value)} placeholder="건물·질문 검색" aria-label="질문"

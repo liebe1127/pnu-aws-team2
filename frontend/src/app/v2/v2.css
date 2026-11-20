@@ -38,10 +38,6 @@
 .v2-nav { position: absolute; top: 14px; left: var(--gap); right: var(--gap); z-index: 5; display: flex; align-items: center; gap: 18px; }
 .v2-brand { display: flex; align-items: center; gap: 8px; font-size: 16px; font-weight: 700; color: var(--ink); text-decoration: none; }
 .v2-brand i { display: grid; place-items: center; width: 24px; height: 24px; border-radius: 50%; background: var(--lime); color: var(--lime-ink); font-style: normal; font-size: 12px; }
-.v2-pills { display: flex; gap: 2px; }
-.v2-pills a { padding: 6px 14px; border-radius: 999px; color: rgba(244, 245, 242, 0.8); text-decoration: none; font-size: 12px; }
-.v2-pills a:hover { background: var(--tile); }
-.v2-pills a.on { background: var(--lime); color: var(--lime-ink); font-weight: 600; }
 .v2-spacer { flex: 1; }
 .v2-search input { width: 200px; height: 34px; padding: 0 16px; border-radius: 999px; border: 1px solid var(--line); background: var(--card); color: var(--ink); font-size: 12px;
   -webkit-backdrop-filter: blur(14px); backdrop-filter: blur(14px); }
@@ -200,8 +196,8 @@
 .v2.light .v2-shade { background: linear-gradient(180deg, color-mix(in srgb, var(--bg) 85%, transparent) 0, transparent 22%, transparent 70%, color-mix(in srgb, var(--bg) 60%, transparent) 100%), color-mix(in srgb, var(--lime) 5%, transparent); }
 /* 라이트 그림자는 반투명(불투명 색이면 패널 둘레가 진한 보라 띠로 보였다) */
 .v2.light .v2-card, .v2.light .v2-center { box-shadow: 0 6px 20px color-mix(in srgb, #241a3d 10%, transparent), 0 1px 3px color-mix(in srgb, #241a3d 6%, transparent); }
-.v2.light .v2-pills a, .v2.light .v2-tabs button, .v2.light .v2-bars span, .v2.light .v2-grid td { color: rgba(36, 26, 61, 0.78); }
-.v2.light .v2-pills a.on, .v2.light .v2-tabs button.on { color: #fff; }
+.v2.light .v2-tabs button, .v2.light .v2-bars span, .v2.light .v2-grid td { color: rgba(36, 26, 61, 0.78); }
+.v2.light .v2-tabs button.on { color: #fff; }
 .v2.light .v2-chips .pill { background: rgba(255, 255, 255, 0.86); }
 .v2.light .v2-arrows button { background: rgba(255, 255, 255, 0.86); }
 .v2.light .round { background: color-mix(in srgb, var(--lime) 12%, #fff); color: var(--lime); }
