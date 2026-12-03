@@ -42,15 +42,10 @@
 - IT관 호실 데이터와 평면도는 시연용 가상 데이터입니다. 검증 결과는 [`docs/evaluation.md`](docs/evaluation.md)에 있습니다.
 
 ## 아키텍처
-```
-브라우저 (Next.js 정적 페이지)
-  └─ CloudFront ─┬─ S3 (화면)
-                 └─ /api/* → Lambda Function URL (Python)
-                               └─ LangGraph 에이전트: 질문 이해 → 도구·SQL → 위젯 배치 → 답변 작성
-                                    ├─ Amazon Bedrock (Claude, Guardrails)
-                                    ├─ 분석 도구 (DuckDB · Parquet) / 자유 SQL (Athena · S3 Parquet)
-                                    └─ DynamoDB (대시보드 저장)
-```
+<p align="center">
+  <img src="docs/assets/architecture.png" alt="2팀 에너지 AI Agent 대시보드 구성도" width="100%">
+</p>
+
 모든 리소스는 ap-northeast-2(서울)에 있습니다. 배포 순서는 [`infra/README.md`](infra/README.md)를 참고하세요.
 
 ## 기술 스택
